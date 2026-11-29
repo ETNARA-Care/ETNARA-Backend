@@ -93,6 +93,24 @@ export function checkInAfterScheduledEnd(at: number, scheduledEnd: string | Date
   return at > new Date(scheduledEnd).getTime();
 }
 
+/**
+ * 181 (hogares): con HOGAR_PONCHES encendido, la asistencia de un turno del hogar se registra solo con ponches. «Comenzar
+ * turno» (y su corrección u override) no se registra; cerrar una visita abierta antes de encender sigue permitido, y un
+ * turno tradicional creado antes del encendido conserva «Comenzar / Finalizar» (app_residential_shift_punch_mode). La base
+ * lo exige también (verification_events_residential_punches).
+ */
+export class ResidentialUsePunchesError extends Error {
+  constructor() {
+    super("RESIDENTIAL_USE_PUNCHES");
+    this.name = "ResidentialUsePunchesError";
+  }
+}
+
+export async function assertNotResidentialPunchMode(trx: unknown, shiftId: string): Promise<void> {
+  const r = await sql<{ on: boolean }>`SELECT app_residential_shift_punch_mode(${shiftId}::uuid) AS on`.execute(trx as never);
+  if (r.rows[0]?.on === true) throw new ResidentialUsePunchesError();
+}
+
 export class NotOrgManagerError extends Error {
   constructor() {
     super("SUPERVISOR_OVERRIDE_REQUIRES_ORG_MANAGER");
@@ -320,6 +338,7 @@ export async function checkIn(
       const existing = await findByClientEventId(trx, organizationId, membership.id, input.clientEventId, "check_in");
       if (existing) return { ...existing, replayed: true };
     }
+    await assertNotResidentialPunchMode(trx, shiftId);
     const when = resolveOccurredAt(input.occurredAt, undefined, input.recordedOffline === true);
 
     const shiftRow = await sql<{ id: string; status: string; scheduled_end: Date }>`
@@ -619,6 +638,7 @@ export async function supervisorOverrideCheckEvent(
     `.execute(trx);
     if (!shiftRow.rows[0]) throw new ShiftNotFoundError();
 
+    if (input.eventType === "check_in") await assertNotResidentialPunchMode(trx, shiftId);
     const methodId = await resolveVerificationMethodId(trx, "SUPERVISOR_OVERRIDE");
 
     const activeCheckIn = input.eventType === "check_out"

@@ -111,16 +111,40 @@ async function weekEntries(trx: Trx, weekId: string): Promise<EntryRow[]> {
     ORDER BY e.starts_at, e.created_at, e.id`.execute(trx);
   return r.rows;
 }
+/**
+ * 181: indicador de asistencia de cada turno, solo con HOGAR_PONCHES encendido y solo desde los ponches que la persona
+ * que consulta puede ver (RLS: la administración, todos; la persona, los suyos). «in_progress»: hay una sesión abierta;
+ * «finished»: hubo entrada y todas las sesiones están cerradas; null: sin ponches. No cambia el estado del turno.
+ */
+type AttendanceState = "in_progress" | "finished";
+async function attendanceStates(trx: Trx, organizationId: string, shiftIds: string[]): Promise<Map<string, AttendanceState>> {
+  const out = new Map<string, AttendanceState>();
+  if (shiftIds.length === 0) return out;
+  const on = (await sql<{ on: boolean }>`SELECT app_org_feature_enabled(${organizationId}::uuid, 'HOGAR_PONCHES') AS on`.execute(trx)).rows[0]?.on === true;
+  if (!on) return out;
+  const r = await sql<{ shift_id: string; open: boolean }>`
+    SELECT i.shift_id,
+           bool_or(NOT EXISTS (SELECT 1 FROM attendance_punches o WHERE o.session_in_punch_id = i.id AND o.punch_type = 'out')
+                   AND NOT EXISTS (SELECT 1 FROM attendance_punches o WHERE o.shift_id = i.shift_id AND o.organization_worker_membership_id = i.organization_worker_membership_id
+                                     AND o.punch_type = 'out' AND o.origin = 'manual' AND o.effective_at > i.effective_at)) AS open
+    FROM attendance_punches i
+    WHERE i.organization_id = ${organizationId} AND i.punch_type = 'in' AND i.shift_id = ANY(${shiftIds}::uuid[])
+    GROUP BY i.shift_id`.execute(trx);
+  for (const x of r.rows) out.set(x.shift_id, x.open ? "in_progress" : "finished");
+  return out;
+}
+
 const asModel = (e: EntryRow): ScheduleEntryLike => ({
   id: e.id, startsAt: new Date(e.starts_at), endsAt: new Date(e.ends_at), membershipId: e.membership_id, requiredRole: e.required_role,
 });
-const presentEntry = (e: EntryRow) => ({
+const presentEntry = (e: EntryRow, attendance: Map<string, AttendanceState> = new Map()) => ({
   id: e.id, startsAt: e.starts_local, endsAt: e.ends_local,
   durationMinutes: Math.round((new Date(e.ends_at).getTime() - new Date(e.starts_at).getTime()) / 60_000),
   requiredRole: e.required_role, membershipId: e.membership_id, workerName: e.worker_name, label: e.label,
   published: e.shift_id !== null, removed: e.removed_at !== null,
   shiftStatus: e.shift_status, assignmentStatus: e.assignment_status,
   substitution: e.substitute_name ? { substituteName: e.substitute_name, effectiveAt: e.substitution_at ?? null } : null,
+  attendance: e.shift_id ? attendance.get(e.shift_id) ?? null : null,
 });
 
 /**
@@ -165,11 +189,12 @@ async function individualShifts(trx: Trx, organizationId: string, locationId: st
 const individualModel = (i: IndividualRow): ScheduleEntryLike => ({
   id: `shift:${i.id}`, startsAt: new Date(i.starts_at), endsAt: new Date(i.ends_at), membershipId: i.membership_id, requiredRole: i.required_role,
 });
-const presentIndividual = (i: IndividualRow) => ({
+const presentIndividual = (i: IndividualRow, attendance: Map<string, AttendanceState> = new Map()) => ({
   shiftId: i.id, startsAt: i.starts_local, endsAt: i.ends_local,
   durationMinutes: Math.round((new Date(i.ends_at).getTime() - new Date(i.starts_at).getTime()) / 60_000),
   target: i.target, roomName: i.room_name, residentName: i.resident_name, requiredRole: i.required_role,
   membershipId: i.membership_id, workerName: i.worker_name, assignmentStatus: i.assignment_status, shiftStatus: i.status,
+  attendance: attendance.get(i.id) ?? null,
 });
 /** Avisos del calendario contando los turnos individuales; solo los que afectan a alguna entrada del calendario. */
 function weekWarnings(active: EntryRow[], individual: IndividualRow[]) {
@@ -204,6 +229,7 @@ export function getScheduleWeek(userId: string, organizationId: string, location
       WHERE m.organization_id = ${organizationId} AND m.status = 'active'
       ORDER BY w.display_name, m.id`.execute(trx);
     const individual = await individualShifts(trx, organizationId, locationId, weekStart);
+    const attendance = await attendanceStates(trx, organizationId, [...rows.flatMap((e) => (e.shift_id ? [e.shift_id] : [])), ...individual.map((i) => i.id)]);
     // Las horas incluyen los turnos individuales; «sin persona» sigue contando solo entradas del calendario.
     const summary = { ...scheduleSummary([...active.map(asModel), ...individual.map(individualModel)]), unassignedEntries: active.filter((e) => !e.membership_id).length };
     return {
@@ -213,9 +239,9 @@ export function getScheduleWeek(userId: string, organizationId: string, location
         hasUnpublishedChanges: week ? (week.status === "draft" ? rows.length > 0 : week.has_unpublished_changes) : false,
         publishedAt: week?.published_at ?? null,
       },
-      entries: rows.filter((e) => e.shift_status !== "cancelled" || e.removed_at === null).map(presentEntry),
+      entries: rows.filter((e) => e.shift_status !== "cancelled" || e.removed_at === null).map((e) => presentEntry(e, attendance)),
       staff: staff.rows.map((s) => ({ membershipId: s.membership_id, name: s.name, role: s.role, eligibility: s.eligibility ?? "unknown" })),
-      individualShifts: individual.map(presentIndividual),
+      individualShifts: individual.map((i) => presentIndividual(i, attendance)),
       summary,
       warnings: weekWarnings(active, individual),
     };
@@ -554,8 +580,9 @@ export function getMyScheduleWeek(userId: string, organizationId: string, weekSt
         AND c.cov_start < ((${weekStart}::date + 7)::timestamp AT TIME ZONE ${TZ})
         AND c.cov_end > (${weekStart}::date::timestamp AT TIME ZONE ${TZ})
       ORDER BY c.cov_start, s.id`.execute(trx);
+    const attendance = await attendanceStates(trx, organizationId, r.rows.map((x) => x.id));
     const shifts = r.rows.map((x) => ({
-      shiftId: x.id, startsAt: x.starts_local, endsAt: x.ends_local,
+      shiftId: x.id, startsAt: x.starts_local, endsAt: x.ends_local, attendance: attendance.get(x.id) ?? null,
       durationMinutes: Math.round((new Date(x.ends_at).getTime() - new Date(x.starts_at).getTime()) / 60_000),
       status: x.status, assignmentStatus: x.assignment_status,
       establishmentName: x.establishment_name, roomName: x.room_name, residentName: x.resident_name,
