@@ -326,6 +326,9 @@ export function removeScheduleEntry(userId: string, organizationId: string, entr
   });
 }
 
+/** Hora local del establecimiento ahora («YYYY-MM-DDTHH:MM»): copiar o aplicar una plantilla no crea borradores en el pasado. */
+const localNow = (): string => new Date().toLocaleString("sv-SE", { timeZone: TZ }).replace(" ", "T").slice(0, 16);
+
 /** Copiar otra semana: solo a una semana sin entradas vigentes. Conserva horas, puestos y personas previstas. */
 export function copyScheduleWeek(userId: string, organizationId: string, locationId: string, weekStart: string, input: z.infer<typeof copyWeekSchema>) {
   requireMonday(weekStart); requireMonday(input.fromWeekStart);
@@ -339,9 +342,11 @@ export function copyScheduleWeek(userId: string, organizationId: string, locatio
     if (existing.length > 0) throw new ResidentialError("RESIDENTIAL_SCHEDULE_WEEK_NOT_EMPTY", 409);
     const days = Math.round((Date.parse(`${weekStart}T12:00:00Z`) - Date.parse(`${input.fromWeekStart}T12:00:00Z`)) / 86_400_000);
     const rows = (await weekEntries(trx, source.id)).filter((e) => e.removed_at === null && e.shift_status !== "cancelled");
-    let copied = 0;
+    let copied = 0, skippedPast = 0;
+    const now = localNow();
     for (const e of rows) {
       const [d, t] = e.starts_local.split("T");
+      if (`${addDays(d, days)}T${t.slice(0, 5)}` <= now) { skippedPast++; continue; }
       const minutes = Math.round((new Date(e.ends_at).getTime() - new Date(e.starts_at).getTime()) / 60_000);
       const active = e.membership_id
         ? (await sql<{ ok: boolean }>`SELECT EXISTS (SELECT 1 FROM organization_worker_memberships WHERE id = ${e.membership_id} AND status = 'active') AS ok`.execute(trx)).rows[0].ok
@@ -353,7 +358,7 @@ export function copyScheduleWeek(userId: string, organizationId: string, locatio
       copied++;
     }
     await markChanged(trx, week.id);
-    return { copied };
+    return { copied, skippedPast };
   });
 }
 
@@ -370,15 +375,17 @@ export function applyScheduleTemplate(userId: string, organizationId: string, lo
       SELECT weekday, to_char(start_time, 'HH24:MI') AS start_time, duration_minutes, required_role, headcount, label
       FROM schedule_template_slots WHERE template_id = ${input.templateId} ORDER BY weekday, start_time`.execute(trx);
     const week = await ensureWeek(trx, organizationId, locationId, weekStart);
-    let added = 0;
+    let added = 0, skippedPast = 0;
+    const now = localNow();
     for (const s of slots.rows) for (let i = 0; i < s.headcount; i++) {
+      if (`${addDays(weekStart, s.weekday - 1)}T${s.start_time}` <= now) { skippedPast++; continue; }
       await insertEntry(trx, userId, organizationId, week.id, {
         startsAt: `${addDays(weekStart, s.weekday - 1)}T${s.start_time}`, durationMinutes: s.duration_minutes, requiredRole: s.required_role, membershipId: null, label: s.label,
       });
       added++;
     }
     await markChanged(trx, week.id);
-    return { added };
+    return { added, skippedPast };
   });
 }
 
