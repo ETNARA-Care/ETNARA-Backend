@@ -22,6 +22,7 @@ import {
   ResidentialShiftTargetError,
   EstablishmentNotInOrgError,
   EstablishmentShiftsNotEnabledError,
+  ResidentialUseEstablishmentShiftError,
   WorkerNotLinkedError,
   FamilyMustUseFamilyEndpointError,
 } from "./scheduling.service.js";
@@ -92,6 +93,10 @@ function handleError(err: unknown, res: Response): boolean {
   }
   if (err instanceof EstablishmentNotInOrgError) {
     res.status(400).json({ error: "ESTABLISHMENT_NOT_IN_ORGANIZATION" });
+    return true;
+  }
+  if (err instanceof ResidentialUseEstablishmentShiftError) {
+    res.status(409).json({ error: "RESIDENTIAL_USE_ESTABLISHMENT_SHIFT" });
     return true;
   }
   if (err instanceof EstablishmentShiftsNotEnabledError) {

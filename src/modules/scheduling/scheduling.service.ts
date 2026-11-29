@@ -60,6 +60,14 @@ export class EstablishmentNotInOrgError extends Error {
  * hogar. Apagado, la API responde como el resto de rutas del calendario (404 FEATURE_NOT_ENABLED) y no crea nada; el
  * turno para una persona residente no cambia.
  */
+/** 181 (hogares): con HOGAR_PONCHES encendido, todo turno es del establecimiento, que es el que admite ponches. */
+export class ResidentialUseEstablishmentShiftError extends Error {
+  constructor() {
+    super("RESIDENTIAL_USE_ESTABLISHMENT_SHIFT");
+    this.name = "ResidentialUseEstablishmentShiftError";
+  }
+}
+
 export class EstablishmentShiftsNotEnabledError extends Error {
   constructor() {
     super("Establishment shifts require HOGAR_CALENDARIO");
@@ -225,6 +233,11 @@ export async function insertShiftInTransaction(
       const enabled = await sql<{ on: boolean }>`SELECT app_org_feature_enabled(${organizationId}::uuid, 'HOGAR_CALENDARIO') AS on`.execute(trx);
       if (enabled.rows[0]?.on !== true) throw new EstablishmentShiftsNotEnabledError();
       technicalRoomId = t.rows[0].room_id;
+    }
+    if (!technicalRoomId) {
+      const punchMode = await sql<{ on: boolean }>`
+        SELECT app_org_is_residential(${organizationId}::uuid) AND app_org_feature_enabled(${organizationId}::uuid, 'HOGAR_PONCHES') AS on`.execute(trx);
+      if (punchMode.rows[0]?.on === true) throw new ResidentialUseEstablishmentShiftError();
     }
     if (input.careRecipientId) {
       const check = await sql<{ id: string }>`

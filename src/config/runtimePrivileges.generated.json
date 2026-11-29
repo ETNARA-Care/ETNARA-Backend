@@ -651,6 +651,7 @@
     "app_attendance_notify_available",
     "app_attendance_record_blocked_attempt",
     "app_attendance_record_punch_alerts",
+    "app_attendance_scan_discrepancies",
     "app_attendance_scan_long_sessions",
     "app_availability_covers",
     "app_billing_admins",
