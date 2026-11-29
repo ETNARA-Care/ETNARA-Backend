@@ -15,9 +15,13 @@
 --      * Límites de cada persona con app_residential_coverage_bounds_internal (sustituciones y turnos nocturnos).
 --      * Sin avisos de turnos históricos: solo turnos que empiezan después del último encendido de HOGAR_PONCHES en esa
 --        organización y en las últimas 48 h.
+--      * Aclaración (absence_cleared): si después llega (sin conexión) una entrada registrada antes de cumplirse la
+--        tolerancia de ausencia, se avisa de que la ausencia queda aclarada. La alerta de ausencia no se borra (historial).
 --   2. Con HOGAR_PONCHES encendido en un hogar, una sola vía de asistencia (también contra app_runtime directo):
 --      * no se registra «Comenzar turno» (check_in de verification_events), tampoco por corrección u override; cerrar una
 --        visita abierta antes de encender sigue permitido;
+--      * los turnos tradicionales (no del establecimiento) creados ANTES del último encendido conservan «Comenzar /
+--        Finalizar» hasta su fin: ningún turno futuro queda inutilizable; desde el encendido ya no se pueden crear;
 --      * todo turno nuevo (o al cambiar su destino) debe ser del establecimiento (habitación técnica), que es el que
 --        admite ponches: desde el calendario o desde «Turnos» eligiendo el establecimiento.
 --      Agencias, independientes y hogares con HOGAR_PONCHES apagado: sin cambios.
@@ -26,7 +30,7 @@
 -- 1. Tipos de alerta -------------------------------------------------------------------------------------------------
 ALTER TABLE attendance_alerts DROP CONSTRAINT IF EXISTS attendance_alerts_kind_check;
 ALTER TABLE attendance_alerts ADD CONSTRAINT attendance_alerts_kind_check CHECK (kind IN (
-  'outside_perimeter', 'recidivism', 'long_session', 'attempts_blocked', 'late', 'early_leave', 'absence', 'open_session'));
+  'outside_perimeter', 'recidivism', 'long_session', 'attempts_blocked', 'late', 'early_leave', 'absence', 'open_session', 'absence_cleared'));
 
 -- 2. Política vigente del establecimiento (minutos), o la de por defecto. Cálculo interno, sin permiso para app_runtime.
 CREATE OR REPLACE FUNCTION public.app_attendance_policy_internal(p_location_id uuid)
@@ -53,6 +57,38 @@ AS $$
   WHERE e.organization_id = p_organization_id AND e.feature_code = 'HOGAR_PONCHES' AND e.enabled
 $$;
 REVOKE ALL ON FUNCTION public.app_attendance_notices_since_internal(uuid) FROM PUBLIC;
+
+-- ¿Se registra este turno solo con ponches? Hogar con HOGAR_PONCHES encendido y turno del establecimiento, o creado
+-- desde el último encendido. Un turno tradicional creado antes conserva «Comenzar / Finalizar» (nunca queda inutilizable).
+CREATE OR REPLACE FUNCTION public.app_residential_punch_mode_internal(p_shift_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, public
+AS $$
+  SELECT COALESCE((
+    SELECT o.organization_type = 'RESIDENTIAL_CARE_HOME'
+       AND public.app_org_feature_enabled(s.organization_id, 'HOGAR_PONCHES')
+       AND ((s.room_id IS NOT NULL AND EXISTS (SELECT 1 FROM establishment_technical_rooms t WHERE t.room_id = s.room_id))
+            OR s.created_at >= COALESCE(public.app_attendance_notices_since_internal(s.organization_id), '-infinity'::timestamptz))
+    FROM shifts s JOIN organizations o ON o.id = s.organization_id WHERE s.id = p_shift_id), false)
+$$;
+REVOKE ALL ON FUNCTION public.app_residential_punch_mode_internal(uuid) FROM PUBLIC;
+
+-- Para la aplicación: solo turnos de la organización activa de la sesión.
+CREATE OR REPLACE FUNCTION public.app_residential_shift_punch_mode(p_shift_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (SELECT 1 FROM shifts s WHERE s.id = p_shift_id
+                   AND s.organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
+     AND public.app_residential_punch_mode_internal(p_shift_id)
+$$;
+REVOKE ALL ON FUNCTION public.app_residential_shift_punch_mode(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_residential_shift_punch_mode(uuid) TO app_runtime;
 
 -- 3. Tras un ponche: lo de la 175 (fuera del perímetro, reincidencia) y, ahora, la tardanza ------------------------
 CREATE OR REPLACE FUNCTION public.app_attendance_record_punch_alerts(p_punch_id uuid)
@@ -104,6 +140,23 @@ BEGIN
     IF b.cov_end > b.cov_start AND p.effective_at > b.cov_start + make_interval(mins => pol.late_tolerance_minutes) THEN
       INSERT INTO attendance_alerts (organization_id, location_id, kind, user_id, organization_worker_membership_id, punch_id, alert_key)
       VALUES (p.organization_id, p.location_id, 'late', p.user_id, p.organization_worker_membership_id, p.id,
+              p.shift_id::text || ':' || p.organization_worker_membership_id::text)
+      ON CONFLICT (organization_id, kind, alert_key) DO NOTHING RETURNING id INTO v_id;
+      IF v_id IS NOT NULL THEN
+        PERFORM public.app_attendance_notify_managers(p.organization_id, 'ATTENDANCE_ALERT', v_id);
+        v_count := v_count + 1; v_id := NULL;
+      END IF;
+    END IF;
+  END IF;
+  -- 181: aclaración de ausencia. Una entrada (sin conexión) registrada antes de cumplirse la tolerancia de ausencia
+  -- llega cuando el aviso de ausencia ya salió: se avisa de que queda aclarada. Nada se borra.
+  IF p.punch_type = 'in' AND EXISTS (SELECT 1 FROM attendance_alerts x WHERE x.organization_id = p.organization_id AND x.kind = 'absence'
+                                      AND x.alert_key = p.shift_id::text || ':' || p.organization_worker_membership_id::text) THEN
+    SELECT * INTO b FROM public.app_residential_coverage_bounds_internal(p.shift_id, p.organization_worker_membership_id);
+    SELECT * INTO pol FROM public.app_attendance_policy_internal(p.location_id);
+    IF p.effective_at < b.cov_start + make_interval(mins => pol.absence_after_minutes) THEN
+      INSERT INTO attendance_alerts (organization_id, location_id, kind, user_id, organization_worker_membership_id, punch_id, alert_key)
+      VALUES (p.organization_id, p.location_id, 'absence_cleared', p.user_id, p.organization_worker_membership_id, p.id,
               p.shift_id::text || ':' || p.organization_worker_membership_id::text)
       ON CONFLICT (organization_id, kind, alert_key) DO NOTHING RETURNING id INTO v_id;
       IF v_id IS NOT NULL THEN
@@ -199,7 +252,7 @@ REVOKE ALL ON FUNCTION public.app_attendance_scan_discrepancies(timestamptz) FRO
 GRANT EXECUTE ON FUNCTION public.app_attendance_scan_discrepancies(timestamptz) TO app_runtime;
 
 -- 5. Una sola vía de asistencia con HOGAR_PONCHES --------------------------------------------------------------------
--- «Comenzar turno» (check_in) no se registra en un hogar con ponches; el cierre (check_out) de una visita abierta, sí.
+-- «Comenzar turno» (check_in) no se registra en un turno en modo ponches; el cierre (check_out) de una visita abierta, sí.
 CREATE OR REPLACE FUNCTION public.app_residential_verification_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -207,8 +260,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 BEGIN
-  IF NEW.event_type = 'check_in' AND EXISTS (SELECT 1 FROM organizations o WHERE o.id = NEW.organization_id AND o.organization_type = 'RESIDENTIAL_CARE_HOME')
-     AND public.app_org_feature_enabled(NEW.organization_id, 'HOGAR_PONCHES') THEN
+  IF NEW.event_type = 'check_in' AND public.app_residential_punch_mode_internal(NEW.shift_id) THEN
     RAISE EXCEPTION 'RESIDENTIAL_USE_PUNCHES' USING ERRCODE = 'P0001';
   END IF;
   RETURN NEW;

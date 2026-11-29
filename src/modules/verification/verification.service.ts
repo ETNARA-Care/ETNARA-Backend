@@ -94,9 +94,10 @@ export function checkInAfterScheduledEnd(at: number, scheduledEnd: string | Date
 }
 
 /**
- * 181 (hogares): con HOGAR_PONCHES encendido, la asistencia de un hogar se registra solo con ponches. «Comenzar turno»
- * (y su corrección u override) no se registra; cerrar una visita abierta antes de encender sigue permitido. La base lo
- * exige también (verification_events_residential_punches).
+ * 181 (hogares): con HOGAR_PONCHES encendido, la asistencia de un turno del hogar se registra solo con ponches. «Comenzar
+ * turno» (y su corrección u override) no se registra; cerrar una visita abierta antes de encender sigue permitido, y un
+ * turno tradicional creado antes del encendido conserva «Comenzar / Finalizar» (app_residential_shift_punch_mode). La base
+ * lo exige también (verification_events_residential_punches).
  */
 export class ResidentialUsePunchesError extends Error {
   constructor() {
@@ -105,10 +106,8 @@ export class ResidentialUsePunchesError extends Error {
   }
 }
 
-export async function assertNotResidentialPunchMode(trx: unknown, organizationId: string): Promise<void> {
-  const r = await sql<{ on: boolean }>`
-    SELECT app_org_is_residential(${organizationId}::uuid) AND app_org_feature_enabled(${organizationId}::uuid, 'HOGAR_PONCHES') AS on
-  `.execute(trx as never);
+export async function assertNotResidentialPunchMode(trx: unknown, shiftId: string): Promise<void> {
+  const r = await sql<{ on: boolean }>`SELECT app_residential_shift_punch_mode(${shiftId}::uuid) AS on`.execute(trx as never);
   if (r.rows[0]?.on === true) throw new ResidentialUsePunchesError();
 }
 
@@ -339,7 +338,7 @@ export async function checkIn(
       const existing = await findByClientEventId(trx, organizationId, membership.id, input.clientEventId, "check_in");
       if (existing) return { ...existing, replayed: true };
     }
-    await assertNotResidentialPunchMode(trx, organizationId);
+    await assertNotResidentialPunchMode(trx, shiftId);
     const when = resolveOccurredAt(input.occurredAt, undefined, input.recordedOffline === true);
 
     const shiftRow = await sql<{ id: string; status: string; scheduled_end: Date }>`
@@ -639,7 +638,7 @@ export async function supervisorOverrideCheckEvent(
     `.execute(trx);
     if (!shiftRow.rows[0]) throw new ShiftNotFoundError();
 
-    if (input.eventType === "check_in") await assertNotResidentialPunchMode(trx, organizationId);
+    if (input.eventType === "check_in") await assertNotResidentialPunchMode(trx, shiftId);
     const methodId = await resolveVerificationMethodId(trx, "SUPERVISOR_OVERRIDE");
 
     const activeCheckIn = input.eventType === "check_out"

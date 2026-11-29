@@ -352,7 +352,8 @@ async function main() {
   const rv = await call("POST", `${PUN}/punches/review`, adminH.token, { punchIds: [w1badOut], decision: "not_recognized", reason: "Salida ficticia no reconocida" });
   const ov3 = await call("GET", `/organizations/${H}/residential/overview`, adminH.token);
   const att3 = ov3.body.overview?.panel?.attendance;
-  const rep3 = await call("GET", `${PUN}/establishments/${L}/report?from=${day(0)}&to=${day(0)}`, adminH.token);
+  // S1 empezó hace 1 h: cerca de la medianoche cae en «ayer» (hora de Puerto Rico).
+  const rep3 = await call("GET", `${PUN}/establishments/${L}/report?from=${day(-1)}&to=${day(0)}`, adminH.token);
   const w1rows = ((rep3.body.report?.rows ?? []) as Json[]).filter((r) => r.shiftId === S1 && r.membershipId === w1.owm);
   check("P3. Panel: una entrada pendiente de revisión no aparece como presente (sigue en «por revisar») y una salida no reconocida no cierra la sesión válida (w1 sigue presente, igual que en el informe)",
     rv.status === 200 && ov3.status === 200 && att3?.present?.length === 1 && att3.present[0].workerName === "Ficticia w1" && !att3.present.some((x: Json) => x.workerName === "Ficticia w2")

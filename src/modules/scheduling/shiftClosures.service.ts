@@ -272,8 +272,7 @@ export async function recordOmittedVisitCorrection(
     if (!shift.ended) throw new ShiftClosureError("SHIFT_NOT_ENDED", 409);
     if (!["unassigned", "confirmed"].includes(shift.status)) throw new ShiftClosureError("SHIFT_NOT_CORRECTABLE", 409);
     // 181: en un hogar con ponches la corrección es un ponche manual (Asistencia), nunca una visita de agencia.
-    const punchMode = (await sql<{ on: boolean }>`
-      SELECT app_org_is_residential(${organizationId}::uuid) AND app_org_feature_enabled(${organizationId}::uuid, 'HOGAR_PONCHES') AS on`.execute(trx)).rows[0];
+    const punchMode = (await sql<{ on: boolean }>`SELECT app_residential_shift_punch_mode(${shiftId}::uuid) AS on`.execute(trx)).rows[0];
     if (punchMode?.on === true) throw new ShiftClosureError("RESIDENTIAL_USE_PUNCHES", 409);
     if (await readClosure(trx, organizationId, shiftId)) throw new ShiftClosureError("SHIFT_CLOSED_WITHOUT_SERVICE", 409);
     const membershipId = input.organizationWorkerMembershipId;

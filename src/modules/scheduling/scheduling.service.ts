@@ -184,6 +184,8 @@ export interface ShiftRow {
   closed_without_service?: boolean;
   /** Municipality of the service (never the address); own shifts only (134). */
   service_municipality?: string | null;
+  /** 181: own shifts only — attendance is recorded with punches (home with HOGAR_PONCHES), not «Comenzar / Finalizar». */
+  punch_mode?: boolean;
 }
 
 export async function createShift(
@@ -351,7 +353,9 @@ export async function listMyShifts(userId: string, organizationId: string) {
              prev.display_name AS care_recipient_display_name,
              prev.municipality AS service_municipality,
              -- 172 (hogares F2): turno del establecimiento (nunca la habitación técnica).
-             (SELECT l.name FROM establishment_technical_rooms t JOIN locations l ON l.id = t.location_id WHERE t.room_id = s.room_id) AS establishment_name
+             (SELECT l.name FROM establishment_technical_rooms t JOIN locations l ON l.id = t.location_id WHERE t.room_id = s.room_id) AS establishment_name,
+             -- 181: el turno se registra con ponches (hogar con HOGAR_PONCHES); el portal ofrece «Ponchar» en lugar de «Comenzar».
+             app_residential_shift_punch_mode(s.id) AS punch_mode
       FROM shifts s
       JOIN assignments a
         ON a.shift_id = s.id

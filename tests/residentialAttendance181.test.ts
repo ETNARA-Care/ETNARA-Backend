@@ -21,7 +21,7 @@ describe("181: avisos de discrepancia de asistencia (hogares)", () => {
     expect(m181).not.toMatch(/INSERT INTO\s+(public\.)?organization_features|UPDATE\s+(public\.)?organization_features/i);
   });
   it("cuatro tipos nuevos de alerta, deduplicados por turno y persona, con el aviso existente", () => {
-    expect(m181).toMatch(/'late', 'early_leave', 'absence', 'open_session'/);
+    expect(m181).toMatch(/'late', 'early_leave', 'absence', 'open_session', 'absence_cleared'/);
     expect(m181.match(/ON CONFLICT \(organization_id, kind, alert_key\) DO NOTHING/g)?.length).toBeGreaterThanOrEqual(4);
     expect(m181).toMatch(/p\.shift_id::text \|\| ':' \|\| p\.organization_worker_membership_id::text/);
     expect(m181).toMatch(/r\.shift_id::text \|\| ':' \|\| r\.membership_id::text/);
@@ -45,12 +45,17 @@ describe("181: avisos de discrepancia de asistencia (hogares)", () => {
   });
   it("una sola vía de asistencia con HOGAR_PONCHES: en la base y en el servicio, solo en hogares con el interruptor", () => {
     expect(m181).toMatch(/CREATE TRIGGER verification_events_residential_punches BEFORE INSERT ON verification_events/);
-    expect(m181).toMatch(/NEW\.event_type = 'check_in'/);
+    expect(m181).toMatch(/NEW\.event_type = 'check_in' AND public\.app_residential_punch_mode_internal\(NEW\.shift_id\)/);
+    expect(m181).toMatch(/OR s\.created_at >= COALESCE\(public\.app_attendance_notices_since_internal\(s\.organization_id\), '-infinity'::timestamptz\)/);
+    expect(m181).toMatch(/GRANT EXECUTE ON FUNCTION public\.app_residential_shift_punch_mode\(uuid\) TO app_runtime;/);
+    expect(m181).not.toMatch(/GRANT EXECUTE ON FUNCTION public\.app_residential_punch_mode_internal/);
+    expect(manifest.functions).toContain("app_residential_shift_punch_mode");
     expect(m181).toMatch(/CREATE TRIGGER shifts_residential_punches_target BEFORE INSERT OR UPDATE OF room_id, care_recipient_id ON shifts/);
     expect(m181.match(/organization_type = 'RESIDENTIAL_CARE_HOME'/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(m181).toMatch(/'absence_cleared', p\.user_id/);
     expect(m181.match(/app_org_feature_enabled\([^)]*'HOGAR_PONCHES'\)/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(verification).toMatch(/await assertNotResidentialPunchMode\(trx, organizationId\);\n {4}const when = resolveOccurredAt/);
-    expect(verification).toMatch(/if \(input\.eventType === "check_in"\) await assertNotResidentialPunchMode/);
+    expect(verification).toMatch(/await assertNotResidentialPunchMode\(trx, shiftId\);\n {4}const when = resolveOccurredAt/);
+    expect(verification).toMatch(/if \(input\.eventType === "check_in"\) await assertNotResidentialPunchMode\(trx, shiftId\)/);
     expect(verificationRoutes).toMatch(/RESIDENTIAL_USE_PUNCHES/);
     expect(closures).toMatch(/ShiftClosureError\("RESIDENTIAL_USE_PUNCHES", 409\)/);
     expect(scheduling).toMatch(/if \(punchMode\.rows\[0\]\?\.on === true\) throw new ResidentialUseEstablishmentShiftError\(\)/);

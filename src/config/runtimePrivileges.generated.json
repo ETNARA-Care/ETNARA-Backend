@@ -778,6 +778,7 @@
     "app_residential_coverage_bounds",
     "app_residential_lock_establishment",
     "app_residential_membership_busy",
+    "app_residential_shift_punch_mode",
     "app_residential_shift_target_state",
     "app_residential_substitute_shift",
     "app_residential_worker_has_recipient",

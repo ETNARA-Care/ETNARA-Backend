@@ -5,7 +5,7 @@
 BEGIN;
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM attendance_alerts WHERE kind IN ('late', 'early_leave', 'absence', 'open_session')) THEN
+  IF EXISTS (SELECT 1 FROM attendance_alerts WHERE kind IN ('late', 'early_leave', 'absence', 'open_session', 'absence_cleared')) THEN
     RAISE EXCEPTION 'ROLLBACK_181_REFUSED: hay alertas de tardanza, salida anticipada, ausencia o sesión sin cerrar; revisar antes de revertir';
   END IF;
 END;
@@ -58,6 +58,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.app_attendance_record_punch_alerts(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_attendance_record_punch_alerts(uuid) TO app_runtime;
+DROP FUNCTION IF EXISTS public.app_residential_shift_punch_mode(uuid);
+DROP FUNCTION IF EXISTS public.app_residential_punch_mode_internal(uuid);
 DROP FUNCTION IF EXISTS public.app_attendance_notices_since_internal(uuid);
 DROP FUNCTION IF EXISTS public.app_attendance_policy_internal(uuid);
 ALTER TABLE attendance_alerts DROP CONSTRAINT IF EXISTS attendance_alerts_kind_check;

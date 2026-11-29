@@ -418,15 +418,17 @@ async function main() {
   // (Su primera ejecución fue en L1: creó los códigos que faltaban, entre ellos los del Hogar 2.)
   const before = (await q(`SELECT count(*)::int n FROM attendance_codes`)).rows[0].n;
   const h2Available = (await q(`SELECT count(*)::int n FROM attendance_codes WHERE location_id=$1 AND available_from <= now() + interval '17 hours' AND revoked_at IS NULL`, [LH2])).rows[0].n;
-  const job1 = await runAttendanceJob(new Date());
-  const job2 = await runAttendanceJob(new Date());
+  // Mismo instante que L1 (ahora + 17 h): así la prueba no depende del día (el domingo, ahora + 17 h ya es otra semana).
+  const h2Before = (await q(`SELECT count(*)::int n FROM attendance_codes WHERE location_id=$1`, [LH2])).rows[0].n;
+  const job1 = await runAttendanceJob(new Date(Date.now() + 17 * 3_600_000));
+  const job2 = await runAttendanceJob(new Date(Date.now() + 17 * 3_600_000));
   const h3codes = (await q(`SELECT count(*)::int n FROM attendance_codes WHERE organization_id=$1`, [H3])).rows[0].n;
   const h2codes = (await q(`SELECT count(*)::int n FROM attendance_codes WHERE location_id=$1`, [LH2])).rows[0].n;
   // Una sola vez por código: tantos avisos como códigos ya disponibles (la ejecución de L1 simuló el viernes 00:00+).
   const avail = (await q(`SELECT count(DISTINCT related_entity_id)::int n FROM notifications WHERE user_id=$1 AND notification_type='ATTENDANCE_CODE_AVAILABLE'`, [adminH2.userId])).rows[0].n;
   const availTotal = (await q(`SELECT count(*)::int n FROM notifications WHERE user_id=$1 AND notification_type='ATTENDANCE_CODE_AVAILABLE'`, [adminH2.userId])).rows[0].n;
   check("J1. El trabajo programado crea solo lo que falta (idempotente), nunca en hogares con el interruptor apagado, y avisa una sola vez de cada código disponible",
-    longNow.created >= 2 && longAgain.created === 0 && job1.created === 0 && job2.created === 0 && h3codes === 0 && h2codes === 2
+    longNow.created >= 2 && longAgain.created === 0 && job1.created === 0 && job2.created === 0 && h3codes === 0 && h2codes === h2Before && h2codes >= 2
     && avail === h2Available && availTotal === avail && avail >= 1 && job1.notified === 0 && job2.notified === 0 && before >= 4, { longNow, job1, job2, h3codes, h2codes, avail, h2Available });
 
   // ---- 27-nov · Auditoría GPT (B y C) -------------------------------------------------------------------------------

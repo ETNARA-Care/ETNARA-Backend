@@ -128,6 +128,12 @@ async function main() {
            VALUES ($1,$2,$3,$4,'check_in',$5, now() - interval '90 minutes')`, [H, SOPEN, w4.owm, methodId, w4.userId]);
   await q(`UPDATE shifts SET status='in_progress' WHERE id=$1`, [SOPEN]);
 
+  // Antes de encender en H: un turno tradicional (por residente) programado para hoy, creado hace 7 h.
+  const rLegacy = await resident(H, L);
+  const SLEG = (await q<{ id: string }>(`INSERT INTO shifts (organization_id, care_recipient_id, scheduled_start, scheduled_end, required_role, created_at)
+    VALUES ($1,$2, now() - interval '10 minutes', now() + interval '2 hours', 'Cuidador/a', now() - interval '7 hours') RETURNING id`, [H, rLegacy])).rows[0].id;
+  await q(`INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, response_status, responded_at) VALUES ($1,$2,$3,'accepted',now())`, [H, SLEG, w4.owm]);
+
   // Encendido de HOGAR_PONCHES (y del calendario) hace 6 h en H y H2; nunca en H3 ni en A.
   for (const o of [H, H2]) {
     await q(`INSERT INTO organization_features (organization_id, feature_code, enabled) VALUES ($1,'HOGAR_PONCHES',true), ($1,'HOGAR_CALENDARIO',true)`, [o]);
@@ -147,6 +153,7 @@ async function main() {
   const SMAN = await shiftOn(H, L, -250, -75, [w2]);       // terminó; la administración cerró la sesión con un ponche manual
   const SMANIN = await shiftOn(H, L, -150, 300, [w4]);     // la administración registra una entrada manual tardía
   const SNIGHT = await shiftOn(H, L, -330, 150, [w1]);     // turno largo (nocturno, cruza la medianoche según la hora): entró a tiempo
+  const SABSC = await shiftOn(H, L, -95, 300, [w4]);       // ausencia que luego se aclara con un ponche sin conexión a tiempo
   const SH2 = await shiftOn(H2, LH2, -120, 300, []);       // otro hogar
   void SH2;
 
@@ -154,7 +161,7 @@ async function main() {
   await call("GET", `${AT(H)}/establishments/${L}/codes`, adminH.token);
   const week = (await call("GET", `${AT(H)}/establishments/${L}/codes`, adminH.token)).body.codes.current.weekStart as string;
   const PIN = (await call("POST", `${AT(H)}/establishments/${L}/codes/print`, adminH.token, { weekStart: week })).body.print.pin as string;
-  for (const w of [w1, w2, w3]) await call("PUT", `${AT(H)}/me/consent`, w.token, { version: "geo-1", accept: true });
+  for (const w of [w1, w2, w3, w4]) await call("PUT", `${AT(H)}/me/consent`, w.token, { version: "geo-1", accept: true });
   const punch = (w: P, shiftId: string, type: string, extra: Json = {}) =>
     call("POST", `${AT(H)}/me/punch`, w.token, { clientEventId: randomUUID(), shiftId, type, method: "pin", pin: PIN, location: INSIDE, ...extra });
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
@@ -211,7 +218,19 @@ async function main() {
   const job2 = await runAttendanceJob();
   const after2 = await notif(adminH.userId);
   check("D11. Sin duplicados: repetir el trabajo no crea alertas ni avisos nuevos (un aviso por turno, persona y tipo)",
-    job2.discrepancies === 0 && after2 === after1 && after1 - before === job1.discrepancies && job1.discrepancies === 3, { job1, job2, before, after1, after2 });
+    job2.discrepancies === 0 && after2 === after1 && after1 - before === job1.discrepancies && job1.discrepancies === 4, { job1, job2, before, after1, after2 });
+  // ---- Aclaración de una ausencia ------------------------------------------------------------------------------------
+  const absBefore = await alerts("absence", SABSC);
+  const cIn = await punch(w4, SABSC, "in", { offline: true, declaredAt: ago(90), location: undefined });
+  const cIn2 = await punch(w4, SABSC, "out", { offline: true, declaredAt: ago(80), location: undefined });
+  const cIn3 = await punch(w4, SABSC, "in", { offline: true, declaredAt: ago(70), location: undefined });
+  check("D11b. Ausencia aclarada: al sincronizar una entrada registrada a tiempo se avisa una vez de la aclaración; la alerta de ausencia se conserva (historial)",
+    absBefore === 1 && cIn.status === 201 && cIn2.status === 201 && cIn3.status === 201 && await alerts("absence_cleared", SABSC) === 1 && await alerts("absence", SABSC) === 1
+    && await alerts("late", SABSC) === 0, { absBefore, c: [cIn.status, cIn2.status, cIn3.status], cleared: await alerts("absence_cleared", SABSC) });
+  const lateAfterAbs = await punch(w3, SABS, "in");
+  check("D11c. Una entrada después de la tolerancia de ausencia no aclara la ausencia (avisa de tardanza)",
+    lateAfterAbs.status === 201 && await alerts("absence_cleared", SABS) === 0 && await alerts("late", SABS) === 1 && await alerts("absence", SABS) === 1, lateAfterAbs.status);
+
   const otherHome = (await q<{ n: number }>(`SELECT count(*)::int n FROM notifications WHERE user_id = ANY($1) AND notification_type='ATTENDANCE_ALERT'`, [[adminH2.userId, adminH3.userId, adminA.userId, w1.userId, w2.userId, w3.userId]])).rows[0].n;
   check("D12. Los avisos van solo a la administración del hogar (ni a otro hogar, ni a la agencia, ni al personal)", otherHome === 0, otherHome);
 
@@ -228,9 +247,9 @@ async function main() {
   const adminWeek = await call("GET", `${SCHED(H)}/establishments/${L}/weeks/${week}`, adminH.token);
   const ind = (id: string) => (adminWeek.body.schedule?.individualShifts ?? []).find((s: Json) => s.shiftId === id)?.attendance;
   check("D14. Indicador: «en curso» con la sesión abierta y «finalizada» con todas las sesiones cerradas, sin cambiar el estado del turno",
-    mine1.status === 200 && st(mine1.body, SLATE) === "in_progress" && adminWeek.status === 200 && ind(SEARLY) === "finished" && ind(SMULTI) === "finished" && ind(SABS) === null
+    mine1.status === 200 && st(mine1.body, SLATE) === "in_progress" && adminWeek.status === 200 && ind(SEARLY) === "finished" && ind(SMULTI) === "finished" && ind(SABS) === "in_progress" && ind(SABS2) === null
     && !["in_progress", "completed"].includes((await q<{ status: string }>(`SELECT status::text FROM shifts WHERE id=$1`, [SEARLY])).rows[0].status),
-    { mine: mine1.body.schedule?.shifts?.map((s: Json) => [s.shiftId === SLATE, s.attendance]), ind: [ind(SEARLY), ind(SMULTI), ind(SABS)], s: adminWeek.status });
+    { mine: mine1.body.schedule?.shifts?.map((s: Json) => [s.shiftId === SLATE, s.attendance]), ind: [ind(SEARLY), ind(SMULTI), ind(SABS), ind(SABS2)], s: adminWeek.status });
   const h3Week = await call("GET", `${SCHED(H3)}/establishments/${LH3}/weeks/${week}`, adminH3.token);
   check("D15. Hogar sin ponches: el indicador no aparece (null)", h3Week.status === 200 && (h3Week.body.schedule?.individualShifts ?? []).every((s: Json) => s.attendance === null), h3Week.status);
 
@@ -268,6 +287,17 @@ async function main() {
   try { await q(`INSERT INTO shifts (organization_id, care_recipient_id, scheduled_start, scheduled_end, required_role) VALUES ($1,$2, now() + interval '1 day', now() + interval '26 hours', 'Cuidador/a')`, [H, rH]); directShift = "inserted"; }
   catch (e) { directShift = (e as Error).message; }
   check("V7. La base también lo impide: un turno por residente insertado directamente en un hogar con ponches → RESIDENTIAL_USE_ESTABLISHMENT_SHIFT", directShift.includes("RESIDENTIAL_USE_ESTABLISHMENT_SHIFT"), directShift);
+
+  const myW4 = await call("GET", `/organizations/${H}/me/shifts`, w4.token);
+  const pm = (id: string) => (myW4.body.shifts ?? []).find((x: Json) => x.id === id)?.punch_mode;
+  const myA = await call("GET", `/organizations/${A}/me/shifts`, wA.token);
+  check("V9. «Mis turnos» indica el modo: ponches en los turnos del establecimiento; «Comenzar / Finalizar» en el tradicional anterior al encendido y en agencias",
+    myW4.status === 200 && pm(SABSC) === true && pm(SLEG) === false && myA.status === 200 && (myA.body.shifts ?? []).every((x: Json) => x.punch_mode === false),
+    { s: myW4.status, abs: pm(SABSC), leg: pm(SLEG), a: (myA.body.shifts ?? []).map((x: Json) => x.punch_mode) });
+  const legIn = await call("POST", `/organizations/${H}/shifts/${SLEG}/check-in`, w4.token, { verificationMethodCode: "CAREGIVER_SESSION" });
+  const legOut = await call("POST", `/organizations/${H}/shifts/${SLEG}/check-out`, w4.token, {});
+  check("V8. Un turno tradicional futuro creado antes de encender HOGAR_PONCHES no queda inutilizable: «Comenzar / Finalizar» funcionan",
+    legIn.status === 201 && (legOut.status === 201 || legOut.status === 200), [legIn.status, legIn.body.error, legOut.status, legOut.body.error]);
 
   // ---- Compatibilidad: hogar sin ponches, agencia --------------------------------------------------------------------
   const rH3 = await resident(H3, LH3);
