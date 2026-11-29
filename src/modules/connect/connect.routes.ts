@@ -100,11 +100,11 @@ router.post("/organizations/:organizationId/connect/transfers/:transferId/decisi
   try { res.json(await decideTransfer(req.auth!.userId, o, t.data, b.data)); } catch (e) { fail(res, e, req); }
 });
 // C-5 · Connect avisa hasta cuándo está pagado su plan (para que Premium empiece cuando termine, sin superposición).
-const PlanNotice = z.object({ connectProviderRef: uuid, connectPlanUntil: z.string().datetime({ offset: true }).nullable() }).strict();
+const PlanNotice = z.object({ connectProviderRef: uuid, connectPlanUntil: z.string().datetime({ offset: true }).nullable(), connectFreePending: z.boolean().optional() }).strict();
 router.post("/integrations/connect/plan", service, async (req, res) => {
   const p = PlanNotice.safeParse(req.body); if (!p.success) { res.status(400).json({ error: "INVALID_REQUEST" }); return; }
   try {
-    const r = (await sql<{ r: string }>`SELECT public.app_connect_plan_notice(${p.data.connectProviderRef}::uuid, ${p.data.connectPlanUntil}::timestamptz) AS r`.execute(db)).rows[0].r;
+    const r = (await sql<{ r: string }>`SELECT public.app_connect_plan_notice(${p.data.connectProviderRef}::uuid, ${p.data.connectPlanUntil}::timestamptz, ${p.data.connectFreePending ?? false}::boolean) AS r`.execute(db)).rows[0].r;
     res.status(r === "ok" ? 200 : r === "invalid" ? 400 : 404).json({ result: r });
   } catch (e) { fail(res, e, req); }
 });

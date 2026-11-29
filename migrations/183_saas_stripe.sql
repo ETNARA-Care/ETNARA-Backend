@@ -16,6 +16,9 @@
 --     (connect_plan_until). Premium nuevo empieza a cobrarse cuando termina lo pagado en Connect (periodo de prueba de
 --     Stripe hasta esa fecha); si ya hay un plan de Care, el cambio a Premium se PROGRAMA para esa fecha. Connect, al saber
 --     de Premium, cancela su plan al final del periodo: nunca se paga dos veces el mismo tiempo de Connect.
+--   * PERIODO GRATUITO DE CONNECT (29 nov 2026): Connect informa el fin de lo gratuito como connect_plan_until (Premium
+--     empieza a cobrarse después) y, mientras lo gratuito no haya empezado, connect_free_pending: Premium no se vende ni
+--     se programa hasta entonces. Los planes de Care (Esencial, Profesional, Avanzado) no cambian.
 
 CREATE TABLE IF NOT EXISTS saas_prices (
   plan_code         text PRIMARY KEY CHECK (plan_code IN ('care_esencial', 'care_profesional', 'care_avanzado', 'premium')),
@@ -78,6 +81,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_saas_pending_live ON saas_pending_changes (
 
 -- Hasta cuándo está pagado el plan de Connect de una organización vinculada (lo avisa Connect, servidor a servidor).
 ALTER TABLE connect_links ADD COLUMN IF NOT EXISTS connect_plan_until timestamptz;
+-- 29-nov · Lanzamiento de Connect: el proveedor tiene 30 días gratuitos de Connect que todavía no empezaron (empiezan
+-- cuando Connect abre a familias). Mientras sea verdadero, Premium (que incluye Connect) no se vende ni se activa: así el
+-- componente de Connect nunca se cobra antes de que termine lo gratuito. Lo avisa Connect; por omisión, falso.
+ALTER TABLE connect_links ADD COLUMN IF NOT EXISTS connect_free_pending boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS saas_events (
   event_id    text PRIMARY KEY CHECK (event_id ~ '^evt_[A-Za-z0-9]{6,64}$'),
@@ -152,6 +159,7 @@ BEGIN
   RETURN jsonb_build_object('entitlement', public.app_saas_entitlement(v_org),
     'pendingPremiumAt', (SELECT p.apply_at FROM public.saas_pending_changes p WHERE p.organization_id = v_org AND p.applied_at IS NULL AND p.canceled_at IS NULL),
     'connectPlanUntil', (SELECT l.connect_plan_until FROM public.connect_links l WHERE l.organization_id = v_org AND l.revoked_at IS NULL),
+    'connectFreePending', coalesce((SELECT l.connect_free_pending FROM public.connect_links l WHERE l.organization_id = v_org AND l.revoked_at IS NULL), false),
     'plans', (SELECT jsonb_agg(jsonb_build_object('code', p.plan_code, 'includesConnect', p.includes_connect,
                                                   'available', p.stripe_price_test IS NOT NULL, 'amountCents', p.amount_cents) ORDER BY p.plan_code)
                 FROM public.saas_prices p));
@@ -179,6 +187,9 @@ BEGIN
   END IF;
   -- Premium con un plan de Connect ya pagado: Premium se cobra desde que termina lo pagado (sin superposición).
   IF p_plan = 'premium' THEN
+    IF EXISTS (SELECT 1 FROM public.connect_links l WHERE l.organization_id = v_org AND l.revoked_at IS NULL AND l.connect_free_pending) THEN
+      RAISE EXCEPTION 'SAAS_PREMIUM_CONNECT_FREE_PENDING' USING ERRCODE = '55000';
+    END IF;
     SELECT l.connect_plan_until INTO v_connect FROM public.connect_links l WHERE l.organization_id = v_org AND l.revoked_at IS NULL;
     IF v_connect > now() THEN
       IF v_connect < now() + interval '48 hours' THEN RAISE EXCEPTION 'SAAS_PREMIUM_AFTER_CONNECT' USING ERRCODE = '55000'; END IF;
@@ -251,7 +262,7 @@ REVOKE ALL ON FUNCTION public.app_saas_stripe_event(text, text, text, uuid, text
 GRANT EXECUTE ON FUNCTION public.app_saas_stripe_event(text, text, text, uuid, text, text, text, text, timestamptz, boolean, text) TO app_runtime;
 
 -- Connect (servidor a servidor) avisa hasta cuándo está pagado su plan. 'ok' | 'not_linked'.
-CREATE OR REPLACE FUNCTION public.app_connect_plan_notice(p_ref uuid, p_until timestamptz)
+CREATE OR REPLACE FUNCTION public.app_connect_plan_notice(p_ref uuid, p_until timestamptz, p_free_pending boolean DEFAULT false)
 RETURNS text
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -260,13 +271,14 @@ AS $$
 BEGIN
   -- Auditoría: una fecha absurda dejaría Premium sin empezar (y Stripe rechaza un periodo de prueba de más de 2 años).
   IF p_until > now() + interval '400 days' THEN RETURN 'invalid'; END IF;
-  UPDATE public.connect_links SET connect_plan_until = CASE WHEN p_until > now() THEN p_until END
+  UPDATE public.connect_links SET connect_plan_until = CASE WHEN p_until > now() THEN p_until END,
+                                  connect_free_pending = coalesce(p_free_pending, false)
    WHERE connect_provider_ref = p_ref::text AND revoked_at IS NULL;
   RETURN CASE WHEN FOUND THEN 'ok' ELSE 'not_linked' END;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.app_connect_plan_notice(uuid, timestamptz) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.app_connect_plan_notice(uuid, timestamptz) TO app_runtime;
+REVOKE ALL ON FUNCTION public.app_connect_plan_notice(uuid, timestamptz, boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_connect_plan_notice(uuid, timestamptz, boolean) TO app_runtime;
 
 -- Pasar a Premium con una suscripción de Care viva (administración). Si hay un plan de Connect pagado, se PROGRAMA para
 -- cuando termina; si no, se aplica ya (la API cambia el precio de ESA suscripción en Stripe, con prorrateo: un solo cobro).
@@ -287,6 +299,9 @@ BEGIN
   SELECT stripe_price_test INTO v_price FROM public.saas_prices WHERE plan_code = 'premium';
   IF v_price IS NULL THEN RAISE EXCEPTION 'SAAS_PRICE_NOT_CONFIGURED' USING ERRCODE = '22023'; END IF;
   IF s.stripe_item_id IS NULL THEN RAISE EXCEPTION 'SAAS_SUBSCRIPTION_ITEM_UNKNOWN' USING ERRCODE = '55000'; END IF;
+  IF EXISTS (SELECT 1 FROM public.connect_links l WHERE l.organization_id = v_org AND l.revoked_at IS NULL AND l.connect_free_pending) THEN
+    RAISE EXCEPTION 'SAAS_PREMIUM_CONNECT_FREE_PENDING' USING ERRCODE = '55000';
+  END IF;
   SELECT l.connect_plan_until INTO v_connect FROM public.connect_links l WHERE l.organization_id = v_org AND l.revoked_at IS NULL;
   IF v_connect > now() THEN
     INSERT INTO public.saas_pending_changes (organization_id, plan_code, apply_at, requested_by) VALUES (v_org, 'premium', v_connect, v_user)

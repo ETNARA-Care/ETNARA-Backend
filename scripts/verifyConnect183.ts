@@ -226,6 +226,43 @@ async function main() {
   check("S13. Sin plan de Connect pagado, el cambio a Premium es inmediato sobre la misma suscripción (prorrateo de Stripe)",
     now2.status === 200 && now2.body.applied === true && stripeCalls[0]?.form.get("proration_behavior") === "create_prorations", { now2: now2.body });
 
+  // S14 · Lanzamiento de Connect (29-nov): 30 días gratuitos de Connect que aún no empiezan → Premium no se vende ni se
+  // activa (sin cobro anticipado del componente de Connect); la suscripción de Care existente no cambia; al empezar lo
+  // gratuito, Premium se programa para cuando termina (sin cobro doble).
+  const freeNotice = (until: string | null, pending: boolean) => call("POST", "/integrations/connect/plan", serviceToken, { connectProviderRef: refA, connectPlanUntil: until, connectFreePending: pending });
+  await q(`DELETE FROM saas_pending_changes WHERE organization_id = $1`, [A]);
+  const antes = (await q<{ r: string }>(`SELECT row_to_json(x)::text r FROM (SELECT stripe_subscription_id, plan_code, status, current_period_end, stripe_item_id FROM saas_subscriptions WHERE organization_id = $1) x`, [A])).rows.map((r) => r.r).join();
+  const fp = await freeNotice(null, true);
+  stripeCalls.length = 0;
+  const upPend = await call("POST", `/organizations/${A}/saas/premium`, tA);
+  const sinLlamadasA = stripeCalls.length;
+  // B (sin plan de Care) vinculada con lo gratuito pendiente: no puede comprar Premium, pero sí un plan de Care.
+  const refB = randomUUID();
+  const cB = await call("POST", `/organizations/${B}/connect/link-code`, tB);
+  await svc("/integrations/connect/redeem", { code: cB.body.code, connectProviderRef: refB });
+  await call("POST", "/integrations/connect/plan", serviceToken, { connectProviderRef: refB, connectPlanUntil: null, connectFreePending: true });
+  const coPendB = await call("POST", `/organizations/${B}/saas/checkout`, tB, { plan: "premium" });
+  const coCareB = await call("POST", `/organizations/${B}/saas/checkout`, tB, { plan: "care_esencial" });
+  const stPend = await call("GET", `/organizations/${A}/saas`, tA);
+  const despues = (await q<{ r: string }>(`SELECT row_to_json(x)::text r FROM (SELECT stripe_subscription_id, plan_code, status, current_period_end, stripe_item_id FROM saas_subscriptions WHERE organization_id = $1) x`, [A])).rows.map((r) => r.r).join();
+  const pendRows = (await q<{ n: string }>(`SELECT count(*)::text n FROM saas_pending_changes WHERE organization_id = $1`, [A])).rows[0].n;
+  const sinLlamadas = sinLlamadasA;
+  const fpOld = await call("POST", "/integrations/connect/plan", serviceToken, { connectProviderRef: refA, connectPlanUntil: null });   // Connect anterior, sin el campo
+  const stOld = await call("GET", `/organizations/${A}/saas`, tA);
+  await freeNotice(null, true);
+  check("S14. Con los 30 días gratuitos de Connect pendientes: Premium no se vende ni se activa, la suscripción de Care no cambia y no se llama a Stripe; un aviso sin el campo vuelve a falso",
+    fp.status === 200 && upPend.status === 409 && upPend.body.error === "SAAS_PREMIUM_CONNECT_FREE_PENDING" && stPend.body.saas.connectFreePending === true
+    && antes === despues && pendRows === "0" && sinLlamadas === 0 && fpOld.status === 200 && stOld.body.saas.connectFreePending === false
+    && coPendB.status === 409 && coPendB.body.error === "SAAS_PREMIUM_CONNECT_FREE_PENDING" && coCareB.status === 200,
+    { fp: fp.body, upPend: upPend.body, stPend: stPend.body?.saas?.connectFreePending, antes, despues, pendRows, sinLlamadas, coPendB: coPendB.body, coCareB: coCareB.body, stOld: stOld.body?.saas?.connectFreePending });
+  const fin30 = en(30);
+  await freeNotice(fin30, false);
+  const upLibre = await call("POST", `/organizations/${A}/saas/premium`, tA);
+  const prog = (await q<{ a: Date }>(`SELECT apply_at a FROM saas_pending_changes WHERE organization_id = $1 AND applied_at IS NULL AND canceled_at IS NULL`, [A])).rows;
+  check("S15. Al empezar lo gratuito, Premium se programa para el fin de los 30 días (el componente de Connect no se cobra antes ni dos veces)",
+    upLibre.status === 200 && upLibre.body.scheduled === true && prog.length === 1 && Math.abs(new Date(prog[0].a).getTime() - Date.parse(fin30)) < 120_000,
+    { upLibre: upLibre.body, prog });
+
   const hist = (await q<{ n: string }>(`SELECT count(*)::text n FROM saas_price_history`)).rows[0].n;
   check("S10. Cada precio fijado queda en el historial con persona responsable", hist === "3", hist);
 

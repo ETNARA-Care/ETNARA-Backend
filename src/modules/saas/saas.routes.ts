@@ -26,7 +26,7 @@ const router = Router();
 const uuid = z.string().uuid();
 const Checkout = z.object({ plan: z.enum(["care_esencial", "care_profesional", "care_avanzado", "premium"]) }).strict();
 const ERR: Record<string, number> = { SAAS_ADMIN_REQUIRED: 403, SAAS_MEMBERSHIP_REQUIRED: 403, SAAS_PRICE_NOT_CONFIGURED: 409, SAAS_SUBSCRIPTION_ACTIVE: 409,
-  SAAS_PREMIUM_AFTER_CONNECT: 409, SAAS_NO_SUBSCRIPTION: 409, SAAS_ALREADY_PREMIUM: 409, SAAS_SUBSCRIPTION_ITEM_UNKNOWN: 409 };
+  SAAS_PREMIUM_AFTER_CONNECT: 409, SAAS_PREMIUM_CONNECT_FREE_PENDING: 409, SAAS_NO_SUBSCRIPTION: 409, SAAS_ALREADY_PREMIUM: 409, SAAS_SUBSCRIPTION_ITEM_UNKNOWN: 409 };
 
 router.use(["/organizations/:organizationId/saas", STRIPE_WEBHOOK_PATH], (_req, res, next) => {
   let cfg; try { cfg = saasConfig(); } catch { cfg = null; }
