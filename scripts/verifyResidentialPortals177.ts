@@ -183,6 +183,11 @@ async function main() {
   check("M2. La familia no abre la conversación de otro residente ni de otro hogar; en una agencia la cuidadora conserva su ventana (132 sin cambios)",
     famOther.status >= 400 && famOther.status < 500 && famCross.status >= 400 && famCross.status < 500 && agencyWindow === true, { famOther: famOther.status, famCross: famCross.status, agencyWindow });
 
+  // 182: con HOGAR_PONCHES, las actividades exigen la sesión de asistencia abierta: w1 entra en S1 (la usa también el informe R1).
+  const PUN = `/organizations/${H}/residential/attendance`;
+  const t0 = Date.now();
+  const mp = (shiftId: string, p: P, type: string, minAgo: number) => call("POST", `${PUN}/punches/manual`, adminH.token, { shiftId, membershipId: p.owm, type, at: new Date(t0 - minAgo * 60_000).toISOString(), reason: "Registro de prueba ficticio" });
+  await mp(S1, w1, "in", 55);
   // ---- C. Actividades no clínicas del cuidador ------------------------------------------------------------------------
   const ev = await call("POST", `/organizations/${H}/shifts/${S1}/care-events`, w1.token, { typeCode: "MOOD", careRecipientId: R1, payload: { mood: "Tranquilo" } });
   const evMeal = await call("POST", `/organizations/${H}/shifts/${S1}/care-events`, w1.token, { typeCode: "MEAL", careRecipientId: R1, payload: { mealType: "Almuerzo", amountConsumed: "Todo" } });
@@ -272,11 +277,7 @@ async function main() {
     { tlA: tlA.status, itA, authorsA, authorsH });
 
   // ---- R. Informe de asistencia --------------------------------------------------------------------------------------------
-  const PUN = `/organizations/${H}/residential/attendance`;
-  const t0 = Date.now();
-  const mp = (shiftId: string, p: P, type: string, minAgo: number) => call("POST", `${PUN}/punches/manual`, adminH.token, { shiftId, membershipId: p.owm, type, at: new Date(t0 - minAgo * 60_000).toISOString(), reason: "Registro de prueba ficticio" });
   await mp(SPAST, w1, "in", 26 * 60); await mp(SPAST, w1, "out", 18 * 60);
-  await mp(S1, w1, "in", 55);
   // w2: ponches sin conexión (como los envía el teléfono): quedan pendientes de revisión, nunca validados solos.
   const offline = async (type: "in" | "out", minAgo: number, sessionIn: string | null = null, who: P = w2) => {
     await db.query("BEGIN");

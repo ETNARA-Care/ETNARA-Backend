@@ -9,6 +9,7 @@ import {
   ShiftNotFoundError,
   NoActiveVisitError,
   RecipientNotInContextError,
+  AttendanceSessionRequiredError,
   EventTypeNotEnabledError,
   InvalidFileForPhotoError,
   OccurredAtOutOfRangeError,
@@ -49,6 +50,10 @@ function handleError(err: unknown, res: Response): boolean {
     // 404, not 403: no enumeration signal about whether the recipient
     // exists elsewhere in the org.
     res.status(404).json({ error: "RECIPIENT_NOT_IN_SHIFT_CONTEXT" });
+    return true;
+  }
+  if (err instanceof AttendanceSessionRequiredError) {
+    res.status(409).json({ error: "ATTENDANCE_SESSION_REQUIRED" });
     return true;
   }
   if (err instanceof EventTypeNotEnabledError) {

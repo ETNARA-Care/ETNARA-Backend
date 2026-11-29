@@ -28,6 +28,13 @@ export class RecipientNotInContextError extends Error {
     this.name = "RecipientNotInContextError";
   }
 }
+/** 182 (hogares con HOGAR_PONCHES): la actividad necesita una sesión de asistencia abierta a esa hora. */
+export class AttendanceSessionRequiredError extends Error {
+  constructor() {
+    super("ATTENDANCE_SESSION_REQUIRED");
+    this.name = "AttendanceSessionRequiredError";
+  }
+}
 export class EventTypeNotEnabledError extends Error {
   constructor() {
     super("EVENT_TYPE_NOT_ENABLED");
@@ -187,6 +194,16 @@ function replayOrConflict(
   return event;
 }
 
+const SYNC_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** 182: hora de la actividad en un turno con ponches (la del teléfono o la del servidor), nunca en el futuro. */
+function resolvePunchModeAt(input: CreateCareEventInput): string {
+  if (!input.occurredAt) return new Date().toISOString();
+  const occurred = new Date(input.occurredAt).getTime();
+  if (Number.isNaN(occurred)) throw new OccurredAtOutOfRangeError();
+  if (occurred > Date.now() + MAX_CLOCK_SKEW_MS) throw new OccurredAtOutOfRangeError();
+  return new Date(Math.min(occurred, Date.now())).toISOString();
+}
+
 function resolveOccurredAt(input: CreateCareEventInput, checkInAt: string): string | null {
   if (!input.occurredAt) return null;
   const occurred = new Date(input.occurredAt).getTime();
@@ -267,7 +284,22 @@ export async function createCareEvent(
       SELECT * FROM app_residential_care_event_window(${shiftId}::uuid, ${input.careRecipientId}::uuid)
     `.execute(trx)).rows[0];
     let occurredAt: string | null;
-    if (residential?.is_residential) {
+    // 182: con HOGAR_PONCHES, sin sesión de asistencia no hay actividades nuevas. Una actividad del teléfono registrada
+    // durante una sesión válida y enviada después de la salida se acepta (la RLS lo vuelve a comprobar), sin aviso.
+    let notifyFamily = true;
+    const gate = residential?.is_residential ? (await sql<{ punch_mode: boolean; assigned_at: boolean; session_at: boolean; session_now: boolean }>`
+      SELECT punch_mode, assigned_at, session_at, session_now
+      FROM app_residential_care_event_check(${shiftId}::uuid, ${input.careRecipientId}::uuid, ${resolvePunchModeAt(input)}::timestamptz)
+    `.execute(trx)).rows[0] : undefined;
+    if (gate?.punch_mode) {
+      const at = resolvePunchModeAt(input);
+      if (!gate.assigned_at) throw new RecipientNotInContextError();
+      if (!gate.session_at) throw new AttendanceSessionRequiredError();
+      const live = gate.session_now && residential?.active_from !== null && residential?.active_from !== undefined;
+      if (!live && (!input.clientEventId || new Date(at).getTime() < Date.now() - SYNC_WINDOW_MS)) throw new AttendanceSessionRequiredError();
+      occurredAt = input.occurredAt ? at : null;
+      notifyFamily = live;
+    } else if (residential?.is_residential) {
       if (!residential.active_from) throw new RecipientNotInContextError();
       occurredAt = resolveOccurredAt(input, residential.active_from);
     } else {
@@ -343,7 +375,7 @@ export async function createCareEvent(
     // RLS (notifications_insert, migration 038) independently re-verifies
     // both this worker and each target family user are authorized for
     // THIS SAME care_recipient_id before allowing any of these inserts.
-    await sql`
+    if (notifyFamily) await sql`
       INSERT INTO notifications (user_id, organization_id, notification_type, related_entity_type, related_entity_id, care_recipient_id, channel, status, sent_at)
       SELECT fr.user_id, ${organizationId}, 'NEW_CARE_EVENT', 'care_event', ${event.id}, ${input.careRecipientId}, 'in_app', 'sent', now()
       FROM family_relationships fr
