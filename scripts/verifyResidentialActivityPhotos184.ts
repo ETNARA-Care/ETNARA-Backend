@@ -267,6 +267,22 @@ async function run(motoUrl: string) {
     a5.status === 201 && upAfter.status >= 400 && upAfter.status < 500 && late.status === 201 && upLate.status >= 400 && upLate.status < 500 && eAfter.status === 404,
     { upAfter: [upAfter.status, upAfter.body.error], late: late.status, upLate: [upLate.status, upLate.body.error], eAfter: eAfter.status });
 
+  // ---- Salida y nueva entrada: lo de la sesión anterior no admite foto ---------------------------------------------------------
+  await punch(w1, "in");
+  await new Promise((r) => setTimeout(r, 300));
+  const prevAt = new Date().toISOString();
+  await new Promise((r) => setTimeout(r, 1200));
+  await punch(w1, "out"); await punch(w1, "in");
+  const re = await act(w1, R1, { clientEventId: randomUUID(), occurredAt: prevAt });
+  const upRe = await upload(w1, re.body.event?.id);
+  const reLive = await act(w1, R1);
+  const upReLive = await upload(w1, reLive.body.event?.id);
+  const reAlert = (await q(`SELECT 1 FROM attendance_alerts WHERE organization_id=$1 AND kind='activity_after_punch_out'`, [H])).rows.length;
+  check("F8b. Tras salida y nueva entrada, una actividad de la sesión anterior queda como tardía (alerta) y no admite foto; las de la sesión nueva sí",
+    re.status === 201 && upRe.status >= 400 && upRe.status < 500 && reLive.status === 201 && upReLive.status === 201 && reAlert >= 2,
+    { re: re.status, upRe: [upRe.status, upRe.body.error], upReLive: [upReLive.status, upReLive.body.error], reAlert });
+  await punch(w1, "out");
+
   // ---- Interruptor apagado; hogar sin ponches -------------------------------------------------------------------------------
   await punch(w1, "in");
   await q(`UPDATE organization_features SET enabled=false WHERE organization_id=$1 AND feature_code='ACTIVITY_PHOTOS'`, [H]);

@@ -19,7 +19,7 @@ DECLARE v_org uuid := public.app_photo_ctx_org(); v_user uuid := public.app_phot
 BEGIN
   IF public.app_is_superadmin() OR v_org IS NULL OR v_user IS NULL THEN RAISE EXCEPTION 'PHOTO_FORBIDDEN' USING ERRCODE = '42501'; END IF;
   IF NOT public.app_org_feature_enabled(v_org, 'ACTIVITY_PHOTOS') THEN RAISE EXCEPTION 'FEATURE_NOT_ENABLED' USING ERRCODE = '42501'; END IF;
-  SELECT ce.care_recipient_id, ce.shift_id, ce.organization_worker_membership_id AS owm INTO ev
+  SELECT ce.care_recipient_id, ce.shift_id, ce.organization_worker_membership_id AS owm, ce.occurred_at INTO ev
     FROM public.care_events ce
     JOIN public.organization_worker_memberships owm ON owm.id = ce.organization_worker_membership_id AND owm.organization_id = ce.organization_id
     JOIN public.workers w ON w.id = owm.worker_id
@@ -29,8 +29,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.shifts s JOIN public.establishment_technical_rooms t ON t.room_id = s.room_id WHERE s.id = ev.shift_id) THEN
     -- 184 (hogares): el residente de la actividad, asignado ahora a la autora en ese turno y, con HOGAR_PONCHES, con su
     -- sesión de asistencia abierta (182). Una actividad sincronizada después de la salida no admite foto.
+    -- Tampoco en una actividad tardía: la de una sesión ya cerrada, aunque haya vuelto a ponchar la entrada.
     IF NOT (public.app_residential_assignment_at_internal(ev.shift_id, ev.owm, ev.care_recipient_id, now())
-            AND public.app_residential_activity_gate_internal(ev.shift_id, ev.owm, now())) THEN
+            AND public.app_residential_activity_gate_internal(ev.shift_id, ev.owm, now())
+            AND NOT public.app_residential_session_closed_since_internal(ev.shift_id, ev.owm, ev.occurred_at)) THEN
       RAISE EXCEPTION 'PHOTO_FORBIDDEN' USING ERRCODE = '42501';
     END IF;
   -- Same shift, same resident, still assigned to the author.

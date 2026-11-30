@@ -13,7 +13,7 @@ describe("184: fotos de actividades en hogares con lo existente", () => {
     expect(m184).not.toMatch(/ALTER TABLE|DROP TABLE|UPDATE\s+\w+\s+SET|DELETE FROM|INSERT INTO|CREATE POLICY/i);
   });
   it("hogares: residente asignado ahora a la autora y sesión abierta (182); el resto de la comprobación, idéntico a la 116", () => {
-    expect(m184).toMatch(/IF NOT \(public\.app_residential_assignment_at_internal\(ev\.shift_id, ev\.owm, ev\.care_recipient_id, now\(\)\)\n\s+AND public\.app_residential_activity_gate_internal\(ev\.shift_id, ev\.owm, now\(\)\)\) THEN/);
+    expect(m184).toMatch(/IF NOT \(public\.app_residential_assignment_at_internal\(ev\.shift_id, ev\.owm, ev\.care_recipient_id, now\(\)\)\n\s+AND public\.app_residential_activity_gate_internal\(ev\.shift_id, ev\.owm, now\(\)\)\n\s+AND NOT public\.app_residential_session_closed_since_internal\(ev\.shift_id, ev\.owm, ev\.occurred_at\)\) THEN/);
     expect(m184).toMatch(/ELSIF public\.app_photo_shift_target\(ev\.shift_id, ev\.owm\) IS DISTINCT FROM ev\.care_recipient_id THEN/);
     for (const keep of ["NOT public.app_org_feature_enabled(v_org, 'ACTIVITY_PHOTOS')", "ce.created_at > now() - interval '12 hours'", "c.consent_type = 'PHOTO_CAPTURE' AND c.revoked_at IS NULL", "RAISE EXCEPTION 'PHOTO_ALREADY_ATTACHED'"]) {
       expect(m184).toContain(keep);
