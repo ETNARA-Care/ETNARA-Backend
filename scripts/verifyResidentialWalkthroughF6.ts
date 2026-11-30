@@ -171,7 +171,9 @@ async function main() {
   // ---- Turno de hoy: empieza en ~2 minutos, tres personas, publicado ------------------------------------------------------
   const start = new Date(Math.ceil((Date.now() + 90_000) / 60_000) * 60_000);
   const todayIds = [];
-  for (const s of staff.slice(0, 3)) todayIds.push((await call("POST", `${S}/establishments/${L}/weeks/${mondayOf(start)}/entries`, admin.token, { startsAt: prLocal(start), durationMinutes: 480, membershipId: s.owm, label: "Ensayo" })).body.entry?.id);
+  // 4 h (no 8): un domingo después de las 23:00 un turno de 8 h chocaba con el turno de día del lunes de la semana
+  // siguiente asignado arriba (RESIDENTIAL_SCHEDULE_STAFF_CONFLICT). La prueba solo necesita el turno de ahora.
+  for (const s of staff.slice(0, 3)) todayIds.push((await call("POST", `${S}/establishments/${L}/weeks/${mondayOf(start)}/entries`, admin.token, { startsAt: prLocal(start), durationMinutes: 240, membershipId: s.owm, label: "Ensayo" })).body.entry?.id);
   const pubToday = await call("POST", `${S}/establishments/${L}/weeks/${mondayOf(start)}/publish`, admin.token, {});
   const todayShifts = (await q<{ shift_id: string; membership_id: string }>(`SELECT e.shift_id, e.organization_worker_membership_id AS membership_id FROM schedule_week_shifts e WHERE e.id = ANY($1::uuid[])`, [todayIds])).rows;
   const shiftOf = (s: P) => todayShifts.find((x) => x.membership_id === s.owm)!.shift_id;
