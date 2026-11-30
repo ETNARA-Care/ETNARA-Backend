@@ -182,6 +182,12 @@ async function main() {
     && subOffB.status === 403 && agency.status === 403 && agency.body.error === "MODALITY_NOT_AVAILABLE" && agencySub.status === 403 && workerAdmin.status === 403,
     [off, subOffA, subOffB, agency.status, agencySub.status, workerAdmin.status]);
 
+  // 182: con HOGAR_PONCHES, el acceso a los residentes exige la sesión de asistencia abierta. Entradas de las personas
+  // de los turnos en curso (la de w1 es la que la sustitución parcial conserva más abajo).
+  const manualIn = (shiftId: string, p: P, minAgo: number, reason: string) => call("POST", `/organizations/${H}/residential/attendance/punches/manual`, adminH.token,
+    { shiftId, membershipId: p.owm, type: "in", at: new Date(Date.now() - minAgo * 60_000).toISOString(), reason });
+  const p1 = await manualIn(S1, w.w1, 20, "Entrada registrada en la hoja");
+  await manualIn(S1, w.w2, 20, "Entrada registrada en la hoja"); await manualIn(SCANCEL, w.w10, 5, "Entrada registrada en la hoja");
   // ---- Acceso: cero sin asignación; exactamente los asignados (API y RLS) ------------------------------------------------
   const zero = await sees(w.w1), zeroRls = await rlsCount(w.w1);
   const asg = await call("POST", `${AS(H)}/shifts/${S1}/residents`, adminH.token, { membershipId: w.w1.owm, careRecipientIds: [R1, R2, R3, R4] });
@@ -286,10 +292,10 @@ async function main() {
     failed.status === 500 && before === afterFail, { failed: failed.status, before, afterFail });
 
   // ---- Sustitución parcial: transferencia selectiva a varias personas; ponches y horas -----------------------------------------
-  const p1 = await call("POST", `/organizations/${H}/residential/attendance/punches/manual`, adminH.token, { shiftId: S1, membershipId: w.w1.owm, type: "in", at: new Date(Date.now() - 20 * 60_000).toISOString(), reason: "Entrada registrada en la hoja" });
   const subP = await call("POST", `${SU(H)}/shifts/${S1}`, adminH.token, { originalMembershipId: w.w1.owm, substituteMembershipId: w.w3.owm, reasonCode: "unplanned_absence",
     reasonNote: "Ausencia imprevista", transfers: [{ careRecipientId: R5, toMembershipId: w.w3.owm }, { careRecipientId: R4, toMembershipId: w.w2.owm }] });
   const T = new Date(subP.body.substitution?.effectiveAt);
+  await call("POST", `/organizations/${H}/residential/attendance/punches/manual`, adminH.token, { shiftId: S1, membershipId: w.w3.owm, type: "in", at: T.toISOString(), reason: "Entrada de la sustituta" });
   const w1now = await sees(w.w1), w3now = await sees(w.w3), w2now = await sees(w.w2);
   const w1asg = (await q(`SELECT 1 FROM assignments WHERE shift_id=$1 AND organization_worker_membership_id=$2`, [S1, w.w1.owm])).rows.length;
   const w3asg = (await q<{ response_status: string }>(`SELECT response_status FROM assignments WHERE shift_id=$1 AND organization_worker_membership_id=$2`, [S1, w.w3.owm])).rows[0];
@@ -307,7 +313,6 @@ async function main() {
     notes.some((n) => n.t === "SHIFT_SUBSTITUTION_ASSIGNED" && n.u === w.w3.userId) && notes.some((n) => n.t === "SHIFT_SUBSTITUTION_RELEASED" && n.u === w.w1.userId)
     && wk.rows[0].version === 2 && entry?.substitution?.substituteName === "Ficticia w3", { notes, version: wk.rows[0].version, entry: entry?.substitution });
   await call("POST", `/organizations/${H}/residential/attendance/punches/manual`, adminH.token, { shiftId: S1, membershipId: w.w1.owm, type: "out", at: new Date(T.getTime() + 60 * 60_000).toISOString(), reason: "Salida tardía registrada" });
-  await call("POST", `/organizations/${H}/residential/attendance/punches/manual`, adminH.token, { shiftId: S1, membershipId: w.w3.owm, type: "in", at: T.toISOString(), reason: "Entrada de la sustituta" });
   await call("POST", `/organizations/${H}/residential/attendance/punches/manual`, adminH.token, { shiftId: S1, membershipId: w.w3.owm, type: "out", at: new Date(T.getTime() + 60 * 60_000).toISOString(), reason: "Salida de la sustituta" });
   const wkAtt = await call("GET", `/organizations/${H}/residential/attendance/establishments/${L}/weeks/${s1row.week}`, adminH.token);
   const r1 = wkAtt.body.week?.rows.find((r: Json) => r.shiftId === S1 && r.membershipId === w.w1.owm);
@@ -315,7 +320,7 @@ async function main() {
   const w1min = (r1?.validatedMinutes ?? 0) + (r1?.pendingMinutes ?? 0), w3min = (r3?.validatedMinutes ?? 0) + (r3?.pendingMinutes ?? 0);
   check("B6. Sin horas duplicadas: la original cuenta hasta la hora efectiva (aunque su salida sea posterior), la sustituta desde ella; los ponches originales no cambian",
     r1 && r3 && r1.substitutedPart && r3.substitutedPart && Math.abs(w1min - 20) <= 1 && Math.abs(w3min - 60) <= 1
-    && (await q(`SELECT count(*)::int n FROM attendance_punches WHERE shift_id=$1`, [S1])).rows[0].n === 4, { r1, r3, w1min, w3min });
+    && (await q(`SELECT count(*)::int n FROM attendance_punches WHERE shift_id=$1`, [S1])).rows[0].n === 5, { r1, r3, w1min, w3min }); // 182: + la entrada de w2
 
   // ---- Solape real con sustituciones parciales y sustitución completa ----------------------------------------------------------
   const overlapW9 = await tryPreview(w.w9);
