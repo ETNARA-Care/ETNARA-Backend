@@ -142,9 +142,12 @@ export async function getActivityPhotoForEvent(userId: string, organizationId: s
  * Only «can this caregiver attach a photo here?». Never the consent's form,
  * signer, dates or type. Not a permission: the upload repeats every check.
  */
-export async function getShiftPhotoEligibility(userId: string, organizationId: string, shiftId: string): Promise<{ canAttach: boolean }> {
+export async function getShiftPhotoEligibility(userId: string, organizationId: string, shiftId: string, careRecipientId?: string): Promise<{ canAttach: boolean }> {
   return inTenant(userId, organizationId, async (trx) => {
-    const r = await sql<{ ok: boolean }>`SELECT public.app_shift_photo_eligibility(${shiftId}::uuid) AS ok`.execute(trx);
+    // 184: en un hogar el turno cubre a varios residentes; se pregunta por el residente.
+    const r = careRecipientId
+      ? await sql<{ ok: boolean }>`SELECT public.app_residential_photo_eligibility(${shiftId}::uuid, ${careRecipientId}::uuid) AS ok`.execute(trx)
+      : await sql<{ ok: boolean }>`SELECT public.app_shift_photo_eligibility(${shiftId}::uuid) AS ok`.execute(trx);
     return { canAttach: r.rows[0]?.ok === true };
   });
 }

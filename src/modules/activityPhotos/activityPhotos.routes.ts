@@ -54,7 +54,10 @@ function ids(req: Request, res: Response, ...names: string[]): string[] | null {
 router.get("/organizations/:organizationId/shifts/:shiftId/photo-eligibility", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const p = ids(req, res, "organizationId", "shiftId"); if (!p) return;
   res.setHeader("Cache-Control", "private, no-store, max-age=0");
-  try { res.json(await getShiftPhotoEligibility(req.auth!.userId, p[0], p[1])); }
+  // 184 (hogares): ?careRecipientId= del residente asignado.
+  const recipient = typeof req.query.careRecipientId === "string" ? req.query.careRecipientId : undefined;
+  if (recipient !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recipient)) { res.status(400).json({ error: "INVALID_CARE_RECIPIENT_ID" }); return; }
+  try { res.json(await getShiftPhotoEligibility(req.auth!.userId, p[0], p[1], recipient)); }
   catch (err) { fail(err, req, res); }
 });
 
