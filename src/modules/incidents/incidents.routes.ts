@@ -18,6 +18,7 @@ import {
   addAttachmentSchema,
   WorkerNotLinkedError,
   RecipientNotFoundError,
+  IncidentSessionRequiredError,
   IncidentNotFoundError,
   ObservationNotFoundError,
   ObservationAlreadyEscalatedError,
@@ -63,6 +64,10 @@ function handleError(err: unknown, res: Response): boolean {
     err instanceof ObservationNotFoundError
   ) {
     res.status(404).json({ error: "NOT_FOUND" });
+    return true;
+  }
+  if (err instanceof IncidentSessionRequiredError) {
+    res.status(409).json({ error: "ATTENDANCE_SESSION_REQUIRED" });
     return true;
   }
   if (err instanceof ObservationAlreadyEscalatedError) {

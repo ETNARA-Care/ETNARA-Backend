@@ -537,6 +537,18 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 183
 
+      - name: PostgreSQL 185 residential incident reporting by caregivers (409 without attendance session, 404 unassigned resident; created with author, date and content; notices once to administration, supervision and authorized relatives only; no duplicates on repeated or concurrent calls; a failing notice never loses the incident; history for administration and family-safe view; after punch-out 409; homes without punches too; agencies unchanged; isolation; caregiver sees no more; rollback keeps incidents; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialIncidents185.ts
+
+      - name: PostgreSQL 185 rollback (schema identical to 184, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 185
+
       - name: PostgreSQL 173 rollback (schema identical to 172, existing rows unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
