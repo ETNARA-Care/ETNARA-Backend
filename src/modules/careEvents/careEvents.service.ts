@@ -376,7 +376,11 @@ export async function createCareEvent(
     // RLS (notifications_insert, migration 038) independently re-verifies
     // both this worker and each target family user are authorized for
     // THIS SAME care_recipient_id before allowing any of these inserts.
-    if (notifyFamily) await sql`
+    // 183: en un hogar, el aviso a la familia lo crea una función que comprueba la asignación (la RLS de
+    // family_relationships no la reconoce). Agencias e independientes: la inserción de siempre.
+    if (residential?.is_residential) {
+      if (notifyFamily) await sql`SELECT public.app_residential_notify_family_care_event(${event.id}::uuid)`.execute(trx);
+    } else await sql`
       INSERT INTO notifications (user_id, organization_id, notification_type, related_entity_type, related_entity_id, care_recipient_id, channel, status, sent_at)
       SELECT fr.user_id, ${organizationId}, 'NEW_CARE_EVENT', 'care_event', ${event.id}, ${input.careRecipientId}, 'in_app', 'sent', now()
       FROM family_relationships fr
