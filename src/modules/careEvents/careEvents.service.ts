@@ -287,15 +287,16 @@ export async function createCareEvent(
     // 182: con HOGAR_PONCHES, sin sesión de asistencia no hay actividades nuevas. Una actividad del teléfono registrada
     // durante una sesión válida y enviada después de la salida se acepta (la RLS lo vuelve a comprobar), sin aviso.
     let notifyFamily = true;
-    const gate = residential?.is_residential ? (await sql<{ punch_mode: boolean; assigned_at: boolean; session_at: boolean; session_now: boolean }>`
-      SELECT punch_mode, assigned_at, session_at, session_now
+    const gate = residential?.is_residential ? (await sql<{ punch_mode: boolean; assigned_at: boolean; session_at: boolean; session_now: boolean; late: boolean }>`
+      SELECT punch_mode, assigned_at, session_at, session_now, late
       FROM app_residential_care_event_check(${shiftId}::uuid, ${input.careRecipientId}::uuid, ${resolvePunchModeAt(input)}::timestamptz)
     `.execute(trx)).rows[0] : undefined;
     if (gate?.punch_mode) {
       const at = resolvePunchModeAt(input);
       if (!gate.assigned_at) throw new RecipientNotInContextError();
       if (!gate.session_at) throw new AttendanceSessionRequiredError();
-      const live = gate.session_now && residential?.active_from !== null && residential?.active_from !== undefined;
+      // Tardía: la sesión de esa hora ya se cerró (también si después volvió a ponchar la entrada).
+      const live = !gate.late && gate.session_now && residential?.active_from !== null && residential?.active_from !== undefined;
       if (!live && (!input.clientEventId || new Date(at).getTime() < Date.now() - SYNC_WINDOW_MS)) throw new AttendanceSessionRequiredError();
       occurredAt = input.occurredAt ? at : null;
       notifyFamily = live;

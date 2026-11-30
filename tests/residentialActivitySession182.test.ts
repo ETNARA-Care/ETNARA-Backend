@@ -49,6 +49,12 @@ describe("182: actividades de hogares con la sesión de asistencia abierta", () 
     expect(service).toMatch(/const checkInAt = await assertActiveVisit\(trx, shiftId, membership\.id\);/);
     expect(routes).toMatch(/res\.status\(409\)\.json\(\{ error: "ATTENDANCE_SESSION_REQUIRED" \}\)/);
   });
+  it("salida y nueva entrada: una actividad de la sesión anterior sigue siendo tardía (alerta, sin aviso a la familia)", () => {
+    expect(m182).toMatch(/AND p\.effective_at >= p_at AND p\.effective_at <= now\(\)\)/);
+    expect(m182).toMatch(/late := public\.app_residential_session_closed_since_internal\(p_shift_id, v_owm, p_at\);/);
+    expect(m182).not.toMatch(/OR public\.app_residential_session_open_at_internal\(NEW\.shift_id, NEW\.organization_worker_membership_id, now\(\)\) THEN/);
+    expect(service).toMatch(/const live = !gate\.late && gate\.session_now/);
+  });
   it("la reversión restaura el acceso de la 176 sin borrar actividades", () => {
     expect(rollback).toMatch(/CREATE OR REPLACE FUNCTION public\.app_residential_user_has_recipient_now/);
     expect(rollback).not.toMatch(/app_residential_activity_gate_internal\(s\.id/);

@@ -239,6 +239,21 @@ async function main() {
   const again = await mine(w1), againAct = await act(w1, R1);
   check("G8. Puede volver a ponchar la entrada: vuelve a ver a su residente y a registrar actividades (su asignación sigue vigente)",
     in2.status === 201 && again.length === 1 && againAct.status === 201, [in2.status, in2.body.error, again.length, againAct.status, againAct.body.error]);
+  // Salida y nueva entrada: una actividad de la sesión ANTERIOR enviada ahora sigue siendo tardía.
+  await new Promise((r) => setTimeout(r, 300));
+  const prevAt = new Date().toISOString();
+  await new Promise((r) => setTimeout(r, 1200));
+  const out2 = await punch(w1, "out");
+  const in3 = await punch(w1, "in");
+  const notesBeforeRe = await famNotes();
+  const reSync = await act(w1, R1, { clientEventId: randomUUID(), occurredAt: prevAt });
+  const reNoId = await act(w1, R1, { occurredAt: prevAt });
+  const reAlerts = (await alerts()).filter((x) => x.punch_id === out2.body.punch?.id);
+  const reLive = await act(w1, R1);
+  check("G8b. Salida y nueva entrada: una actividad con hora de la sesión anterior sigue siendo un registro tardío (solo con el identificador del teléfono), genera la alerta de esa salida y no avisa a la familia; las de la sesión nueva, normales",
+    out2.status === 201 && in3.status === 201 && reSync.status === 201 && reNoId.status === 409 && reAlerts.length === 1 && await famNotes() === notesBeforeRe
+    && reLive.status === 201 && (await alerts()).length === 2,
+    { out2: out2.status, in3: in3.status, reSync: [reSync.status, reSync.body.error], reNoId: [reNoId.status, reNoId.body.error], reAlerts, alerts: (await alerts()).length });
   const w2pre = await mine(w2), w2in = await punch(w2, "in"), w2post = await mine(w2);
   check("G9. Cada persona con su propia sesión: la entrada de una no abre la de otra", w2pre.length === 0 && w2in.status === 201 && w2post.length === 1 && w2post[0].careRecipientId === R2,
     { w2pre, w2in: w2in.status, w2post });
@@ -292,7 +307,7 @@ async function main() {
   const afterRb = (await mine(w1)).length;
   const kept = (await q(`SELECT 1 FROM care_events WHERE id = ANY($1)`, [ids])).rows.length;
   check("R1. La reversión se niega mientras haya alertas de la 182 (no las borra); sin ellas, deja el acceso como en la 176 y no borra actividades ni ponches",
-    /ROLLBACK_182_REFUSED/.test(refused) && alertsKept === 1 && rb === "OK" && beforeRb === 0 && afterRb === 1 && kept === 5 && (await q(`SELECT 1 FROM schema_migrations WHERE filename='182_residential_activity_session_gate.sql'`)).rows.length === 0,
+    /ROLLBACK_182_REFUSED/.test(refused) && alertsKept === 2 && rb === "OK" && beforeRb === 0 && afterRb === 1 && kept === 5 && (await q(`SELECT 1 FROM schema_migrations WHERE filename='182_residential_activity_session_gate.sql'`)).rows.length === 0,
     { refused, alertsKept, rb, beforeRb, afterRb, kept });
   check("Z1. Nunca un 500 en todo el recorrido", errors500.length === 0, errors500);
 
