@@ -549,6 +549,18 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 185
 
+      - name: PostgreSQL 186 Hogares privacy from ETNARA Central (before 186 Central could read Hogares rows; restrictive platform_phi_deny for app_runtime on the 11 Hogares personal-data tables; Central sees 0 rows with or without the home's context and cannot modify or insert; home administration and caregiver keep their access; other organization denied, also with forged context; Central keeps switches, their history, the organization and the active-residents indicator; attendance job unaffected; rollback restores the previous state; re-apply and idempotent; no row changes)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialPlatformPrivacy186.ts
+
+      - name: PostgreSQL 186 rollback (schema identical to 185, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 186
+
       - name: PostgreSQL 173 rollback (schema identical to 172, existing rows unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
