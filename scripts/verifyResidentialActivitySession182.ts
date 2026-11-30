@@ -249,9 +249,10 @@ async function main() {
   const reSync = await act(w1, R1, { clientEventId: randomUUID(), occurredAt: prevAt });
   const reNoId = await act(w1, R1, { occurredAt: prevAt });
   const reAlerts = (await alerts()).filter((x) => x.punch_id === out2.body.punch?.id);
+  const notesAfterRe = await famNotes();
   const reLive = await act(w1, R1);
   check("G8b. Salida y nueva entrada: una actividad con hora de la sesión anterior sigue siendo un registro tardío (solo con el identificador del teléfono), genera la alerta de esa salida y no avisa a la familia; las de la sesión nueva, normales",
-    out2.status === 201 && in3.status === 201 && reSync.status === 201 && reNoId.status === 409 && reAlerts.length === 1 && await famNotes() === notesBeforeRe
+    out2.status === 201 && in3.status === 201 && reSync.status === 201 && reNoId.status === 409 && reAlerts.length === 1 && notesAfterRe === notesBeforeRe
     && reLive.status === 201 && (await alerts()).length === 2,
     { out2: out2.status, in3: in3.status, reSync: [reSync.status, reSync.body.error], reNoId: [reNoId.status, reNoId.body.error], reAlerts, alerts: (await alerts()).length });
   const w2pre = await mine(w2), w2in = await punch(w2, "in"), w2post = await mine(w2);
