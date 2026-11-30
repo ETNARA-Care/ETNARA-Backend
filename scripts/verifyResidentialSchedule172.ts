@@ -204,6 +204,18 @@ async function main() {
   check("S17. Copiar la semana: mismas horas y personas, 14 días después; copiar sobre una semana con entradas se rechaza",
     copied.status === 200 && copied.body.copy.copied === 3 && s5.entries.length === 3 && s5.entries.every((e: Json) => !e.published) && s5.entries.some((e: Json) => e.membershipId === w1.owm && e.startsAt === `${plusDays(week3, 0)}T23:00`)
     && copyAgain.status === 409 && copyAgain.body.error === "RESIDENTIAL_SCHEDULE_WEEK_NOT_EMPTY", [copied.body, s5.entries?.map((e: Json) => e.startsAt), copyAgain]);
+  // 29-nov: aplicar la plantilla a la semana EN CURSO no crea borradores en días u horas ya pasados.
+  const nowLocal = new Date().toLocaleString("sv-SE", { timeZone: "America/Puerto_Rico" }).replace(" ", "T").slice(0, 16);
+  const today = nowLocal.slice(0, 10);
+  const dow = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const thisMonday = new Date(Date.parse(`${today}T12:00:00Z`) - dow * 86_400_000).toISOString().slice(0, 10);
+  const appliedNow = await call("POST", `${W(H, L, thisMonday)}/apply-template`, adminH.token, { templateId: tpl.body.template?.id });
+  const sNow = (await call("GET", W(H, L, thisMonday), adminH.token)).body.schedule;
+  const fromTpl = (sNow?.entries ?? []).filter((e: Json) => e.label === "Día" || e.label === "Noche");
+  check("S16b. Plantilla en la semana en curso: solo las plazas futuras (ninguna en el pasado); las pasadas se cuentan aparte",
+    appliedNow.status === 200 && fromTpl.every((e: Json) => e.startsAt > nowLocal) && appliedNow.body.applied.added === fromTpl.length
+    && appliedNow.body.applied.added + appliedNow.body.applied.skippedPast === 21, [appliedNow.body, nowLocal, fromTpl.map((e: Json) => e.startsAt)]);
+  for (const e of fromTpl) await call("DELETE", `${S(H)}/entries/${e.id}`, adminH.token);
   const tplList = await call("GET", `${S(H)}/establishments/${L}/templates`, adminH.token);
   const tplArch = await call("PATCH", `${S(H)}/templates/${tpl.body.template.id}`, adminH.token, { archived: true });
   const applyArchived = await call("POST", `${W(H, L, plusDays(week, 21))}/apply-template`, adminH.token, { templateId: tpl.body.template.id });

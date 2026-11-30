@@ -183,6 +183,11 @@ async function main() {
   check("M2. La familia no abre la conversación de otro residente ni de otro hogar; en una agencia la cuidadora conserva su ventana (132 sin cambios)",
     famOther.status >= 400 && famOther.status < 500 && famCross.status >= 400 && famCross.status < 500 && agencyWindow === true, { famOther: famOther.status, famCross: famCross.status, agencyWindow });
 
+  // 182: con HOGAR_PONCHES, las actividades exigen la sesión de asistencia abierta: w1 entra en S1 (la usa también el informe R1).
+  const PUN = `/organizations/${H}/residential/attendance`;
+  const t0 = Date.now();
+  const mp = (shiftId: string, p: P, type: string, minAgo: number) => call("POST", `${PUN}/punches/manual`, adminH.token, { shiftId, membershipId: p.owm, type, at: new Date(t0 - minAgo * 60_000).toISOString(), reason: "Registro de prueba ficticio" });
+  await mp(S1, w1, "in", 55);
   // ---- C. Actividades no clínicas del cuidador ------------------------------------------------------------------------
   const ev = await call("POST", `/organizations/${H}/shifts/${S1}/care-events`, w1.token, { typeCode: "MOOD", careRecipientId: R1, payload: { mood: "Tranquilo" } });
   const evMeal = await call("POST", `/organizations/${H}/shifts/${S1}/care-events`, w1.token, { typeCode: "MEAL", careRecipientId: R1, payload: { mealType: "Almuerzo", amountConsumed: "Todo" } });
@@ -272,11 +277,7 @@ async function main() {
     { tlA: tlA.status, itA, authorsA, authorsH });
 
   // ---- R. Informe de asistencia --------------------------------------------------------------------------------------------
-  const PUN = `/organizations/${H}/residential/attendance`;
-  const t0 = Date.now();
-  const mp = (shiftId: string, p: P, type: string, minAgo: number) => call("POST", `${PUN}/punches/manual`, adminH.token, { shiftId, membershipId: p.owm, type, at: new Date(t0 - minAgo * 60_000).toISOString(), reason: "Registro de prueba ficticio" });
   await mp(SPAST, w1, "in", 26 * 60); await mp(SPAST, w1, "out", 18 * 60);
-  await mp(S1, w1, "in", 55);
   // w2: ponches sin conexión (como los envía el teléfono): quedan pendientes de revisión, nunca validados solos.
   const offline = async (type: "in" | "out", minAgo: number, sessionIn: string | null = null, who: P = w2) => {
     await db.query("BEGIN");
@@ -352,7 +353,8 @@ async function main() {
   const rv = await call("POST", `${PUN}/punches/review`, adminH.token, { punchIds: [w1badOut], decision: "not_recognized", reason: "Salida ficticia no reconocida" });
   const ov3 = await call("GET", `/organizations/${H}/residential/overview`, adminH.token);
   const att3 = ov3.body.overview?.panel?.attendance;
-  const rep3 = await call("GET", `${PUN}/establishments/${L}/report?from=${day(0)}&to=${day(0)}`, adminH.token);
+  // S1 empezó hace 1 h: cerca de la medianoche cae en «ayer» (hora de Puerto Rico).
+  const rep3 = await call("GET", `${PUN}/establishments/${L}/report?from=${day(-1)}&to=${day(0)}`, adminH.token);
   const w1rows = ((rep3.body.report?.rows ?? []) as Json[]).filter((r) => r.shiftId === S1 && r.membershipId === w1.owm);
   check("P3. Panel: una entrada pendiente de revisión no aparece como presente (sigue en «por revisar») y una salida no reconocida no cierra la sesión válida (w1 sigue presente, igual que en el informe)",
     rv.status === 200 && ov3.status === 200 && att3?.present?.length === 1 && att3.present[0].workerName === "Ficticia w1" && !att3.present.some((x: Json) => x.workerName === "Ficticia w2")

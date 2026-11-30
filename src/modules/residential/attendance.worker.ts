@@ -7,7 +7,8 @@ import { env } from "../../config/env.js";
  * HOGAR_PONCHES encendido:
  *   1. crea los códigos que falten (semana actual y siguiente) — la activación depende de la hora, no de este trabajo;
  *   2. avisa a la administración, una vez, cuando un código queda disponible para imprimir;
- *   3. alerta de sesiones abiertas 16 h o más (sin cierre automático).
+ *   3. alerta de sesiones abiertas 16 h o más (sin cierre automático);
+ *   4. (181) avisa una vez de ausencia, salida anticipada y sesión sin cerrar, con las tolerancias del establecimiento.
  * Sin secreto configurado no crea códigos (nunca un código débil).
  */
 const INTERVAL_MS = 15 * 60_000;
@@ -18,7 +19,8 @@ export async function runAttendanceJob(now = new Date()) {
     : 0;
   const notified = Number((await sql<{ n: number }>`SELECT app_attendance_notify_available(${now.toISOString()}::timestamptz) AS n`.execute(db)).rows[0]?.n ?? 0);
   const longSessions = Number((await sql<{ n: number }>`SELECT app_attendance_scan_long_sessions(${now.toISOString()}::timestamptz) AS n`.execute(db)).rows[0]?.n ?? 0);
-  return { created, notified, longSessions };
+  const discrepancies = Number((await sql<{ n: number }>`SELECT app_attendance_scan_discrepancies(${now.toISOString()}::timestamptz) AS n`.execute(db)).rows[0]?.n ?? 0);
+  return { created, notified, longSessions, discrepancies };
 }
 
 export function startAttendanceWorker(): () => void {

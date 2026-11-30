@@ -20,6 +20,7 @@ import {
   AlreadyCheckedInError,
   OccurredAtOutOfRangeError,
   CheckInOutsideWindowError,
+  ResidentialUsePunchesError,
   NoActiveCheckInError,
   NotOrgManagerError,
 } from "./verification.service.js";
@@ -82,6 +83,10 @@ function handleError(err: unknown, res: Response): boolean {
   }
   if (err instanceof InvalidVerificationMethodError) {
     res.status(400).json({ error: "INVALID_VERIFICATION_METHOD" });
+    return true;
+  }
+  if (err instanceof ResidentialUsePunchesError) {
+    res.status(409).json({ error: "RESIDENTIAL_USE_PUNCHES" });
     return true;
   }
   if (err instanceof CheckInOutsideWindowError) {

@@ -543,6 +543,24 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyResidentialAttendance173.ts
 
+      - name: PostgreSQL 181 residential attendance discrepancy notices (late at punch with tolerance, absence, early leave and open session from the job, several sessions and manual corrections without false notices, nothing for shifts before HOGAR_PONCHES was turned on, one notice per shift, person and kind, pending hours never validated, early leave never blocked, attendance indicator, check-in and non-establishment shifts refused with punches on also for app_runtime, agencies and homes without punches unchanged, rollback refused with data, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialAttendance181.ts
+
+      - name: PostgreSQL 182 residential activities need an open attendance session with HOGAR_PONCHES (no residents or new activities before punching in or after punching out; an activity arriving after the session closed raises one activity_after_punch_out alert per punch-out to managers; no late sync after the scheduled end; also for app_runtime directly; breaks keep the session; punching in again restores access; offline activities recorded during a valid session still sync after punch-out with their time and author, idempotent; out-of-session, missing phone id, other person or unassigned resident refused; history kept for author, administration and family; homes without punches and agencies unchanged; isolation; rollback restores 176 access without deleting anything; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialActivitySession182.ts
+
+      - name: PostgreSQL 182 rollback (schema identical to 181, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 182
+
       - name: PostgreSQL 173 rollback (schema identical to 172, existing rows unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
