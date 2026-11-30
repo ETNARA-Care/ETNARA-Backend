@@ -11,7 +11,9 @@
 --   · se registró hace menos de 5 minutos;
 --   · la persona tiene ahora acceso a ese residente (176 + 182: asignación vigente y, con HOGAR_PONCHES, su sesión de
 --     asistencia abierta). Una actividad sincronizada después de la salida no se anuncia (182).
--- Sin duplicados: nunca un segundo aviso de la misma actividad a la misma persona. El envío push y su agrupación siguen
+-- Sin duplicados: nunca un segundo aviso de la misma actividad a la misma persona, tampoco con llamadas simultáneas
+-- (bloqueo transaccional por actividad antes de comprobar e insertar). Tampoco avisa de una actividad tardía: la de una
+-- sesión ya cerrada, aunque la persona haya vuelto a ponchar la entrada (182). El envío push y su agrupación siguen
 -- siendo los de siempre (147). No amplía lo que el cuidador puede leer. Agencias e independientes: sin cambios.
 -- No modifica estructura ni datos.
 
@@ -28,7 +30,7 @@ DECLARE
   v_count integer;
 BEGIN
   IF v_org IS NULL OR v_user IS NULL OR public.app_is_superadmin() THEN RETURN 0; END IF;
-  SELECT ce.id, ce.care_recipient_id INTO ev
+  SELECT ce.id, ce.care_recipient_id, ce.shift_id, ce.organization_worker_membership_id AS owm, ce.occurred_at INTO ev
     FROM care_events ce
     JOIN shifts s ON s.id = ce.shift_id AND s.organization_id = ce.organization_id
     JOIN establishment_technical_rooms t ON t.room_id = s.room_id
@@ -36,9 +38,12 @@ BEGIN
     JOIN workers w ON w.id = m.worker_id AND w.user_id = v_user
    WHERE ce.id = p_care_event_id AND ce.organization_id = v_org
      AND ce.created_at > now() - interval '5 minutes';
-  IF ev.id IS NULL OR NOT public.app_residential_user_has_recipient_now(v_user, v_org, ev.care_recipient_id) THEN
+  IF ev.id IS NULL OR NOT public.app_residential_user_has_recipient_now(v_user, v_org, ev.care_recipient_id)
+     OR public.app_residential_session_closed_since_internal(ev.shift_id, ev.owm, ev.occurred_at) THEN
     RETURN 0;
   END IF;
+  -- Una sola creación a la vez por actividad: la siguiente espera y ya ve los avisos de la primera.
+  PERFORM pg_advisory_xact_lock(hashtextextended('NEW_CARE_EVENT:' || ev.id::text, 0));
   INSERT INTO notifications (user_id, organization_id, notification_type, related_entity_type, related_entity_id, care_recipient_id, channel, status, sent_at)
   SELECT fr.user_id, v_org, 'NEW_CARE_EVENT', 'care_event', ev.id, ev.care_recipient_id, 'in_app', 'sent', now()
     FROM family_relationships fr
