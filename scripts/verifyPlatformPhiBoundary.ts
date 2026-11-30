@@ -7,6 +7,13 @@ if (!url || process.env.ETNARA_DISPOSABLE_DB !== "true") {
 }
 if (process.env.NODE_ENV === "production") throw new Error("Production prohibited");
 
+// 186: Hogares — asistencia, asignaciones de residentes, traslados, sustituciones, alertas y horario de cada persona.
+const HOGARES_186 = [
+  "attendance_punches", "attendance_geo_consents", "attendance_correction_requests", "attendance_reviews",
+  "attendance_alerts", "attendance_code_attempts", "shift_resident_assignments", "shift_substitutions",
+  "shift_coverage_alerts", "care_recipient_room_events", "schedule_week_shifts",
+];
+
 const tables = [
   "care_recipients", "care_recipient_locations", "care_plans", "care_events", "care_event_photos",
   "observations", "incidents", "incident_timeline_entries",
@@ -19,11 +26,12 @@ const tables = [
   "shift_reports", "shift_report_events", "shift_report_reviewers",
   // 149: ETNARA Central does not review, approve or oversee agency staff credentials.
   "credentials", "credential_platform_verifications", "organization_credential_reviews", "organization_document_version_reviews",
+  ...HOGARES_186,
 ] as const;
 
 // Tables the runtime IS granted SELECT on (the feature reads them). For these a
 // 42501 is a broken grant, not a pass: the probe must reach RLS and get 0 rows.
-const runtimeReadable = new Set<string>(["resident_documents", "credentials", "credential_platform_verifications", "organization_credential_reviews", "organization_document_version_reviews"]);
+const runtimeReadable = new Set<string>(["resident_documents", "credentials", "credential_platform_verifications", "organization_credential_reviews", "organization_document_version_reviews", ...HOGARES_186]);
 
 const client = new pg.Client({ connectionString: url });
 async function main() {
