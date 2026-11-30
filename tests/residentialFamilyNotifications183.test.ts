@@ -18,6 +18,9 @@ describe("183: avisos de actividades a la familia en hogares", () => {
     expect(m183).toMatch(/ce\.created_at > now\(\) - interval '5 minutes'/);
     expect(m183).toMatch(/NOT public\.app_residential_user_has_recipient_now\(v_user, v_org, ev\.care_recipient_id\)/);
     expect(m183).toMatch(/JOIN establishment_technical_rooms t ON t\.room_id = s\.room_id/);
+    // sin duplicados con llamadas simultáneas; sin aviso de lo tardío (también tras una nueva entrada)
+    expect(m183).toMatch(/PERFORM pg_advisory_xact_lock\(hashtextextended\('NEW_CARE_EVENT:' \|\| ev\.id::text, 0\)\);\n\s+INSERT INTO notifications/);
+    expect(m183).toMatch(/OR public\.app_residential_session_closed_since_internal\(ev\.shift_id, ev\.owm, ev\.occurred_at\) THEN/);
   });
   it("servicio: hogares por la función; agencias e independientes, la inserción de siempre", () => {
     expect(service).toMatch(/if \(residential\?\.is_residential\) \{\n\s+if \(notifyFamily\) await sql`SELECT public\.app_residential_notify_family_care_event\(\$\{event\.id\}::uuid\)`\.execute\(trx\);\n\s+\} else await sql`\n\s+INSERT INTO notifications/);

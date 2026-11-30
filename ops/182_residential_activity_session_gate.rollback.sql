@@ -43,6 +43,7 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.app_residential_user_has_recipient_now(uuid, uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_residential_user_has_recipient_now(uuid, uuid, uuid) TO app_runtime;
+DROP FUNCTION IF EXISTS public.app_residential_session_closed_since_internal(uuid, uuid, timestamptz);
 DROP FUNCTION IF EXISTS public.app_residential_assignment_at_internal(uuid, uuid, uuid, timestamptz);
 DROP FUNCTION IF EXISTS public.app_residential_activity_gate_internal(uuid, uuid, timestamptz);
 DROP FUNCTION IF EXISTS public.app_residential_session_open_at_internal(uuid, uuid, timestamptz);

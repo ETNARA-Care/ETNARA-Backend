@@ -525,7 +525,7 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 182
 
-      - name: PostgreSQL 183 residential family notifications of new activities (each authorized relative once; not muted, revoked or other residents' relatives; no duplicates on replay or repeated call; no notice for activities synced after punch-out; only own, recent, same-organization activities; homes without punches too; agencies unchanged; caregiver sees no more relationships; rollback keeps notices; never 500)
+      - name: PostgreSQL 183 residential family notifications of new activities (each authorized relative once; not muted, revoked or other residents' relatives; no duplicates on replay, repeated, concurrent calls or concurrent identical phone records; no notice after punch-out and re-entry for the previous session; no notice for activities synced after punch-out; only own, recent, same-organization activities; homes without punches too; agencies unchanged; caregiver sees no more relationships; rollback keeps notices; never 500)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"

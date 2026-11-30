@@ -15,7 +15,8 @@
 --      teléfono, y solo si a la hora de la actividad había a la vez una asignación del residente y una sesión abierta
 --      (ni antes de la entrada ni después de la salida), en las últimas 24 h y nunca en el futuro.
 --   3. app_residential_care_event_check: lo que la aplicación necesita para decidir y explicar el rechazo.
---   4. Control: toda actividad que llega cuando la sesión ya está cerrada (la sincronización del punto 2) genera una
+--   4. Control: toda actividad cuya sesión ya está cerrada al llegar (la sincronización del punto 2, también si la
+--      persona volvió a ponchar la entrada después: registro tardío de la sesión anterior) genera una
 --      alerta de asistencia «activity_after_punch_out» para la administración, una por salida (el aviso existente
 --      ATTENDANCE_ALERT). La excepción no puede distinguir un envío sin conexión real de uno preparado a mano después
 --      de la salida; por eso tiene límites estrictos (punto 2) y queda siempre a la vista de la administración.
@@ -81,6 +82,22 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION public.app_residential_assignment_at_internal(uuid, uuid, uuid, timestamptz) FROM PUBLIC;
 
+-- ¿Se cerró la sesión de esa hora? Hay una salida (de la sesión o manual) entre la hora de la actividad y ahora. Así una
+-- actividad de una sesión ANTERIOR sigue siendo tardía aunque la persona haya vuelto a ponchar la entrada.
+CREATE OR REPLACE FUNCTION public.app_residential_session_closed_since_internal(p_shift_id uuid, p_membership_id uuid, p_at timestamptz)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM attendance_punches p
+    WHERE p.shift_id = p_shift_id AND p.organization_worker_membership_id = p_membership_id
+      AND p.punch_type = 'out' AND (p.session_in_punch_id IS NOT NULL OR p.origin = 'manual')
+      AND p.effective_at >= p_at AND p.effective_at <= now())
+$$;
+REVOKE ALL ON FUNCTION public.app_residential_session_closed_since_internal(uuid, uuid, timestamptz) FROM PUBLIC;
+
 -- 2. Acceso «ahora» (176) con la puerta de asistencia; el resto, idéntico.
 CREATE OR REPLACE FUNCTION public.app_residential_user_has_recipient_now(p_user_id uuid, p_organization_id uuid, p_care_recipient_id uuid)
 RETURNS boolean
@@ -114,7 +131,7 @@ GRANT EXECUTE ON FUNCTION public.app_residential_user_has_recipient_now(uuid, uu
 -- 3. Para la aplicación: el turno es del establecimiento, está en modo de ponches, y a la hora de la actividad la
 -- persona de la sesión tenía (y ahora tiene) la asignación y la sesión abierta. Solo la organización de la sesión.
 CREATE OR REPLACE FUNCTION public.app_residential_care_event_check(p_shift_id uuid, p_care_recipient_id uuid, p_at timestamptz)
-RETURNS TABLE (is_residential boolean, punch_mode boolean, assigned_at boolean, session_at boolean, session_now boolean)
+RETURNS TABLE (is_residential boolean, punch_mode boolean, assigned_at boolean, session_at boolean, session_now boolean, late boolean)
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
@@ -128,7 +145,7 @@ BEGIN
   is_residential := EXISTS (SELECT 1 FROM shifts s JOIN establishment_technical_rooms t ON t.room_id = s.room_id
                             WHERE s.id = p_shift_id AND s.organization_id = v_org);
   punch_mode := is_residential AND public.app_residential_punch_mode_internal(p_shift_id);
-  assigned_at := false; session_at := false; session_now := false;
+  assigned_at := false; session_at := false; session_now := false; late := false;
   IF punch_mode THEN
     SELECT m.id INTO v_owm FROM assignments a
       JOIN organization_worker_memberships m ON m.id = a.organization_worker_membership_id AND m.status = 'active'
@@ -138,6 +155,7 @@ BEGIN
       assigned_at := public.app_residential_assignment_at_internal(p_shift_id, v_owm, p_care_recipient_id, p_at);
       session_at := public.app_residential_session_open_at_internal(p_shift_id, v_owm, p_at);
       session_now := public.app_residential_session_open_at_internal(p_shift_id, v_owm, now());
+      late := public.app_residential_session_closed_since_internal(p_shift_id, v_owm, p_at);
     END IF;
   END IF;
   RETURN NEXT;
@@ -194,8 +212,8 @@ BEGIN
   IF NEW.shift_id IS NULL OR NOT EXISTS (SELECT 1 FROM shifts s JOIN establishment_technical_rooms t ON t.room_id = s.room_id WHERE s.id = NEW.shift_id) THEN
     RETURN NULL;
   END IF;
-  IF NOT public.app_residential_punch_mode_internal(NEW.shift_id)
-     OR public.app_residential_session_open_at_internal(NEW.shift_id, NEW.organization_worker_membership_id, now()) THEN
+  -- Tardía = la sesión de la hora de la actividad ya se cerró (aunque ahora haya otra sesión abierta).
+  IF NOT public.app_residential_punch_mode_internal(NEW.shift_id) THEN
     RETURN NULL;
   END IF;
   -- La salida que cerró la sesión en la que dice haberse registrado la actividad.

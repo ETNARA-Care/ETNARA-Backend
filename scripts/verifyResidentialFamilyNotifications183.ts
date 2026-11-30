@@ -211,6 +211,41 @@ async function main() {
   check("N5. La función solo avisa de una actividad propia, recién registrada y de la organización de la sesión (ajena, antigua u otra organización: nada)",
     e2.status === 201 && before2 === 1 && foreign === 0 && old === 0 && otherOrg === 0 && await notes(famR2) === 0, { e2: e2.status, before2, foreign, old, otherOrg });
 
+  // ---- Concurrencia: llamadas simultáneas y envíos simultáneos del mismo registro -----------------------------------------
+  const e9 = await act(w2, R2);
+  const ev9 = e9.body.event?.id as string;
+  await q(`DELETE FROM notifications WHERE related_entity_id=$1`, [ev9]);
+  const conns = await Promise.all([0, 1, 2, 3].map(async () => { const c = new pg.Client({ connectionString: rt.toString() }); await c.connect(); return c; }));
+  const par = await Promise.all(conns.map(async (c) => {
+    await c.query("BEGIN");
+    await c.query(`SELECT set_config('app.current_user_id',$1,true), set_config('app.current_org_id',$2,true), set_config('app.is_superadmin','false',true)`, [w2.userId, H]);
+    const n = (await c.query(`SELECT public.app_residential_notify_family_care_event($1::uuid) n`, [ev9])).rows[0].n as number;
+    await new Promise((r) => setTimeout(r, 200));
+    await c.query("COMMIT");
+    return n;
+  }));
+  for (const c of conns) await c.end();
+  const sameId = randomUUID(), sameAt = new Date().toISOString();
+  const twin = await Promise.all([0, 1, 2].map(() => act(w2, R2, { clientEventId: sameId, occurredAt: sameAt })));
+  const twinIds = [...new Set(twin.map((x) => x.body.event?.id).filter(Boolean))];
+  check("N9. Concurrencia: cuatro llamadas simultáneas crean un solo aviso por familiar; tres envíos simultáneos del mismo registro del teléfono dan una sola actividad y un solo aviso",
+    par.reduce((a, b) => a + b, 0) === 1 && await notes(famR2, ev9) === 1 && twinIds.length === 1 && await notes(famR2, twinIds[0]) === 1 && twin.every((x) => x.status === 201 || x.status === 200),
+    { par, ev9: await notes(famR2, ev9), twin: twin.map((x) => [x.status, x.body.error]), twinIds, twinNotes: twinIds[0] ? await notes(famR2, twinIds[0]) : null });
+
+  // ---- Salida y nueva entrada: lo de la sesión anterior no se anuncia --------------------------------------------------------
+  await punch(w1, "in");
+  await new Promise((r) => setTimeout(r, 300));
+  const prevAt = new Date().toISOString();
+  await new Promise((r) => setTimeout(r, 1200));
+  await punch(w1, "out"); await punch(w1, "in");
+  const famBefore = await notes(fam);
+  const re = await act(w1, R1, { clientEventId: randomUUID(), occurredAt: prevAt });
+  const reFn = re.body.event?.id ? await callFn(w1, H, re.body.event.id) : "sin evento";
+  const reLive = await act(w1, R1);
+  check("N10. Tras salida y nueva entrada, una actividad de la sesión anterior se guarda pero no se anuncia (ni llamando a la función); las de la sesión nueva sí",
+    re.status === 201 && reFn === 0 && reLive.status === 201 && await notes(fam) === famBefore + 1, { re: [re.status, re.body.error], reFn, reLive: reLive.status, fam: await notes(fam), famBefore });
+  await punch(w1, "out");
+
   // ---- Fuera de los hogares con ponches ----------------------------------------------------------------------------------
   const e3 = await act(w3, R3, {}, S3, H3);
   check("N6. Hogar sin HOGAR_PONCHES: también avisa a la familia", e3.status === 201 && await notes(fam3, e3.body.event?.id) === 1, [e3.status, await notes(fam3)]);
@@ -242,7 +277,7 @@ async function main() {
   catch (e) { await db.query("ROLLBACK").catch(() => undefined); rb = (e as Error).message; }
   const kept = (await q<{ n: number }>(`SELECT count(*)::int n FROM notifications WHERE notification_type='NEW_CARE_EVENT'`)).rows[0].n;
   check("R1. La reversión retira la función, conserva los avisos ya creados y desregistra la 183",
-    rb === "OK" && kept >= 6 && (await q(`SELECT 1 FROM pg_proc WHERE proname='app_residential_notify_family_care_event'`)).rows.length === 0
+    rb === "OK" && kept >= 9 && (await q(`SELECT 1 FROM pg_proc WHERE proname='app_residential_notify_family_care_event'`)).rows.length === 0
     && (await q(`SELECT 1 FROM schema_migrations WHERE filename='183_residential_family_activity_notifications.sql'`)).rows.length === 0, { rb, kept });
   check("Z1. Nunca un 500 en todo el recorrido", errors500.length === 0, errors500);
 
