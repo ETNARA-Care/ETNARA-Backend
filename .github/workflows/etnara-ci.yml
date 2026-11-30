@@ -501,41 +501,41 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 180
 
-      - name: PostgreSQL 183 ETNARA Connect link (off by default, every route 404; signed status and immediate notice; one-time link codes; residential homes cannot link; isolation by organization; never 500)
+      - name: PostgreSQL 300 ETNARA Connect link (off by default, every route 404; signed status and immediate notice; one-time link codes; residential homes cannot link; isolation by organization; never 500)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
-        run: npx tsx scripts/verifyConnect183.ts
+        run: npx tsx scripts/verifyConnect300.ts
 
-      - name: PostgreSQL 183 rollback (schema identical to 182, every row unchanged, re-apply, idempotent)
+      - name: PostgreSQL 300 rollback (schema identical to the previous state, every row unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
-        run: npx tsx scripts/verifyMigrationRollback.ts 183
+        run: npx tsx scripts/verifyMigrationRollback.ts 300
 
-      - name: PostgreSQL 184 ETNARA Connect transfers (consented, one care recipient per person, no duplicates, decision only by the agency admin, isolation)
+      - name: PostgreSQL 301 ETNARA Connect transfers (consented, one care recipient per person, no duplicates, decision only by the agency admin, isolation)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
-        run: npx tsx scripts/verifyConnect184.ts
+        run: npx tsx scripts/verifyConnect301.ts
 
-      - name: PostgreSQL 184 rollback (schema identical to 183, every row unchanged, re-apply, idempotent)
+      - name: PostgreSQL 301 rollback (schema identical to 300, every row unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
-        run: npx tsx scripts/verifyMigrationRollback.ts 184
+        run: npx tsx scripts/verifyMigrationRollback.ts 301
 
-      - name: PostgreSQL 185 ecosystem Stripe in TEST mode only (off by default; real keys refused; Premium after Connect without overlapping charges; same subscription; idempotent webhooks)
+      - name: PostgreSQL 302 ecosystem Stripe in TEST mode only (off by default; real keys refused; Premium after Connect without overlapping charges; same subscription; idempotent webhooks)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
-        run: npx tsx scripts/verifyConnect185.ts
+        run: npx tsx scripts/verifyConnect302.ts
 
-      - name: PostgreSQL 185 rollback (schema identical to 184, every row unchanged, re-apply, idempotent)
+      - name: PostgreSQL 302 rollback (schema identical to 301, every row unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
-        run: npx tsx scripts/verifyMigrationRollback.ts 185
+        run: npx tsx scripts/verifyMigrationRollback.ts 302
 
       - name: PostgreSQL 173-175 residential attendance F4 (weekly QR and 6-digit codes derived with HMAC and never stored, punches validated only online with a current code inside the geofence, offline never auto-validated, transition only closes, revocation prevails, brute-force lockout, other establishment and other home refused, idempotent, no coordinates stored, versioned revocable consent, reviews and corrections append-only and never on oneself, alerts for perimeter, recidivism and 16 h sessions, policies versioned, idempotent job, three-modality isolation, agencies unchanged, never 500)
         env:

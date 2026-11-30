@@ -11,7 +11,7 @@ import { decideTransfer, Decide, InboundTransfer, listTransfers, receiveTransfer
 import { ConnectError, createLinkCode, linkStatus, loginFacts, redeemLinkCode, statusByRef, unlink } from "./connect.service.js";
 
 /**
- * 183 · Rutas de la integración con ETNARA Connect. Con CONNECT_INTEGRATION apagado (o incompleto), todas responden 404.
+ * 300 · Rutas de la integración con ETNARA Connect. Con CONNECT_INTEGRATION apagado (o incompleto), todas responden 404.
  *   Organización (administración, sesión de Care):
  *     GET  /organizations/:organizationId/connect             estado del vínculo
  *     POST /organizations/:organizationId/connect/link-code   código de un solo uso (10 min), visible una vez

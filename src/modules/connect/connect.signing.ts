@@ -1,7 +1,7 @@
 import { createHash, createPrivateKey, createPublicKey, randomUUID, sign, verify, type KeyObject } from "node:crypto";
 
 /**
- * 183 · Mensajes firmados de Care para Connect (Ed25519). Formato compacto: base64url(JSON) "." base64url(firma).
+ * 300 · Mensajes firmados de Care para Connect (Ed25519). Formato compacto: base64url(JSON) "." base64url(firma).
  * La llave privada solo vive en el servidor (CONNECT_SIGNING_KEY, PKCS#8 PEM en base64); Connect solo tiene la pública.
  * Cada mensaje lleva emisor, destinatario, tipo, emisión, vencimiento (máx. 24 h) e identificador único.
  */

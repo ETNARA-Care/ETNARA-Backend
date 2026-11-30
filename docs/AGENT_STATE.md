@@ -1,5 +1,10 @@
 # ETNARA Agent State
 
+## 2026-11-30 (tarde) — integracion-connect pasa a 300, 301 y 302 (PR #301; sin fusionar ni desplegar)
+- main volvió a usar 183 (hogares: avisos a la familia) y la rama claude/hogares-fotos usa 184. Para que el desarrollo de hogares no vuelva a chocar con la integración, se movió a un bloque alejado: 183_connect_integration → **300**, 184_connect_transfers → **301**, 185_saas_stripe → **302** (reversiones, verificadores, pruebas, CI y comentarios). El runner aplica por nombre de archivo (schema_migrations), así que los huecos y las migraciones de hogares que lleguen después (186, 187…) se aplican igual. Sin cambios funcionales.
+- **RESERVA: 300–309 para la integración Care ↔ Connect.** Hogares y el resto del desarrollo siguen con 184, 185, 186… sin tocar ese bloque.
+- Locales: verifyConnect300 19/19, 301 10/10, 302 15/15; reversiones 300, 301 y 302 4/4; hogares 181 36/36, 182 17/17, 183 12/12; check_migration_prefixes OK; manifiesto de privilegios al día.
+
 ## 2026-11-30 — integracion-connect renumerada a 183, 184 y 185 (PR #301; sin fusionar ni desplegar)
 - main fusionó 181 y 182 de hogares (asistencia). Para no chocar: 181_connect_integration → 183, 182_connect_transfers → 184, 183_saas_stripe → 185 (con sus reversiones en ops/, scripts verifyConnect183/184/185, tests/connect183.test.ts, pasos del CI y comentarios). Sin cambios de contenido funcional.
 - main fusionada en la rama. Locales: verifyConnect183 19/19, 184 10/10, 185 15/15; reversiones 183, 184 y 185 4/4; hogares 181 36/36, 182 17/17 y reversión 182 4/4; check_migration_prefixes OK; manifiesto de privilegios al día; suite 928/928.

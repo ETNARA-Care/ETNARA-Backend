@@ -1,4 +1,4 @@
--- 183: integración con ETNARA Connect — vínculo de cuentas, estado firmado y aviso inmediato (28-nov-2026).
+-- 300: integración con ETNARA Connect — vínculo de cuentas, estado firmado y aviso inmediato (28-nov-2026).
 -- Rama aparte (integracion-connect), aprobada por Rafa el 28-nov-2026 (C-2, C-3). Nada se despliega sin su autorización.
 --
 -- Principios (claude/integracion-care-connect-diseno-2026-11-28.md):
@@ -11,7 +11,7 @@
 --     desvincula, un disparador deja el evento en una bandeja de salida en la MISMA transacción; el servidor lo entrega
 --     a Connect (con reintentos). Connect además consulta el estado (respaldo), sin depender solo de eso.
 --   * Datos mínimos: tipo, si está activa o suspendida y el estado contractual. Nunca personas, residentes ni montos.
--- Idempotente. Reversión: ops/183_connect_integration.rollback.sql.
+-- Idempotente. Reversión: ops/300_connect_integration.rollback.sql.
 
 CREATE TABLE IF NOT EXISTS connect_link_codes (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,5 +1,5 @@
--- Reversión de 184_connect_transfers (C-4). Borra las transferencias recibidas de Connect y los enlaces familia ↔
--- persona atendida (las personas atendidas creadas NO se borran). Restaura la bandeja de la 183.
+-- Reversión de 301_connect_transfers (C-4). Borra las transferencias recibidas de Connect y los enlaces familia ↔
+-- persona atendida (las personas atendidas creadas NO se borran). Restaura la bandeja de la 300.
 BEGIN;
 DROP FUNCTION IF EXISTS public.app_connect_transfer_decide(uuid, text, uuid, text);
 DROP FUNCTION IF EXISTS public.app_connect_transfers_list();
@@ -35,5 +35,5 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.app_connect_outbox_claim(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_connect_outbox_claim(integer) TO app_runtime;
-DELETE FROM public.schema_migrations WHERE filename = '184_connect_transfers.sql';
+DELETE FROM public.schema_migrations WHERE filename = '301_connect_transfers.sql';
 COMMIT;

@@ -1,5 +1,5 @@
--- Reversión de 185_saas_stripe (C-5). Borra precios, clientes, suscripciones y eventos de Stripe (modo de prueba) del
--- ecosistema y devuelve los hechos firmados para Connect a los de la 183 (sin Premium). No toca la facturación de las
+-- Reversión de 302_saas_stripe (C-5). Borra precios, clientes, suscripciones y eventos de Stripe (modo de prueba) del
+-- ecosistema y devuelve los hechos firmados para Connect a los de la 300 (sin Premium). No toca la facturación de las
 -- agencias a sus clientes (billing_*).
 BEGIN;
 DROP FUNCTION IF EXISTS public.app_saas_pending_done(bigint, boolean, boolean);
@@ -43,5 +43,5 @@ DROP TABLE IF EXISTS public.saas_subscriptions;
 DROP TABLE IF EXISTS public.saas_customers;
 DROP TABLE IF EXISTS public.saas_price_history;
 DROP TABLE IF EXISTS public.saas_prices;
-DELETE FROM public.schema_migrations WHERE filename = '185_saas_stripe.sql';
+DELETE FROM public.schema_migrations WHERE filename = '302_saas_stripe.sql';
 COMMIT;

@@ -2,7 +2,8 @@
 
 ## In Progress
 
-### CONNECT-183 — Integración Care ↔ Connect (vínculo de cuentas, estado firmado, transferencias, Stripe de prueba)
+### CONNECT-300 — Integración Care ↔ Connect (vínculo de cuentas, estado firmado, transferencias, Stripe de prueba)
+- Estado (30-nov tarde): migraciones 300, 301 y 302 (bloque 300–309 reservado para la integración, lejos de hogares).
 - Estado (30-nov): renumerada a 183, 184 y 185 tras fusionar main (hogares usó 181 y 182). verifyConnect183 19/19, 184 10/10, 185 15/15, reversiones 4/4, suite 928/928.
 - Estado (28-nov): C-1 a C-6 implementados en integracion-connect (PR #301 en borrador); verifyConnect181 19/19, 182 10/10, 183 13/13, rollbacks 4/4, suite 912/912. Pendiente: autorización de fusión y despliegue (secuencia en el procedimiento de lanzamiento del proyecto Connect). Migraciones 181–183 reservadas; hogares usa 184+.
 - No fusionar, desplegar ni activar sin autorización de Rafa.

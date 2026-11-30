@@ -1,5 +1,5 @@
 /**
- * 185 · C-5: Stripe del ecosistema (modo de prueba): planes de Care y Premium con UN SOLO cobro, derechos sincronizados con Connect.
+ * 302 · C-5: Stripe del ecosistema (modo de prueba): planes de Care y Premium con UN SOLO cobro, derechos sincronizados con Connect.
  * Datos FICTICIOS, base PROPIA desechable, sin red externa (solo 127.0.0.1). App real por HTTP como app_runtime.
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db>
  */
@@ -30,7 +30,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch;
 
 async function main() {
-  const own = `etnara_c185_${randomBytes(4).toString("hex")}`;
+  const own = `etnara_c302_${randomBytes(4).toString("hex")}`;
   const srv = new pg.Client({ connectionString: serverUrl }); await srv.connect();
   await srv.query(`CREATE DATABASE ${own}`);
   const ownUrl = new URL(serverUrl!); ownUrl.pathname = `/${own}`; const adminUrl = ownUrl.toString();
@@ -75,7 +75,7 @@ async function main() {
     return { status: res.status, body: json, raw, headers: res.headers };
   }
   const org = async (name: string, type = "HOME_CARE_AGENCY") => (await q<{ id: string }>(`INSERT INTO organizations (name,organization_type,status) VALUES ($1,$2::organization_type_enum,'active') RETURNING id`, [name, type])).rows[0].id;
-  const user = async (key: string) => { const email = `c185-${key}-${tag}@example.invalid`;
+  const user = async (key: string) => { const email = `c302-${key}-${tag}@example.invalid`;
     return { email, id: (await q<{ id: string }>(`INSERT INTO users (email,password_hash,status) VALUES ($1,$2,'active') RETURNING id`, [email, hash])).rows[0].id }; };
   const member = async (x: { id: string }, o: string, roles: string[]) => { const m = (await q<{ id: string }>(`INSERT INTO organization_memberships (user_id,organization_id,status) VALUES ($1,$2,'active') RETURNING id`, [x.id, o])).rows[0].id;
     if (roles.length) await q(`INSERT INTO user_roles (organization_membership_id,organization_id,role_id) SELECT $1,$2,id FROM roles WHERE code = ANY($3)`, [m, o, roles]); };
@@ -84,7 +84,7 @@ async function main() {
   const pem = publicKey.export({ format: "pem", type: "spki" }) as string;
 
   // Base desechable: habilitar la modalidad independiente por la vía de operaciones (autorización + encendido).
-  await q(`SELECT app_ops_authorize_modality_activation('INDEPENDENT_PROVIDER','Operación','Prueba ficticia 183',5)`);
+  await q(`SELECT app_ops_authorize_modality_activation('INDEPENDENT_PROVIDER','Operación','Prueba ficticia 300',5)`);
   await q(`UPDATE platform_modalities SET enabled = true WHERE code = 'INDEPENDENT_PROVIDER'`);
   const A = await org(`Agencia Ficticia A ${tag}`), B = await org(`Agencia Ficticia B ${tag}`), I = await org(`Cuidadora Ficticia ${tag}`, "INDEPENDENT_PROVIDER");
   const adminA = await user("admin-a"), supA = await user("sup-a"), adminB = await user("admin-b"), adminI = await user("admin-i"), central = await user("central");

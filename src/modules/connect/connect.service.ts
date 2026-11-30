@@ -7,7 +7,7 @@ import { newLinkCode, normalizeCode } from "./connect.codes.js";
 export { newLinkCode, normalizeCode };
 
 /**
- * 183 · Vínculo Care ↔ Connect. La base decide (funciones SECURITY DEFINER); aquí solo se genera el código, se
+ * 300 · Vínculo Care ↔ Connect. La base decide (funciones SECURITY DEFINER); aquí solo se genera el código, se
  * normaliza y se traducen los errores. Ninguna función devuelve personas, residentes ni montos.
  */
 export class ConnectError extends Error {

@@ -6,7 +6,7 @@ const WH = "whsec_" + "b".repeat(32);
 const env = (o: Record<string, string> = {}) => ({ SAAS_STRIPE: "on", STRIPE_SECRET_KEY: "sk_test_" + "a".repeat(24), STRIPE_WEBHOOK_SECRET: WH, SAAS_RETURN_URL: "https://app.etnaracare.com/agency/settings", ...o }) as NodeJS.ProcessEnv;
 const firmar = (body: string, t = Math.floor(Date.now() / 1000), secret = WH) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;
 
-describe("183 · Stripe del ecosistema (sin base)", () => {
+describe("302 · Stripe del ecosistema (sin base)", () => {
   it("apagado por omisión; una clave REAL detiene el módulo; exige webhook y retorno https", () => {
     expect(saasConfig({} as NodeJS.ProcessEnv)).toBeNull();
     expect(saasConfig(env())).not.toBeNull();

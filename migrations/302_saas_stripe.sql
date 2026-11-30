@@ -1,4 +1,4 @@
--- 185 · C-5: suscripciones del ECOSISTEMA ETNARA con Stripe (una sola cuenta), primero en MODO DE PRUEBA.
+-- 302 · C-5: suscripciones del ECOSISTEMA ETNARA con Stripe (una sola cuenta), primero en MODO DE PRUEBA.
 -- Rama integracion-connect (aprobada por Rafa el 28 nov 2026). Apagado salvo SAAS_STRIPE=on. Preparado con IA: requiere
 -- revisión humana. NO confundir con la facturación de las agencias a sus clientes (billing_*, 119–127): esto es lo que
 -- ETNARA cobra a las organizaciones.
@@ -11,7 +11,7 @@
 --     (evento, cliente, suscripción, precio, estado, fin del periodo, cancelación al vencer). Nunca datos de tarjeta.
 --   * Cada evento se aplica UNA vez. MODO REAL BLOQUEADO: se rechaza todo evento o cliente «real».
 --   * Derechos sincronizados: si cambia Premium de una organización vinculada a Connect, se avisa a Connect al instante
---     por la bandeja firmada de la 183 (los hechos firmados incluyen ahora premium y su vigencia).
+--     por la bandeja firmada de la 300 (los hechos firmados incluyen ahora premium y su vigencia).
 --   * SIN COBROS SUPERPUESTOS al pasar de Connect a Premium: Connect avisa hasta cuándo está pagado su plan
 --     (connect_plan_until). Premium nuevo empieza a cobrarse cuando termina lo pagado en Connect (periodo de prueba de
 --     Stripe hasta esa fecha); si ya hay un plan de Care, el cambio a Premium se PROGRAMA para esa fecha. Connect, al saber

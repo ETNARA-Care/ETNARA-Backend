@@ -49,7 +49,7 @@ export async function updatePlatformOrganizationLifecycle(userId:string,organiza
     if(input.action!=="reactivate")await sql`UPDATE access_invitations SET status='revoked',revoked_at=now(),updated_at=now() WHERE organization_id=${organizationId} AND status='pending'`.execute(trx);
     return result.rows[0];
   });
-  kickConnectOutbox(); // 183: aviso inmediato a Connect (el disparador ya dejó el evento en connect_outbox)
+  kickConnectOutbox(); // 300: aviso inmediato a Connect (el disparador ya dejó el evento en connect_outbox)
   return result;
 }
 export async function createPlatformOrganization(userId:string,input:CreatePlatformOrganizationInput){return withPlatformContext(userId,async trx=>{if(input.organizationType==="INDEPENDENT_PROVIDER"&&!(await independentModalityEnabled(trx)))throw new Error("INDEPENDENT_MODALITY_DISABLED");const created=await sql<{id:string;name:string;organization_type:string;status:string;created_at:Date}>`INSERT INTO organizations (name,organization_type,status) VALUES (${input.name},${input.organizationType}::organization_type_enum,${input.status}::organization_status_enum) RETURNING id,name,organization_type,status,created_at`.execute(trx);const organization=created.rows[0];await sql`INSERT INTO organization_settings (organization_id) VALUES (${organization.id})`.execute(trx);if(input.organizationType==="INDEPENDENT_PROVIDER")await enableIndependentDefaults(trx,organization.id,userId);return organization;});}
