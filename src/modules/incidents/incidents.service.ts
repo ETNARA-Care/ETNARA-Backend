@@ -16,6 +16,14 @@ export class RecipientNotFoundError extends Error {
     this.name = "RecipientNotFoundError";
   }
 }
+/** 185 (hogares con HOGAR_PONCHES): reportar un incidente exige la sesión de asistencia abierta. */
+export class IncidentSessionRequiredError extends Error {
+  constructor() {
+    super("ATTENDANCE_SESSION_REQUIRED");
+    this.name = "IncidentSessionRequiredError";
+  }
+}
+
 export class IncidentNotFoundError extends Error {
   constructor() {
     super("INCIDENT_NOT_FOUND");
@@ -219,6 +227,17 @@ export async function createIncident(
     if (!membership) throw new RecipientNotFoundError();
     if (membership.status !== "active") throw new MembershipNotActiveError("Membership not active");
 
+    // 185: en un hogar, explicar el rechazo (sin asignación vigente, o con HOGAR_PONCHES sin la sesión abierta). El
+    // permiso lo sigue decidiendo la RLS de incidents.
+    const residential = (await sql<{ residential: boolean }>`
+      SELECT organization_type = 'RESIDENTIAL_CARE_HOME' AS residential FROM organizations WHERE id = ${organizationId}
+    `.execute(trx)).rows[0]?.residential === true;
+    if (residential) {
+      const access = (await sql<{ access: string }>`SELECT public.app_residential_incident_access(${input.careRecipientId}::uuid) AS access`.execute(trx)).rows[0]?.access;
+      if (access === "session_required") throw new IncidentSessionRequiredError();
+      if (access !== "ok") throw new RecipientNotFoundError();
+    }
+
     const recipientRow = await sql<{ id: string }>`
       SELECT id FROM care_recipients WHERE id = ${input.careRecipientId} AND organization_id = ${organizationId}
         AND ${recipientStaffSql(sql`care_recipients.id`)}
@@ -256,7 +275,20 @@ export async function createIncident(
       );
     }
 
-    await notifyIncidentCreated(trx, organizationId, input.careRecipientId, result.rows[0].id);
+    if (residential) {
+      // 185: en un hogar, los avisos los crea una función que comprueba la asignación. Un fallo del aviso nunca hace
+      // perder el incidente: punto de guardado y se registra el error.
+      await sql`SAVEPOINT incident_notify`.execute(trx);
+      try {
+        await sql`SELECT public.app_residential_notify_incident(${result.rows[0].id}::uuid)`.execute(trx);
+        await sql`RELEASE SAVEPOINT incident_notify`.execute(trx);
+      } catch (notifyError) {
+        await sql`ROLLBACK TO SAVEPOINT incident_notify`.execute(trx);
+        console.error(JSON.stringify({ event: "INCIDENT_NOTIFY_FAILED", incidentId: result.rows[0].id, error: (notifyError as Error).message }));
+      }
+    } else {
+      await notifyIncidentCreated(trx, organizationId, input.careRecipientId, result.rows[0].id);
+    }
 
     return result.rows[0];
   });
