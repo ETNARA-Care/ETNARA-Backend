@@ -9,8 +9,16 @@ const routes = read("src/modules/careEvents/careEvents.routes.ts");
 const manifest = JSON.parse(read("src/config/runtimePrivileges.generated.json")) as { functions: string[] };
 
 describe("182: actividades de hogares con la sesión de asistencia abierta", () => {
-  it("no cambia estructura ni datos y no enciende nada", () => {
-    expect(m182).not.toMatch(/ALTER TABLE|DROP TABLE|UPDATE\s+\w|DELETE FROM|INSERT INTO/i);
+  it("no borra ni modifica datos; solo amplía los tipos de alerta y no enciende nada", () => {
+    expect(m182).not.toMatch(/DROP TABLE|UPDATE\s+\w+\s+SET|DELETE FROM|organization_features/i);
+    expect([...m182.matchAll(/ALTER TABLE (\w+)/g)].map((x) => x[1])).toEqual(["attendance_alerts", "attendance_alerts"]);
+    expect([...m182.matchAll(/INSERT INTO (\w+)/g)].map((x) => x[1])).toEqual(["attendance_alerts"]);
+  });
+  it("control: una actividad con la sesión cerrada avisa a la administración (una alerta por salida, aviso existente)", () => {
+    expect(m182).toMatch(/'activity_after_punch_out'\)\);/);
+    expect(m182).toMatch(/VALUES \(NEW\.organization_id, o\.location_id, 'activity_after_punch_out', o\.user_id, NEW\.organization_worker_membership_id, o\.id, o\.id::text\)\n\s+ON CONFLICT \(organization_id, kind, alert_key\) DO NOTHING/);
+    expect(m182).toMatch(/PERFORM public\.app_attendance_notify_managers\(NEW\.organization_id, 'ATTENDANCE_ALERT', v_id\);/);
+    expect(rollback).toMatch(/ROLLBACK_182_REFUSED/);
   });
   it("solo en turnos en modo de ponches (hogares con HOGAR_PONCHES): la puerta reutiliza app_residential_punch_mode_internal", () => {
     expect(m182).toMatch(/SELECT NOT public\.app_residential_punch_mode_internal\(p_shift_id\)\n\s+OR public\.app_residential_session_open_at_internal\(p_shift_id, p_membership_id, p_at\)/);

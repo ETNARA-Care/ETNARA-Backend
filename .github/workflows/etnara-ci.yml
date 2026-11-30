@@ -513,7 +513,7 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyResidentialAttendance181.ts
 
-      - name: PostgreSQL 182 residential activities need an open attendance session with HOGAR_PONCHES (no residents or new activities before punching in or after punching out, also for app_runtime directly; breaks keep the session; punching in again restores access; offline activities recorded during a valid session still sync after punch-out with their time and author, idempotent; out-of-session, missing phone id, other person or unassigned resident refused; history kept for author, administration and family; homes without punches and agencies unchanged; isolation; rollback restores 176 access without deleting anything; never 500)
+      - name: PostgreSQL 182 residential activities need an open attendance session with HOGAR_PONCHES (no residents or new activities before punching in or after punching out; an activity arriving after the session closed raises one activity_after_punch_out alert per punch-out to managers; no late sync after the scheduled end; also for app_runtime directly; breaks keep the session; punching in again restores access; offline activities recorded during a valid session still sync after punch-out with their time and author, idempotent; out-of-session, missing phone id, other person or unassigned resident refused; history kept for author, administration and family; homes without punches and agencies unchanged; isolation; rollback restores 176 access without deleting anything; never 500)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"

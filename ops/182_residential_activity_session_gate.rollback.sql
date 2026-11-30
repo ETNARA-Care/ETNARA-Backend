@@ -1,7 +1,18 @@
 -- Reversión de 182 (hogares: actividades con la sesión de asistencia abierta). Ejecutar como propietario de las
--- migraciones, solo con autorización expresa. No hay datos propios de la 182 (solo funciones y una política): deja el
+-- migraciones, solo con autorización expresa. Se niega si ya hay alertas de la 182; si no, deja el
 -- acceso a residentes como en la 176/181 (por asignación y cobertura, sin mirar los ponches). No borra actividades.
 BEGIN;
+-- Se niega si ya hay alertas «actividad después de la salida» (no se borran: se conservan para la administración).
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM attendance_alerts WHERE kind = 'activity_after_punch_out') THEN
+    RAISE EXCEPTION 'ROLLBACK_182_REFUSED: hay alertas activity_after_punch_out; no se borran';
+  END IF;
+END $$;
+DROP TRIGGER IF EXISTS care_events_residential_after_session_alert ON care_events;
+DROP FUNCTION IF EXISTS public.app_residential_care_event_after_session_alert();
+ALTER TABLE attendance_alerts DROP CONSTRAINT IF EXISTS attendance_alerts_kind_check;
+ALTER TABLE attendance_alerts ADD CONSTRAINT attendance_alerts_kind_check CHECK (kind IN (
+  'outside_perimeter', 'recidivism', 'long_session', 'attempts_blocked', 'late', 'early_leave', 'absence', 'open_session', 'absence_cleared'));
 DROP POLICY IF EXISTS care_events_residential_session_sync ON care_events;
 DROP FUNCTION IF EXISTS public.app_residential_care_event_sync_ok(uuid, uuid, uuid, timestamptz, uuid);
 DROP FUNCTION IF EXISTS public.app_residential_care_event_check(uuid, uuid, timestamptz);

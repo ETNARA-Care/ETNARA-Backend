@@ -15,6 +15,15 @@
 --      teléfono, y solo si a la hora de la actividad había a la vez una asignación del residente y una sesión abierta
 --      (ni antes de la entrada ni después de la salida), en las últimas 24 h y nunca en el futuro.
 --   3. app_residential_care_event_check: lo que la aplicación necesita para decidir y explicar el rechazo.
+--   4. Control: toda actividad que llega cuando la sesión ya está cerrada (la sincronización del punto 2) genera una
+--      alerta de asistencia «activity_after_punch_out» para la administración, una por salida (el aviso existente
+--      ATTENDANCE_ALERT). La excepción no puede distinguir un envío sin conexión real de uno preparado a mano después
+--      de la salida; por eso tiene límites estrictos (punto 2) y queda siempre a la vista de la administración.
+-- Límites de la excepción (documentados en el PR): solo la propia persona, con su sesión de la aplicación; solo
+-- residentes que tenía asignados a esa hora; solo dentro de su propia sesión (nunca antes de la entrada ni después de
+-- la salida); solo con el identificador del teléfono; nunca en el futuro; nunca de más de 24 h; y además solo mientras
+-- el turno está vigente para ella (después del fin programado el turno deja de estar visible y se rechaza). Sin aviso
+-- a la familia (lo que se registró tarde no se anuncia como nuevo).
 -- No cambia: agencias, independientes, hogares sin HOGAR_PONCHES, turnos tradicionales anteriores al encendido
 -- (181), las actividades ya registradas (su lectura por la autora, la administración y la familia), los ponches.
 -- No borra ni modifica datos.
@@ -165,3 +174,47 @@ CREATE POLICY care_events_residential_session_sync ON care_events FOR INSERT WIT
   organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
   AND public.app_residential_care_event_sync_ok(shift_id, care_recipient_id, organization_worker_membership_id, occurred_at, client_event_id)
 );
+
+-- 5. Alerta para la administración cuando una actividad llega con la sesión ya cerrada (control de la excepción).
+ALTER TABLE attendance_alerts DROP CONSTRAINT IF EXISTS attendance_alerts_kind_check;
+ALTER TABLE attendance_alerts ADD CONSTRAINT attendance_alerts_kind_check CHECK (kind IN (
+  'outside_perimeter', 'recidivism', 'long_session', 'attempts_blocked', 'late', 'early_leave', 'absence', 'open_session', 'absence_cleared',
+  'activity_after_punch_out'));
+
+CREATE OR REPLACE FUNCTION public.app_residential_care_event_after_session_alert()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  o record;
+  v_id uuid;
+BEGIN
+  IF NEW.shift_id IS NULL OR NOT EXISTS (SELECT 1 FROM shifts s JOIN establishment_technical_rooms t ON t.room_id = s.room_id WHERE s.id = NEW.shift_id) THEN
+    RETURN NULL;
+  END IF;
+  IF NOT public.app_residential_punch_mode_internal(NEW.shift_id)
+     OR public.app_residential_session_open_at_internal(NEW.shift_id, NEW.organization_worker_membership_id, now()) THEN
+    RETURN NULL;
+  END IF;
+  -- La salida que cerró la sesión en la que dice haberse registrado la actividad.
+  SELECT p.id, p.location_id, p.user_id INTO o FROM attendance_punches p
+   WHERE p.shift_id = NEW.shift_id AND p.organization_worker_membership_id = NEW.organization_worker_membership_id
+     AND p.punch_type = 'out' AND (p.session_in_punch_id IS NOT NULL OR p.origin = 'manual')
+     AND p.effective_at >= NEW.occurred_at AND p.effective_at <= now()
+   ORDER BY p.effective_at ASC LIMIT 1;
+  IF o.id IS NULL THEN RETURN NULL; END IF;
+  INSERT INTO attendance_alerts (organization_id, location_id, kind, user_id, organization_worker_membership_id, punch_id, alert_key)
+  VALUES (NEW.organization_id, o.location_id, 'activity_after_punch_out', o.user_id, NEW.organization_worker_membership_id, o.id, o.id::text)
+  ON CONFLICT (organization_id, kind, alert_key) DO NOTHING RETURNING id INTO v_id;
+  IF v_id IS NOT NULL THEN
+    PERFORM public.app_attendance_notify_managers(NEW.organization_id, 'ATTENDANCE_ALERT', v_id);
+  END IF;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.app_residential_care_event_after_session_alert() FROM PUBLIC;
+DROP TRIGGER IF EXISTS care_events_residential_after_session_alert ON care_events;
+CREATE TRIGGER care_events_residential_after_session_alert AFTER INSERT ON care_events
+  FOR EACH ROW EXECUTE FUNCTION public.app_residential_care_event_after_session_alert();

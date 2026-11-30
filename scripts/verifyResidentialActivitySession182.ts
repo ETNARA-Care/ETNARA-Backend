@@ -140,6 +140,8 @@ async function main() {
   const PIN = (await call("POST", `${PUN}/establishments/${L}/codes/print`, adminH.token, { weekStart: week })).body.print.pin as string;
   for (const w of [w1, w2]) await call("PUT", `${PUN}/me/consent`, w.token, { version: "geo-1", accept: true });
   const punch = (w: P, type: string, extra: Json = {}) => call("POST", `${PUN}/me/punch`, w.token, { clientEventId: randomUUID(), shiftId: S1, type, method: "pin", pin: PIN, location: INSIDE, ...extra });
+  const alerts = async () => (await q<{ kind: string; punch_id: string; owm: string }>(`SELECT kind, punch_id, organization_worker_membership_id owm FROM attendance_alerts WHERE organization_id=$1 AND kind='activity_after_punch_out'`, [H])).rows;
+  const adminAlertNotes = async () => (await q<{ n: number }>(`SELECT count(*)::int n FROM notifications n JOIN attendance_alerts a ON a.id = n.related_entity_id WHERE n.user_id=$1 AND n.notification_type='ATTENDANCE_ALERT' AND a.kind='activity_after_punch_out'`, [adminH.userId])).rows[0].n;
   const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
   const mine = async (w: P, o = H) => ((await call("GET", `${AS(o)}/me`, w.token)).body.residents ?? []) as Json[];
   const rlsCount = async (w: P, o = H) => {
@@ -202,6 +204,12 @@ async function main() {
     sync.status === 201 && syncAgain.status === 200 && syncAgain.body.event?.id === sync.body.event?.id && syncRow?.owm === w1.owm
     && Math.abs(new Date(syncRow.occurred_at).getTime() - new Date(offlineAt).getTime()) < 1000 && await famNotes() === notesBeforeSync,
     { sync: [sync.status, sync.body.error], syncAgain: syncAgain.status, syncRow });
+  const al = await alerts(), alNotes = await adminAlertNotes();
+  const sync2 = await act(w1, R1, { clientEventId: randomUUID(), occurredAt: offlineAt });
+  const al2 = await alerts();
+  check("G5b. Control: la actividad llegada con la sesión cerrada genera UNA alerta «actividad después de la salida» ligada a esa salida y avisa a la administración; otra más de la misma sesión no duplica la alerta; las registradas con la sesión abierta, ninguna",
+    al.length === 1 && al[0].punch_id === out1.body.punch?.id && al[0].owm === w1.owm && alNotes === 1 && sync2.status === 201 && al2.length === 1 && await adminAlertNotes() === 1,
+    { al, alNotes, sync2: sync2.status, al2 });
   const lateSync = await act(w1, R1, { clientEventId: randomUUID(), occurredAt: new Date().toISOString() });
   const beforeIn = await act(w1, R1, { clientEventId: randomUUID(), occurredAt: ago(30) });
   const noClientId = await act(w1, R1, { occurredAt: offlineAt });
@@ -212,7 +220,7 @@ async function main() {
     { lateSync: [lateSync.status, lateSync.body.error], beforeIn: [beforeIn.status, beforeIn.body.error], noClientId: [noClientId.status, noClientId.body.error], forged, forgedOwn });
 
   // ---- Historial conservado ----------------------------------------------------------------------------------------------
-  const ids = [live.body.event?.id, liveNoTime.body.event?.id, duringBreak.body.event?.id, sync.body.event?.id];
+  const ids = [live.body.event?.id, liveNoTime.body.event?.id, duringBreak.body.event?.id, sync.body.event?.id, sync2.body.event?.id];
   const adminList = await call("GET", `/organizations/${H}/care-recipients/${R1}/care-events`, adminH.token);
   const tl = await call("GET", `/organizations/${H}/care-recipients/${R1}/timeline`, fam.token);
   const ownRead = await (async () => {
@@ -223,7 +231,7 @@ async function main() {
   const adminIds = ((adminList.body.events ?? adminList.body.careEvents ?? []) as Json[]).map((e) => e.id);
   const tlIds = ((tl.body.items ?? []) as Json[]).map((i) => i.id);
   check("G7. Las actividades ya registradas se conservan: las ve la administración, la familia y su autora (después de la salida)",
-    ids.every((id) => adminIds.includes(id)) && ids.every((id) => tlIds.includes(id)) && ownRead === 4 && (await q(`SELECT 1 FROM care_events WHERE id = ANY($1)`, [ids])).rows.length === 4,
+    ids.every((id) => adminIds.includes(id)) && ids.every((id) => tlIds.includes(id)) && ownRead === 5 && (await q(`SELECT 1 FROM care_events WHERE id = ANY($1)`, [ids])).rows.length === 5,
     { adminStatus: adminList.status, adminIds: adminIds.length, tl: tl.status, tlIds: tlIds.length, ownRead });
 
   // ---- Volver a ponchar la entrada --------------------------------------------------------------------------------------
@@ -251,17 +259,41 @@ async function main() {
   const cross = await call("GET", `${AS(H3)}/me`, w1.token);
   check("G12. Aislamiento: la sesión de un hogar no da acceso en otro (403/404, nunca residentes)", cross.status >= 400 && cross.status < 500, cross.status);
 
+  // ---- Límite: después del fin programado del turno no hay sincronización tardía -------------------------------------------
+  const S4 = await shift(H, L, -60, 240, [w2]);
+  await call("POST", `${AS(H)}/shifts/${S4}/residents`, adminH.token, { membershipId: w2.owm, careRecipientIds: [R2] });
+  const in4 = await punch(w2, "in", { shiftId: S4 });
+  await new Promise((r) => setTimeout(r, 300));
+  const at4 = new Date().toISOString();
+  await new Promise((r) => setTimeout(r, 300));
+  const out4 = await punch(w2, "out", { shiftId: S4 });
+  await q(`ALTER TABLE shifts DISABLE TRIGGER USER`);
+  await q(`UPDATE shifts SET scheduled_end = now() - interval '1 minute' WHERE id = $1`, [S4]);
+  await q(`ALTER TABLE shifts ENABLE TRIGGER USER`);
+  const ended = await act(w2, R2, { clientEventId: randomUUID(), occurredAt: at4 }, S4);
+  check("G13. Límite: terminado el turno programado, ni siquiera una actividad de dentro de la sesión se acepta",
+    in4.status === 201 && out4.status === 201 && ended.status >= 400 && ended.status < 500, [in4.status, out4.status, ended.status, ended.body.error]);
+
   // ---- Reversión -----------------------------------------------------------------------------------------------------------
   await punch(w1, "out");
   const beforeRb = (await mine(w1)).length;
+  const RB = readFileSync(join(process.cwd(), "ops", "182_residential_activity_session_gate.rollback.sql"), "utf8");
+  let refused = "applied";
+  try { await db.query(RB); } catch (e) { await db.query("ROLLBACK").catch(() => undefined); refused = (e as Error).message; }
+  const alertsKept = (await alerts()).length;
+  // Datos ficticios de la base desechable: sin alertas de la 182, la reversión procede.
+  await q(`DELETE FROM notifications WHERE related_entity_id IN (SELECT id FROM attendance_alerts WHERE kind='activity_after_punch_out')`);
+  await q(`ALTER TABLE attendance_alerts DISABLE TRIGGER USER`);
+  await q(`DELETE FROM attendance_alerts WHERE kind='activity_after_punch_out'`);
+  await q(`ALTER TABLE attendance_alerts ENABLE TRIGGER USER`);
   let rb = "OK";
-  try { await db.query(readFileSync(join(process.cwd(), "ops", "182_residential_activity_session_gate.rollback.sql"), "utf8")); }
+  try { await db.query(RB); }
   catch (e) { await db.query("ROLLBACK").catch(() => undefined); rb = (e as Error).message; }
   const afterRb = (await mine(w1)).length;
   const kept = (await q(`SELECT 1 FROM care_events WHERE id = ANY($1)`, [ids])).rows.length;
-  check("R1. La reversión deja el acceso como en la 176 (por asignación) y no borra actividades ni ponches",
-    rb === "OK" && beforeRb === 0 && afterRb === 1 && kept === 4 && (await q(`SELECT 1 FROM schema_migrations WHERE filename='182_residential_activity_session_gate.sql'`)).rows.length === 0,
-    { rb, beforeRb, afterRb, kept });
+  check("R1. La reversión se niega mientras haya alertas de la 182 (no las borra); sin ellas, deja el acceso como en la 176 y no borra actividades ni ponches",
+    /ROLLBACK_182_REFUSED/.test(refused) && alertsKept === 1 && rb === "OK" && beforeRb === 0 && afterRb === 1 && kept === 5 && (await q(`SELECT 1 FROM schema_migrations WHERE filename='182_residential_activity_session_gate.sql'`)).rows.length === 0,
+    { refused, alertsKept, rb, beforeRb, afterRb, kept });
   check("Z1. Nunca un 500 en todo el recorrido", errors500.length === 0, errors500);
 
   server.close(); await pool.end(); await rtClient.end(); await db.end();
