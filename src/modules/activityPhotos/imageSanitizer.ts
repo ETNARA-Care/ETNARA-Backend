@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Worker } from "node:worker_threads";
-import sharp from "sharp";
+import sharp, { type OutputInfo, type Sharp } from "sharp";
 
 /**
  * Server-side image sanitising (decision: metadata removed on the server even
@@ -87,7 +87,7 @@ async function decodeHeic(input: Buffer): Promise<RawPixels> {
 export async function sanitizeImage(input: Buffer): Promise<SanitizedImage> {
   const kind = detectKind(input);
   if (kind !== "jpeg" && kind !== "png" && kind !== "webp" && kind !== "heic" && kind !== "avif") throw new UnsupportedImageError("PHOTO_UNSUPPORTED_TYPE");
-  let source: sharp.Sharp;
+  let source: Sharp;
   if (kind === "heic") {
     let raw: RawPixels;
     try {
@@ -104,7 +104,7 @@ export async function sanitizeImage(input: Buffer): Promise<SanitizedImage> {
     // apply EXIF orientation to the pixels before the tag is dropped
     source = sharp(input, { failOn: "error", limitInputPixels: MAX_INPUT_PIXELS, animated: false }).rotate();
   }
-  let out: { data: Buffer; info: sharp.OutputInfo };
+  let out: { data: Buffer; info: OutputInfo };
   try {
     out = await source
       .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: "inside", withoutEnlargement: true })
