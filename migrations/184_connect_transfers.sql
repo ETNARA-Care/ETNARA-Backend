@@ -1,4 +1,4 @@
--- 182 · C-4: servicios contratados en ETNARA Connect que la FAMILIA autoriza pasar a ETNARA Care.
+-- 184 · C-4: servicios contratados en ETNARA Connect que la FAMILIA autoriza pasar a ETNARA Care.
 -- Rama integracion-connect (aprobada por Rafa el 28 nov 2026 como rama independiente). Apagada salvo
 -- CONNECT_INTEGRATION=on. Preparado con IA: requiere revisión humana.
 --   * Connect envía (servidor a servidor, token de servicio) SOLO lo que la familia autorizó: su nombre y correo de
@@ -8,7 +8,7 @@
 --     seudónima (connect_recipient_ref) y queda enlazada a UNA persona atendida; las siguientes transferencias de esa
 --     misma persona se asocian a ella en vez de crear otra, y las otras personas de la familia se ofrecen como sugerencia.
 --   * La administración (o supervisión) decide: aceptar (crear la persona atendida o usar la existente) o rechazar.
---     La decisión se avisa a Connect al instante por la bandeja firmada de la 181.
+--     La decisión se avisa a Connect al instante por la bandeja firmada de la 183.
 --   * La familia puede retirar su autorización mientras no se haya aceptado: se borran sus datos de contacto.
 
 CREATE TABLE IF NOT EXISTS connect_transfers (
@@ -55,7 +55,7 @@ BEGIN
   END LOOP;
 END $$;
 
--- La bandeja de la 181 también lleva la decisión sobre una transferencia (con su identificador y resultado).
+-- La bandeja de la 183 también lleva la decisión sobre una transferencia (con su identificador y resultado).
 ALTER TABLE connect_outbox ADD COLUMN IF NOT EXISTS payload jsonb;
 ALTER TABLE connect_outbox DROP CONSTRAINT IF EXISTS connect_outbox_event_type_check;
 ALTER TABLE connect_outbox ADD CONSTRAINT connect_outbox_event_type_check

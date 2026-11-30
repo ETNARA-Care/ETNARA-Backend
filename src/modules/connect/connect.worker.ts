@@ -5,7 +5,7 @@ import { signMessage } from "./connect.signing.js";
 import type { OrgFacts } from "./connect.service.js";
 
 /**
- * 181 · Aviso inmediato a Connect. Un disparador deja cada cambio de estado (o desvínculo) de una organización
+ * 183 · Aviso inmediato a Connect. Un disparador deja cada cambio de estado (o desvínculo) de una organización
  * vinculada en connect_outbox, en la MISMA transacción. Este repartidor los entrega firmados a Connect:
  *   - en cuanto ocurre (kickConnectOutbox, llamado después de suspender, reactivar o archivar) y
  *   - cada 30 s como respaldo, con reintentos exponenciales (máx. 1 h entre intentos, 7 días de vida).

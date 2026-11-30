@@ -3,7 +3,7 @@ import type { KeyObject } from "node:crypto";
 import { loadSigningKey, sha256Hex } from "./connect.signing.js";
 
 /**
- * 181 · Configuración de la integración con Connect. Apagada salvo CONNECT_INTEGRATION=on (exacto) Y todas las piezas:
+ * 183 · Configuración de la integración con Connect. Apagada salvo CONNECT_INTEGRATION=on (exacto) Y todas las piezas:
  *   CONNECT_SIGNING_KEY            llave privada Ed25519 (PKCS#8 PEM en base64), sellada en el alojamiento.
  *   CONNECT_SERVICE_TOKEN_SHA256   huella SHA-256 (hex) del token con que Connect llama a Care (el token no vive aquí).
  *   CONNECT_WEBHOOK_URL            https://…/api/care/eventos de Connect (avisos inmediatos).

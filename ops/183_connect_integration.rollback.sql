@@ -1,4 +1,4 @@
--- Reversión de 181_connect_integration. Elimina SOLO lo de la integración con Connect; no toca organizaciones,
+-- Reversión de 183_connect_integration. Elimina SOLO lo de la integración con Connect; no toca organizaciones,
 -- cuentas, sesiones ni el inicio de sesión. Tras revertir, apagar CONNECT_INTEGRATION (las rutas responden 404).
 BEGIN;
 DROP TRIGGER IF EXISTS organizations_connect_status ON public.organizations;
@@ -15,5 +15,5 @@ DROP FUNCTION IF EXISTS public.app_connect_org_facts(uuid);
 DROP TABLE IF EXISTS public.connect_outbox;
 DROP TABLE IF EXISTS public.connect_links;
 DROP TABLE IF EXISTS public.connect_link_codes;
-DELETE FROM public.schema_migrations WHERE filename = '181_connect_integration.sql';
+DELETE FROM public.schema_migrations WHERE filename = '183_connect_integration.sql';
 COMMIT;

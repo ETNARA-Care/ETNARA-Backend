@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /**
- * 183 · C-5: Stripe del ecosistema ETNARA (una sola cuenta), SOLO MODO DE PRUEBA. Apagado salvo SAAS_STRIPE=on con:
+ * 185 · C-5: Stripe del ecosistema ETNARA (una sola cuenta), SOLO MODO DE PRUEBA. Apagado salvo SAAS_STRIPE=on con:
  *   STRIPE_SECRET_KEY      sk_test_… / rk_test_… (una clave REAL detiene el arranque de este módulo)
  *   STRIPE_WEBHOOK_SECRET  whsec_… del punto de entrega de Care
  *   SAAS_RETURN_URL        https://… a donde vuelve la persona tras pagar

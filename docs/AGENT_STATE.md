@@ -1,11 +1,16 @@
 # ETNARA Agent State
 
+## 2026-11-30 — integracion-connect renumerada a 183, 184 y 185 (PR #301; sin fusionar ni desplegar)
+- main fusionó 181 y 182 de hogares (asistencia). Para no chocar: 181_connect_integration → 183, 182_connect_transfers → 184, 183_saas_stripe → 185 (con sus reversiones en ops/, scripts verifyConnect183/184/185, tests/connect183.test.ts, pasos del CI y comentarios). Sin cambios de contenido funcional.
+- main fusionada en la rama. Locales: verifyConnect183 19/19, 184 10/10, 185 15/15; reversiones 183, 184 y 185 4/4; hogares 181 36/36, 182 17/17 y reversión 182 4/4; check_migration_prefixes OK; manifiesto de privilegios al día; suite 928/928.
+- Las entradas anteriores conservan la numeración vieja (181 = hoy 183, 182 = 184, 183 = 185). Próxima migración libre después de esta rama: 186.
+
 ## 2026-11-28 — Antes de fusionar integracion-connect (PR #301; sin fusionar ni desplegar)
 - 181: una residencia (hogar) no puede generar código de vínculo con Connect (CONNECT_ORG_TYPE_NOT_ALLOWED, 409). verifyConnect181 19/19.
 - 182: varias personas atendidas por familia: connect_transfers.connect_recipient_ref; connect_recipient_links por (organización, persona de Connect); payload persona.etiqueta (≤ 40). verifyConnect182 10/10.
 - 183: sin cobros superpuestos Connect → Premium: connect_links.connect_plan_until (aviso de Connect por /integrations/connect/plan, máximo 400 días), checkout con trial_end, saas_pending_changes + app_saas_upgrade_premium (programa o cambia el precio de la MISMA suscripción con prorrateo), trabajador cada 10 min. verifyConnect183 13/13. Suite 912/912.
 - 183 (29-nov, autorizado por Rafa): periodo gratuito de 30 días de Connect. Connect avisa connectFreePending en /integrations/connect/plan (campo opcional; sin él = falso) → connect_links.connect_free_pending. Mientras sea verdadero, Premium no se vende (checkout) ni se activa/programa (upgrade): SAAS_PREMIUM_CONNECT_FREE_PENDING (409). connect_plan_until incluye el fin de lo gratuito, así Premium empieza a cobrarse al terminar. Planes de Care y suscripciones existentes sin cambios. verifyConnect183 15/15 (S14, S15), rollback 183 4/4, 181 19/19, 182 10/10, suite 912/912.
-- RESERVA DE NÚMEROS: las migraciones 181, 182 y 183 están reservadas para integracion-connect. El desarrollo de hogares debe usar 184 en adelante (o renumerar si se fusiona antes, avisando). Ninguna rama de hogares usa ≥ 181 al 28-nov.
+- (Superado el 30-nov: renumeradas a 183–185.) RESERVA DE NÚMEROS: las migraciones 181, 182 y 183 estaban reservadas para integracion-connect. El desarrollo de hogares debe usar 184 en adelante (o renumerar si se fusiona antes, avisando). Ninguna rama de hogares usa ≥ 181 al 28-nov.
 
 ## 2026-11-28 — 183 C-5: Stripe del ecosistema ETNARA en modo de prueba (rama integracion-connect; sin fusionar ni desplegar)
 - saas_prices (Care Esencial/Profesional/Avanzado y Premium; precio de Stripe solo lo fija el dueño del esquema, con historial; nunca real), saas_customers, saas_subscriptions (UNA viva por organización: un solo cobro; cambiar de plan = misma suscripción), saas_events (idempotente). No confundir con billing_* (facturación de agencias a clientes).

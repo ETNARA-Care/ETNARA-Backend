@@ -7,7 +7,7 @@ import { ConnectError } from "./connect.service.js";
 import { kickConnectOutbox } from "./connect.worker.js";
 
 /**
- * 182 · C-4: servicios de Connect que la familia autorizó pasar a Care. Connect los envía (token de servicio); la
+ * 184 · C-4: servicios de Connect que la familia autorizó pasar a Care. Connect los envía (token de servicio); la
  * administración o supervisión los acepta (creando la persona atendida por la vía normal con RLS, o usando la ya
  * enlazada a esa familia) o los rechaza. Sin duplicados: lo garantiza la base.
  */

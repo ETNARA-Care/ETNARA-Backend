@@ -10,7 +10,7 @@ const token = "t".repeat(48);
 const env = (over: Record<string, string | undefined> = {}) => ({ CONNECT_INTEGRATION: "on", CONNECT_SIGNING_KEY: keyB64,
   CONNECT_SERVICE_TOKEN_SHA256: createHash("sha256").update(token).digest("hex"), CONNECT_WEBHOOK_URL: "https://connect.example.invalid/api/care/eventos", ...over }) as NodeJS.ProcessEnv;
 
-describe("181 · configuración de la integración con Connect", () => {
+describe("183 · configuración de la integración con Connect", () => {
   it("apagada salvo CONNECT_INTEGRATION=on con todas las piezas válidas", () => {
     expect(connectConfig(env())).not.toBeNull();
     expect(connectConfig(env({ CONNECT_INTEGRATION: "true" }))).toBeNull();
@@ -34,7 +34,7 @@ describe("181 · configuración de la integración con Connect", () => {
   });
 });
 
-describe("181 · mensajes firmados", () => {
+describe("183 · mensajes firmados", () => {
   const key = loadSigningKey(keyB64)!;
   const pem = publicKeyPem(key);
   it("firma y verifica; caduca; rechaza alteraciones y otra audiencia", () => {
@@ -55,7 +55,7 @@ describe("181 · mensajes firmados", () => {
   });
 });
 
-describe("181 · códigos de vínculo", () => {
+describe("183 · códigos de vínculo", () => {
   it("10 caracteres sin ambiguos, normalizables", () => {
     const seen = new Set<string>();
     for (let i = 0; i < 200; i++) { const c = newLinkCode(); expect(c).toMatch(/^[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}$/); seen.add(c); }

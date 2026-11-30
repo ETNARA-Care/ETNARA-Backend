@@ -10,7 +10,7 @@ import { kickConnectOutbox } from "../connect/connect.worker.js";
 import { changeSubscriptionPrice, createCheckoutSession, parseStripeEvent, saasConfig, stripeSignatureValid } from "./saas.stripe.js";
 
 /**
- * 183 · C-5: suscripciones del ecosistema ETNARA (Care y Premium) con Stripe en MODO DE PRUEBA. Con SAAS_STRIPE apagado
+ * 185 · C-5: suscripciones del ecosistema ETNARA (Care y Premium) con Stripe en MODO DE PRUEBA. Con SAAS_STRIPE apagado
  * (o incompleto) todas responden 404.
  *   GET  /organizations/:organizationId/saas            plan vigente y planes disponibles (cualquier miembro activo)
  *   POST /organizations/:organizationId/saas/checkout   sesión de pago de Stripe (administración; sin otra suscripción viva)
