@@ -2,8 +2,8 @@
  * ENTORNO TEMPORAL DE INTEGRACIÓN Care↔Connect (1-dic-2026) · datos 100 % FICTICIOS.
  * Rama tmp-integracion-api: NO se fusiona ni se despliega en producción. Se borra al terminar las pruebas.
  *
- * Crea, de forma idempotente, tres organizaciones ficticias para probar la integración y el aislamiento:
- *   Agencia Ficticia Norte (agencia) · Agencia Ficticia Sur (agencia) · Práctica Ficticia Ana (cuidadora independiente)
+ * Crea, de forma idempotente, cuatro organizaciones ficticias para probar la integración y el aislamiento:
+ *   Agencia Ficticia Norte y Sur (agencias) · Prácticas Ficticias Ana y Luis (cuidadores independientes)
  * con una administradora por organización y una cuidadora en Norte. Todas con la contraseña TMP_CARE_CONTRASENA.
  *
  * Se NIEGA salvo que se cumplan TODAS:
@@ -32,6 +32,8 @@ const ORGS: Org[] = [
     { correo: "admin.sur@prueba-care.test", rol: "ORGANIZATION_ADMIN" } ] },
   { nombre: "Práctica Ficticia Ana", tipo: "INDEPENDENT_PROVIDER", personas: [
     { correo: "ana.independiente@prueba-care.test", rol: "ORGANIZATION_ADMIN", trabajadora: "Ana Ficticia" } ] },
+  { nombre: "Práctica Ficticia Luis", tipo: "INDEPENDENT_PROVIDER", personas: [
+    { correo: "luis.independiente@prueba-care.test", rol: "ORGANIZATION_ADMIN", trabajadora: "Luis Ficticio" } ] },
 ];
 for (const o of ORGS) for (const p of o.personas) if (!p.correo.endsWith(".test")) throw new Error("Solo correos .test.");
 
