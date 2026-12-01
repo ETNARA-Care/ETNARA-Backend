@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import sharp from "sharp";
+import sharp, { type OutputInfo } from "sharp";
 import { detectKind } from "../activityPhotos/imageSanitizer.js";
 
 /**
@@ -50,7 +50,7 @@ export async function processLogo(input: Buffer): Promise<ProcessedLogo> {
   const kind = detectKind(input);
   if (kind !== "png" && kind !== "jpeg" && kind !== "webp") throw new LogoImageError("LOGO_TYPE_NOT_ALLOWED");
   return slot(async () => {
-    let out: { data: Buffer; info: sharp.OutputInfo };
+    let out: { data: Buffer; info: OutputInfo };
     try {
       out = await sharp(input, { failOn: "error", limitInputPixels: MAX_INPUT_PIXELS, animated: false })
         .rotate()
