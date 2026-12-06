@@ -102,6 +102,12 @@ const envSchema = z.object({
   EMAIL_SENDER_ADDRESS: z.string().email().default("invitations@etnara.care"),
   EMAIL_SENDER_NAME: z.string().default("ETNARA Care"),
   ACTIVATION_BASE_URL: z.string().url().default("https://app.etnara.care"),
+  // 190 (Perfil Profesional, PR 1): autorregistro gratuito de cuidadores. Ambas son obligatorias cuando el interruptor
+  // CAREGIVER_PROFILE_SIGNUP está encendido; sin ellas el registro responde 503 (falla cerrada). Turnstile verifica que
+  // quien se registra es una persona; el secreto HMAC convierte la dirección de red en una huella para los límites
+  // (la dirección nunca se guarda).
+  TURNSTILE_SECRET_KEY: z.string().min(16).optional(),
+  CAREGIVER_SIGNUP_HMAC_SECRET: z.string().min(32).optional(),
   // 173–175 (hogares F4, D4): secreto del servidor para derivar el QR y el código de 6 dígitos (HMAC-SHA256). No vive
   // en la base. Sin él, los ponches y la pantalla del QR responden 503 ATTENDANCE_UNAVAILABLE (nunca un código débil).
   // El identificador de clave permite rotarlo; la clave anterior solo sirve para verificar códigos ya emitidos con ella.

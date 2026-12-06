@@ -121,8 +121,17 @@
       "SELECT",
       "UPDATE"
     ],
+    "caregiver_availability_slots": [
+      "DELETE",
+      "INSERT",
+      "SELECT"
+    ],
     "caregiver_message_handlers": [
       "SELECT"
+    ],
+    "caregiver_preferences": [
+      "SELECT",
+      "UPDATE"
     ],
     "closed_campaigns": [
       "SELECT"
@@ -612,12 +621,22 @@
       "SELECT",
       "UPDATE"
     ],
+    "worker_experience_entries": [
+      "DELETE",
+      "INSERT",
+      "SELECT",
+      "UPDATE"
+    ],
     "worker_financial_rates": [
       "INSERT",
       "SELECT"
     ],
     "worker_location_consents": [
       "INSERT",
+      "SELECT",
+      "UPDATE"
+    ],
+    "worker_professional_profiles": [
       "SELECT",
       "UPDATE"
     ],
@@ -660,6 +679,9 @@
     "app_billing_live_claims",
     "app_can_close_serious_incidents",
     "app_can_review_shift_reports",
+    "app_caregiver_approved_legal_version",
+    "app_caregiver_signup_complete",
+    "app_caregiver_signup_request",
     "app_close_shift_without_service",
     "app_contract_acceptance_checkbox_text",
     "app_contract_acceptance_facts",
@@ -749,12 +771,14 @@
     "app_platform_billing_admins",
     "app_platform_contract_eligible_signatories",
     "app_platform_designate_billing_manager",
+    "app_platform_feature_enabled",
     "app_platform_list_modalities",
     "app_platform_modality_enabled",
     "app_platform_org_has_legal_holds",
     "app_platform_residential_active_residents",
     "app_platform_set_modality",
     "app_precheck_activity_photo",
+    "app_profile_owner_worker_id",
     "app_progress_coverage_campaign_after_response",
     "app_push_claim",
     "app_push_cleanup",
