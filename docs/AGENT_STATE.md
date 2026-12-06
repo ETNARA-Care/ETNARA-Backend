@@ -1,5 +1,13 @@
 # ETNARA Agent State
 
+## 2026-12-06 — Cierre del PR 1 (190): respaldo cifrado, simulacro PITR y despliegue en producción
+
+- Simulacro PITR aislado (RTO 3 min 29 s, paridad total, amcheck 0 errores) y respaldo lógico cifrado con restauración verificada (pg_dump/20261206T170749Z en etnara-prod-backups, PASS 175/175 tablas). Script auditado añadido: ops/backup/pgdump_cifrado.sh (SHA-256 fe2ebf54…84a5). Servicio temporal y volúmenes del simulacro/huérfano eliminados.
+- PR #310 fusionado por Rafa (f680b41); despliegue 9e402134 SUCCESS; 190 aplicada en preDeploy; DB_RUNTIME_READINESS ready:true; /health/db 200; /caregiver-signup/legal-versions 404 (interruptor apagado); CI de main success.
+- Interruptores CAREGIVER_PROFILE_SIGNUP y SHIFT_BOARD siguen APAGADOS. Pendientes de seguridad antes de encender el registro: docs/ETNARA_BACKLOG.md (PERFIL-PRO-190).
+- Evidencia completa: docs/operations/backup-recovery-rollforward.md §8. Requisito nuevo del tablón (identidad verificada del publicador, municipio, direcciones protegidas) documentado en el plan para la fase SHIFT_BOARD; fuera de los PR 1–5.
+- Siguiente: plan técnico del PR 2 (cartera de credenciales) para aprobación de Rafa. No implementar sin autorización.
+
 ## 2026-12-05 — 190 ETNARA Perfil Profesional · PR 1: identidad y autorregistro gratuito (rama claude/190-perfil-profesional-identidad; PR en borrador)
 - Alcance aprobado por Rafa (5-dic): cuenta gratuita de cuidador sin invitación ni organización, una sola identidad, correo verificado obligatorio, un municipio de residencia y hasta 10 preferidos, perfil profesional, experiencia autodeclarada y disponibilidad, Turnstile obligatorio, consentimiento comercial separado y apagado por defecto, aislamiento completo de las organizaciones. Precisiones: apagar el registro no corta el acceso de quien ya se registró; versiones legales validadas en el servidor; límites seguros ante concurrencia; metadatos de credenciales pendientes para el PR 3 (no implementado).
 - Número reservado: 190 (main iba por la 186; ninguna rama abierta usa 187–299; Connect usa 300–302). Hogares puede seguir usando 187–189.
