@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { startupDatabaseCheck } from "./config/dbRuntimeRole.js";
 import { photoStorageSelfCheck, photoStorageSelfCheckPassed } from "./modules/activityPhotos/photoStorage.js";
 import { startPhotoRetentionWorker } from "./modules/activityPhotos/retentionJob.js";
+import { startCaregiverWalletWorker } from "./modules/caregiverWallet/walletJob.js";
 import { startLegalReviewNoticeWorker } from "./modules/activityPhotos/legalReviewNotice.js";
 import { photoStorageIdentityCached } from "./modules/activityPhotos/storageIdentity.js";
 import { startCoverageEscalationWorker } from "./modules/coverageOffers/coverageEscalation.worker.js";
@@ -38,6 +39,8 @@ app.listen(env.PORT, () => {
   // Counts only in logs (never an endpoint, key or notice).
   startPushWorker();
   startAttendanceWorker();
+  // Cartera del cuidador (191): avisos, borrado y cierres. Apagada salvo CAREGIVER_WALLET_JOB=on. Solo conteos en logs.
+  startCaregiverWalletWorker();
   // Activity photos: once per start, only if the private photo bucket is configured.
   // Logs yes/no values only (no keys, names or URLs); never blocks the server.
   void photoStorageSelfCheck().then((r) => {

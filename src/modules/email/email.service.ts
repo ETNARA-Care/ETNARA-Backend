@@ -241,3 +241,23 @@ export async function sendCaregiverAlreadyRegisteredEmail(
     `<p>Si no hiciste esta solicitud, ignora este correo.</p>`);
   return sendResendEmail(recipientEmail, `Ya tienes una cuenta en ${config.senderName}`, html, config);
 }
+
+/**
+ * Cartera del cuidador (191): aviso de vencimiento. Texto fijo y genérico: NUNCA el tipo de credencial, el nombre
+ * del archivo, el emisor ni la fecha exacta (un correo puede leerlo otra persona). El detalle está dentro de la app.
+ */
+export type WalletExpiryThreshold = "60" | "30" | "7" | "EXPIRED";
+export async function sendCaregiverCredentialExpiryEmail(
+  recipientEmail: string,
+  threshold: WalletExpiryThreshold,
+  config: EmailConfig
+): Promise<EmailDeliveryResult> {
+  const walletLink = `${config.activationBaseUrl}/cuidadores/cartera`;
+  const when = threshold === "EXPIRED" ? "ya venció" : `vence en ${threshold} días o menos`;
+  const html = caregiverEmailShell(config,
+    `<p>Una de las credenciales de tu cartera en ${escapeHtml(config.senderName)} ${when}.</p>` +
+    `<p><a href="${escapeHtml(walletLink)}">Entra a tu cartera</a> para revisarla y subir la versión vigente.</p>` +
+    `<p>Por tu privacidad, este correo no incluye el nombre del documento.</p>`);
+  const subject = threshold === "EXPIRED" ? "Una credencial de tu cartera venció" : "Una credencial de tu cartera vence pronto";
+  return sendResendEmail(recipientEmail, subject, html, config);
+}
