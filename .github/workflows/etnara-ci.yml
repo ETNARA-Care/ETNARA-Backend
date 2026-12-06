@@ -848,6 +848,18 @@ jobs:
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDefaultCareEventTypes.ts
           npx tsx scripts/verifyDefaultCareEventTypes.ts
 
+      - name: PostgreSQL 190 Perfil Profesional PR 1 (switch and legal versions validated by the database, uniform answer, Turnstile and honeypot, request limits, sign-up without organization, membership or role, single-use token and races, one account per e-mail, access kept with the switch off, owner-only profile, limits under concurrency, marketing consent, isolation from agencies, homes and sensitive tables, later invitation joins the same profile)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverIdentity190.ts
+
+      - name: PostgreSQL 190 rollback (schema identical to before, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 190
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci

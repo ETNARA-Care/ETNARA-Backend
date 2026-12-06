@@ -191,3 +191,53 @@ export async function sendContractSignatureCodeEmail(
     return { status: "failed", error: error instanceof Error ? error.message : String(error) };
   }
 }
+
+/**
+ * ETNARA Perfil Profesional (190): correos del autorregistro gratuito de cuidadores. Solo el enlace y textos fijos;
+ * ningún dato de organizaciones, pacientes ni residentes. El token viaja solo en el enlace y nunca se registra.
+ */
+async function sendResendEmail(recipientEmail: string, subject: string, html: string, config: EmailConfig): Promise<EmailDeliveryResult> {
+  if (!config.apiKey) return { status: "failed", error: "EMAIL_NOT_CONFIGURED" };
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: `${config.senderName} <${config.senderEmail}>`, to: recipientEmail, subject, html }),
+    });
+    if (!response.ok) return { status: "failed", error: `HTTP ${response.status}` };
+    const result = await response.json() as { id?: string };
+    return result.id ? { status: "sent", messageId: result.id } : { status: "failed", error: "INVALID_RESPONSE" };
+  } catch (error) {
+    return { status: "failed", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const caregiverEmailShell = (config: EmailConfig, body: string) =>
+  `<html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.5;color:#333"><div style="max-width:600px;margin:0 auto;padding:20px"><h1>${escapeHtml(config.senderName)}</h1>${body}</div></body></html>`;
+
+export async function sendCaregiverSignupVerificationEmail(
+  recipientEmail: string,
+  signupToken: string,
+  config: EmailConfig
+): Promise<EmailDeliveryResult> {
+  const link = `${config.activationBaseUrl}/cuidadores/registro/verificar?token=${encodeURIComponent(signupToken)}`;
+  const html = caregiverEmailShell(config,
+    `<p>Recibimos una solicitud para crear tu cuenta gratuita de cuidador en ETNARA Perfil Profesional.</p>` +
+    `<p><a href="${escapeHtml(link)}">Confirmar mi correo y crear mi cuenta</a></p>` +
+    `<p>Este enlace expira en 24 horas y solo puede utilizarse una vez.</p>` +
+    `<p>Si no solicitaste esta cuenta, ignora este correo: no se creará nada.</p>`);
+  return sendResendEmail(recipientEmail, `Confirma tu correo en ${config.senderName}`, html, config);
+}
+
+export async function sendCaregiverAlreadyRegisteredEmail(
+  recipientEmail: string,
+  config: EmailConfig
+): Promise<EmailDeliveryResult> {
+  const loginLink = `${config.activationBaseUrl}/login`;
+  const resetLink = `${config.activationBaseUrl}/forgot-password`;
+  const html = caregiverEmailShell(config,
+    `<p>Recibimos una solicitud para crear una cuenta con este correo, pero ya tienes una cuenta en ${escapeHtml(config.senderName)}.</p>` +
+    `<p>No creamos una cuenta nueva. Puedes <a href="${escapeHtml(loginLink)}">iniciar sesión</a> o, si no recuerdas tu contraseña, <a href="${escapeHtml(resetLink)}">restablecerla</a>.</p>` +
+    `<p>Si no hiciste esta solicitud, ignora este correo.</p>`);
+  return sendResendEmail(recipientEmail, `Ya tienes una cuenta en ${config.senderName}`, html, config);
+}

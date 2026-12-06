@@ -2,6 +2,12 @@
 
 ## In Progress
 
+### PERFIL-PRO-190 — ETNARA Perfil Profesional · PR 1: identidad y autorregistro gratuito del cuidador
+
+- Status: PR en borrador (migración 190 + verifyCaregiverIdentity190 + rollback 190 + tests/caregiverIdentity190.test.ts). Interruptores CAREGIVER_PROFILE_SIGNUP y SHIFT_BOARD APAGADOS; versiones legales sembradas SIN aprobación. Not authorized: merge, deploy, applying 190 in production, Railway variables (TURNSTILE_SECRET_KEY, CAREGIVER_SIGNUP_HMAC_SECRET), turning on any switch, approving legal versions.
+- Plan aprobado (5-dic-2026): 3 migraciones y 5 PR. PR 2 cartera digital de credenciales; PR 3 consentimiento, revocación y control de acceso (incluye la decisión legal pendiente sobre metadatos de credenciales, NO implementada en el PR 1); PR 4 interfaz de registro y perfil; PR 5 interfaz de cartera y permisos. No empezar ninguno sin aprobación de Rafa. Hogares y pilotos de agencias tienen prioridad.
+- Before turning on CAREGIVER_PROFILE_SIGNUP: revisión legal (términos, privacidad, consentimiento comercial; Ley 417 antes del tablón) registrada en caregiver_legal_document_versions; Turnstile y secreto HMAC en Railway con autorización; Resend en plan con cupo suficiente; una sola instancia del backend (limitador en memoria).
+
 ### CARE-TYPES-148 — Tipos de registro de cuidado por defecto para agencias nuevas (A1, bloqueante del piloto)
 
 - Status: PR de backend (migración 148 + verifyDefaultCareEventTypes 26/26 en ambos modos + rollback 19/19). Sin cambios en el portal. Not authorized: merge, deploy, applying 148 in production.
