@@ -1,15 +1,18 @@
 # ETNARA Care — Respaldo, recuperación y roll-forward (producción)
 
-Estado: preparado el 23-oct-2026. **Nada de esto se ha ejecutado en producción.** Cada paso que toca producción requiere autorización expresa del propietario.
+Estado: preparado el 23-oct-2026; actualizado el 6-dic-2026. El 6-dic-2026 se ejecutaron en producción, con autorización expresa del propietario, un simulacro de recuperación PITR, un respaldo lógico cifrado con restauración verificada y el despliegue de la migración 190 (evidencia en §8). Cada paso que toca producción sigue requiriendo autorización expresa del propietario.
 
 ## 1. Inventario de producción (solo lectura, verificado el 23-oct-2026)
 
 | Pieza | Dónde | Cómo se despliega |
 |---|---|---|
 | API | Railway `hopeful-education` → servicio `etnara-care-backend-staging` | Push a `main` de ETNARA-Backend. `preDeploy`: `npm run bootstrap:staging` (aplica las migraciones pendientes) |
-| Base de datos | Railway `hopeful-education` → `etnara-care-staging-db` (PostgreSQL 18, volumen de 500 MB) | **Sin endpoint público** (sin proxy TCP): solo es accesible desde la red privada del proyecto |
+| Base de datos | Railway `hopeful-education` → `etnara-care-staging-db` (PostgreSQL 18; volumen `3cbca1a3-f78f-4226-bb73-e77e40ae2de2` de 5 GB desde el 25-oct-2026) | **Sin endpoint público** (sin proxy TCP): solo es accesible desde la red privada del proyecto |
+| PITR | pgBackRest de Railway, bucket `Postgres-PITR` | Completo semanal, diferencial diario, unas 4 semanas de retención. Activo |
+| Respaldos de volumen | 11 manuales (23–28-oct-2026); límite de Railway: 10 por volumen | Sin programación automática |
+| Respaldos lógicos cifrados | Bucket `etnara-prod-backups`, prefijo `pg_dump/` | Bajo demanda con `ops/backup/pgdump_cifrado.sh` (§8.2) |
 | Web | GitHub Pages, desde `main` de ETNARAMVP (`deploy.yml`) | Push a `main` |
-| Migración actual | `087_offline_check_in_out.sql` | — |
+| Migración actual | `190_caregiver_professional_profile_identity.sql` (6-dic-2026) | — |
 
 Cómo se aplican las migraciones: `scripts/lib/runMigrations.ts` aplica cada archivo **en su propia transacción**, bajo un advisory lock. Si un archivo falla, ese archivo se revierte completo, `preDeploy` falla, Railway aborta el despliegue y la versión anterior sigue sirviendo. No quedan migraciones a medias.
 
@@ -120,3 +123,78 @@ Revisados en solo lectura el 23-oct-2026:
 Riesgo de mantenerlos: un *Redeploy* o un reinicio de la plataforma envía otro correo de restablecimiento a la cuenta de ETNARA central. No exponen secretos y nada depende de ellos.
 
 **Recomendación**: retirarlos. Ninguna otra pieza los referencia. Antes de eliminarlos se puede guardar su código, ya transcrito en este documento. Hasta tener autorización, no se tocan.
+
+## 8. Evidencia de ejecución en producción (6-dic-2026)
+
+Todo lo de esta sección se ejecutó con autorización expresa del propietario, paso por paso. Ningún dato real, credencial ni frase de paso quedó en el repositorio, en chats ni en logs.
+
+### 8.1 Simulacro de recuperación PITR
+
+- **Qué se hizo:** restauración a un punto en el tiempo hacia un volumen nuevo y aislado (`ef0378a0-2d5e-4239-9ad6-9d897d98c3e8`), sin tocar la base de producción. Punto restaurado: el último cambio archivado (06:10:04 UTC), con el conjunto completo `20261204-204846F` más el diferencial `20261206-060957D`.
+- **RTO medido:** 3 min 29 s hasta tener la base lista.
+- **Paridad con producción:** 185 migraciones (última 186), 175 tablas, 168 con RLS (45 forzadas), 513 políticas, 450 funciones (318 `SECURITY DEFINER`), 2.403 restricciones, 432 índices, 3.172 filas; **cero diferencias** de conteo.
+- **Integridad:** `data_checksums` activo; `amcheck` sobre 556 índices btree y 175 tablas, 0 errores.
+- **Rol:** `app_runtime` sin superusuario ni `BYPASSRLS`; ningún privilegio faltante.
+- **Costo:** menos de $0,10. Al terminar se eliminó el volumen del simulacro (y el volumen huérfano `99cd2cbf-a244-44c1-9610-7430be831717`, resto de una restauración cancelada el 25-oct).
+- **Hallazgo:** el respaldo manual de volumen no se pudo crear porque el plan permite 10 por volumen y ya hay 11. Borrar respaldos exige 2FA en el panel de Railway. Por eso el respaldo previo al despliegue fue el lógico cifrado (§8.2).
+
+### 8.2 Respaldo lógico cifrado (`ops/backup/pgdump_cifrado.sh`)
+
+Script auditado, SHA-256 `fe2ebf54b7204cb6ded5f9c194c085183e320644bbfa8e6ca9cb35267a8584a5`. El comando de arranque del servicio temporal verifica ese hash antes de ejecutarlo y se detiene si no coincide.
+
+**Cómo funciona:**
+1. Servicio temporal `postgres:18` en `hopeful-education`, sin dominio, política de reinicio NEVER, límite de 20 min (`timeout 1200`), 2 vCPU / 2 GB.
+2. Variables por referencia, sin copiar valores: `SOURCE_DATABASE_URL=${{etnara-care-staging-db.DATABASE_URL}}`, `S3_*=${{etnara-prod-backups.*}}` y `BACKUP_GPG_PASSPHRASE` como **variable sellada** (la genera y guarda el propietario en su llavero; nadie más la puede leer).
+3. Sesión de solo lectura (`default_transaction_read_only=on`). Una transacción `REPEATABLE READ` exporta un snapshot; la huella de referencia y `pg_dump --snapshot` salen de ese mismo snapshot.
+4. `pg_dump --format=custom` (esquema, datos, funciones, RLS, permisos, `schema_migrations`) y `pg_dumpall --globals-only --no-role-passwords` (roles sin contraseñas).
+5. Cifrado OpenPGP simétrico AES-256 (S2K SHA-512, 65 011 712 iteraciones); los archivos sin cifrar se borran con `shred` en cuanto se cifran.
+6. Subida a un prefijo nuevo de `etnara-prod-backups` (nunca sobrescribe ni borra), descarga de vuelta y verificación de SHA-256 cifrado y sin cifrar.
+7. Restauración en un PostgreSQL efímero **sin red** (solo socket local) y comparación contra la huella: conteo y hash de cada tabla, migraciones, columnas, restricciones, índices, políticas, funciones, triggers, permisos de tabla/columna/esquema, roles y atributos de `app_runtime`. Normaliza solo lo que PostgreSQL reescribe al restaurar (paréntesis y conversiones redundantes en expresiones, ACL por defecto del dueño).
+8. Logs: solo pasos, conteos, hashes y PASS/FAIL; errores saneados (todo lo que va entre comillas se oculta). Limpieza garantizada también si falla.
+9. Al terminar se elimina el servicio temporal.
+
+**Ejecución del 6-dic-2026 (17:07 UTC, 37 s, PASS):** PostgreSQL 18.6, 175/175 tablas idénticas, 3.172 filas, 185 migraciones (última 186), 2.403 restricciones, 513 políticas, 318 `SECURITY DEFINER`. Costo menor de $0,01.
+
+| Objeto en `etnara-prod-backups/pg_dump/20261206T170749Z/` | SHA-256 |
+|---|---|
+| `db.dump.gpg` | `a526d7fc520fbca842638b95a3b8c630d7c1af6f5538f067cc234eaf9d3193d8` |
+| `globals.sql.gpg` | `1a24815dd45b70223fef8c8be23949d9a6ef1396e8d777949c489e7ebcf30e7c` |
+| `db.dump` (sin cifrar) | `41b3e573f452224ae43528bcc3be6aa4eb1c59ca1fc25ff44676b652926612fb` |
+| `globals.sql` (sin cifrar) | `c53a831218eb7eafab5eca99f21e12312d1eae220d0c6e9ab5af18d9f2fb56bb` |
+
+Los mismos hashes están en `SHA256SUMS` dentro del prefijo.
+
+**Restaurar este respaldo** (en una base nueva, nunca sobre producción):
+```
+gpg --decrypt globals.sql.gpg > globals.sql     # pide la frase de paso del propietario
+gpg --decrypt db.dump.gpg > db.dump
+sha256sum db.dump globals.sql                   # comparar con SHA256SUMS
+psql -d postgres -f globals.sql                 # el aviso «role "postgres" already exists» es esperado
+createdb -T template0 -E UTF8 railway
+pg_restore -d railway --exit-on-error db.dump
+# reasignar la contraseña de app_runtime (npm run bootstrap:staging la rota) y verificar conteos
+```
+
+**Riesgos conocidos:** si se pierde la frase de paso, el respaldo no se puede abrir; el bucket está en el mismo proveedor y región que producción; un respaldo lógico refleja un solo momento (la granularidad fina la da PITR).
+
+### 8.3 Despliegue de la migración 190 (PR #310)
+
+| Paso | Resultado |
+|---|---|
+| Auditoría previa (solo lectura) | Réplica local en el estado de producción: 190 aplica en ~1,2 s e idempotente; verificador 58/58; rollback 4/4; 953 pruebas; manifiesto de privilegios sin cambios |
+| Merge | `f680b41`, 18:56 UTC, aprobado y fusionado por el propietario |
+| Despliegue | `9e402134-3cce-47a0-ad3e-c4bf4ff589d0`, SUCCESS. Anterior disponible para revertir: `2617dc33` |
+| `preDeploy` | `OK: 190_caregiver_professional_profile_identity.sql`; 185 anteriores omitidas; advisory lock liberado |
+| Arranque | `DB_RUNTIME_ROLE`: `app_runtime`, sin superusuario ni `BYPASSRLS`, 0 tablas propias, `requireRestricted:true`; 182 tablas públicas, 175 con RLS (las 7 nuevas incluidas) |
+| Readiness | `DB_RUNTIME_READINESS ready:true`: 332 permisos de tabla y 185 funciones, ninguno faltante |
+| Salud | `/health/db` 200 `{"status":"ok"}`; almacenamiento de fotos PASS |
+| Interruptores | `CAREGIVER_PROFILE_SIGNUP` y `SHIFT_BOARD` en `false`; `GET /caregiver-signup/legal-versions` → 404 en producción |
+| Regresión | Tráfico real con las mismas respuestas que antes; sin errores de aplicación (solo el aviso conocido de npm `--omit=dev`) |
+| CI en `main` | `validate-backend` success (18:56 → 19:19 UTC) |
+
+**Volver atrás si hiciera falta:** *Redeploy* de `2617dc33` (el código anterior no usa los objetos de 190) y, solo si se decide retirar el esquema, `ops/190_caregiver_professional_profile_identity.rollback.sql` (rechaza ejecutarse si hay perfiles, salvo confirmación explícita). Último recurso: PITR o el respaldo de §8.2.
+
+### 8.4 Pendiente de esta área
+
+- Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
+- Valorar una copia de los respaldos cifrados fuera de Railway.
