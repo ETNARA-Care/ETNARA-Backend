@@ -6,13 +6,22 @@
 
 - Status: PR en borrador (migración 191 + verifyCaregiverWallet191 46/46 + rollback 191 4/4 + tests/caregiverWallet191.test.ts). CAREGIVER_WALLET y CAREGIVER_WALLET_JOB APAGADOS. Not authorized: merge, deploy, applying 191 in production, turning on the wallet or its job, enabling LEY_300/BACKGROUND_CHECK in the wallet, starting PR 3.
 - Diseño: tablas propias del cuidador, aisladas por construcción del sistema de credenciales de las agencias (ninguna política/función existente las lee). Ver docs/AGENT_STATE.md (6-dic-2026).
-- Before turning on CAREGIVER_WALLET: PR 3 (consentimiento y revocación) desplegado; aprobación legal para guardar Ley 300/antecedentes y su retención (si no, siguen apagados en el catálogo); CAREGIVER_WALLET_JOB=on en el backend; Resend con cupo para los avisos; respaldo verificado antes de encender; evaluar antivirus dedicado (ClamAV u otro, sin contratar).
+- Before turning on CAREGIVER_WALLET: PR 3 (consentimiento y revocación) desplegado; aprobación legal para guardar Ley 300/antecedentes y su retención (si no, siguen apagados en el catálogo); CAREGIVER_WALLET_JOB=on en el backend; Resend con cupo para los avisos; respaldo verificado antes de encender; decisión sobre la protección contra archivos maliciosos (docs/security/caregiver-wallet-file-protection.md: heurística implementada, antivirus dedicado PENDIENTE y sin contratar).
 
 ### PERFIL-PRO-190 — ETNARA Perfil Profesional · PR 1: identidad y autorregistro gratuito del cuidador
 
-- Status: PR en borrador (migración 190 + verifyCaregiverIdentity190 + rollback 190 + tests/caregiverIdentity190.test.ts). Interruptores CAREGIVER_PROFILE_SIGNUP y SHIFT_BOARD APAGADOS; versiones legales sembradas SIN aprobación. Not authorized: merge, deploy, applying 190 in production, Railway variables (TURNSTILE_SECRET_KEY, CAREGIVER_SIGNUP_HMAC_SECRET), turning on any switch, approving legal versions.
+- Status: **Desplegado en producción el 6-dic-2026** (PR #310, merge f680b41, despliegue 9e402134; migración 190 aplicada; readiness OK; CI de main success). Interruptores CAREGIVER_PROFILE_SIGNUP y SHIFT_BOARD APAGADOS; versiones legales sembradas SIN aprobación. Evidencia: docs/operations/backup-recovery-rollforward.md §8. Not authorized: Railway variables (TURNSTILE_SECRET_KEY, CAREGIVER_SIGNUP_HMAC_SECRET), turning on any switch, approving legal versions, starting PR 2.
 - Plan aprobado (5-dic-2026): 3 migraciones y 5 PR. PR 2 cartera digital de credenciales; PR 3 consentimiento, revocación y control de acceso (incluye la decisión legal pendiente sobre metadatos de credenciales, NO implementada en el PR 1); PR 4 interfaz de registro y perfil; PR 5 interfaz de cartera y permisos. No empezar ninguno sin aprobación de Rafa. Hogares y pilotos de agencias tienen prioridad.
-- Before turning on CAREGIVER_PROFILE_SIGNUP: revisión legal (términos, privacidad, consentimiento comercial; Ley 417 antes del tablón) registrada en caregiver_legal_document_versions; Turnstile y secreto HMAC en Railway con autorización; Resend en plan con cupo suficiente; una sola instancia del backend (limitador en memoria).
+- Pendientes de seguridad antes de encender CAREGIVER_PROFILE_SIGNUP (todos obligatorios; ninguno hecho):
+  1. Purga de caregiver_signup_requests vencidas (hallazgo medio de la auditoría del PR 1): trabajo periódico o función que borre solicitudes vencidas/consumidas pasadas 24 h, con prueba; hoy la tabla solo crece.
+  2. Revisión legal y aprobación registrada en caregiver_legal_document_versions (términos, privacidad, consentimiento comercial); consulta de la Ley 417 antes del tablón.
+  3. TURNSTILE_SECRET_KEY y CAREGIVER_SIGNUP_HMAC_SECRET en Railway, con autorización; sin ellos /caregiver-signup/request responde 503.
+  4. Resend: dominio verificado y cupo suficiente para el volumen esperado; probar los correos de verificación y «ya tienes cuenta».
+  5. Una sola instancia del backend mientras el limitador de intentos viva en memoria (o mover el limitador a la base antes de escalar).
+  6. Interfaz de registro y verificación (PR 4, ruta /cuidadores/registro/verificar) desplegada y probada de punta a punta.
+  7. Cierre de cuenta y borrado de datos del cuidador disponibles (PR 2) antes de aceptar registros públicos.
+  8. Alertas operativas: volumen de solicitudes, respuestas THROTTLED y fallos de Turnstile/Resend visibles en logs.
+  9. Respaldo verificado inmediatamente antes de encender el interruptor (procedimiento de docs/operations/backup-recovery-rollforward.md §8.2).
 
 ### CARE-TYPES-148 — Tipos de registro de cuidado por defecto para agencias nuevas (A1, bloqueante del piloto)
 

@@ -479,8 +479,8 @@ BEGIN
 END;
 $$;
 
--- Cierre de cuenta: solo sin membresías ni relaciones familiares activas (las organizaciones cierran primero la
--- relación laboral). Cierra todas las sesiones y borra las suscripciones push al instante; los datos se borran al
+-- Cierre de cuenta: solo sin membresías, relaciones laborales ni relaciones familiares activas (las organizaciones
+-- cierran primero la relación laboral). Cierra todas las sesiones y borra las suscripciones push al instante; los datos se borran al
 -- vencer la gracia de 30 días. La persona puede volver a entrar para cancelar durante la gracia.
 CREATE OR REPLACE FUNCTION public.app_wallet_request_closure()
 RETURNS timestamptz
@@ -492,6 +492,7 @@ DECLARE
   v_purge timestamptz := now() + interval '30 days';
 BEGIN
   IF EXISTS (SELECT 1 FROM public.organization_memberships om WHERE om.user_id = v_user AND om.status = 'active')
+     OR EXISTS (SELECT 1 FROM public.organization_worker_memberships owm WHERE owm.worker_id = v_worker AND owm.status = 'active')
      OR EXISTS (SELECT 1 FROM public.family_relationships fr WHERE fr.user_id = v_user AND fr.status = 'active') THEN
     RAISE EXCEPTION 'CLOSURE_ACTIVE_MEMBERSHIPS' USING ERRCODE = 'P0001';
   END IF;
@@ -696,6 +697,11 @@ BEGIN
 
   UPDATE public.sessions s SET revoked_at = now() WHERE s.user_id = v_closure.user_id AND s.revoked_at IS NULL;
   DELETE FROM public.push_subscriptions p WHERE p.user_id = v_closure.user_id;
+  -- Avisos de la cartera en su bandeja y el tipo de credencial en la auditoría (p. ej. que tuvo Ley 300): fuera.
+  -- La auditoría conserva qué ocurrió y cuándo, no qué documentos tenía.
+  DELETE FROM public.notifications n
+   WHERE n.user_id = v_closure.user_id AND n.notification_type IN ('WALLET_CREDENTIAL_EXPIRING', 'WALLET_CREDENTIAL_EXPIRED');
+  UPDATE public.caregiver_wallet_events e SET detail = e.detail - 'type' WHERE e.worker_id = p_worker AND e.detail ? 'type';
   UPDATE public.users u
      SET status = 'disabled', phone = NULL,
          email = 'cuenta-cerrada+' || u.id::text || '@cerrada.invalid',

@@ -423,8 +423,11 @@ async function main() {
   // ---------------------------------------------------------------------------------- 10. Cierre de cuenta
   resetLimitsForTests();
   const anaClose = await call("POST", "/me/account-closure", tAna, { password });
-  check("K1. Con membresía activa en una organización no se puede cerrar la cuenta (la organización cierra primero la relación)",
-    anaClose.status === 409 && anaClose.body.error === "CLOSURE_ACTIVE_MEMBERSHIPS", anaClose);
+  // Dora: relación laboral activa con la agencia (ficha de cuidadora) aunque su cuenta no sea miembro de la organización.
+  await q(`INSERT INTO organization_worker_memberships (worker_id, organization_id, status, internal_role) SELECT w.id, $2, 'active', 'caregiver' FROM workers w WHERE w.user_id=$1`, [dora.id, agency]);
+  const doraClose = await call("POST", "/me/account-closure", await login(dora.email), { password });
+  check("K1. Con membresía activa en una organización, o con relación laboral activa como cuidadora, no se puede cerrar la cuenta (la organización cierra primero la relación)",
+    anaClose.status === 409 && anaClose.body.error === "CLOSURE_ACTIVE_MEMBERSHIPS" && doraClose.status === 409 && doraClose.body.error === "CLOSURE_ACTIVE_MEMBERSHIPS", [anaClose.status, doraClose.status]);
   const tBea = await login(bea.email);
   const beaCred = (await call("POST", "/me/wallet/credentials", tBea, { credentialTypeCode: "IDENTITY", expiresAt: day(900) })).body.id;
   const beaUp = await upload(tBea, beaCred, pdf("/B 1"), "application/pdf", "identidad.pdf");
@@ -432,6 +435,10 @@ async function main() {
   await q(`INSERT INTO worker_professional_profiles (worker_id, residence_municipality, terms_version, terms_accepted_at, privacy_version, privacy_accepted_at, origin)
            VALUES ($1, 'Ponce', '2026-12-borrador', now(), '2026-12-borrador', now(), 'SELF_SIGNUP')`, [beaWorker]);
   const beaBefore = (await q<{ c: string }>(`SELECT count(*) c FROM worker_professional_profiles WHERE worker_id=$1`, [beaWorker])).rows[0].c;
+  await call("PATCH", `/me/wallet/credentials/${beaCred}`, tBea, { expiresAt: day(5) });
+  await runWalletCycle();
+  const beaPre = (await q<{ t: string; n: string }>(`SELECT (SELECT count(*) FROM caregiver_wallet_events WHERE worker_id=$1 AND detail ? 'type') t,
+      (SELECT count(*) FROM notifications WHERE user_id=$2 AND notification_type LIKE 'WALLET_%') n`, [beaWorker, bea.id])).rows[0];
   const wrongPw = await call("POST", "/me/account-closure", tBea, { password: "incorrecta-123" });
   const closeOk = await call("POST", "/me/account-closure", tBea, { password });
   const oldTokenUse = await call("GET", "/me/wallet", tBea);
@@ -455,9 +462,12 @@ async function main() {
       + (SELECT count(*) FROM worker_professional_profiles WHERE worker_id=$1) c`, [beaWorker])).rows[0].c;
   const beaEvents = (await q(`SELECT count(*) c FROM caregiver_wallet_events WHERE worker_id=$1`, [beaWorker])).rows[0].c;
   const beaLogin = await call("POST", "/auth/login", "", { email: bea.email, password });
-  check("K5. A los 30 días: se borran sus archivos del almacenamiento, su cartera y su perfil; el acceso queda desactivado y anonimizado; la auditoría se conserva",
+  const beaTypes = (await q(`SELECT count(*) c FROM caregiver_wallet_events WHERE worker_id=$1 AND detail ? 'type'`, [beaWorker])).rows[0].c;
+  const beaNotifs = (await q(`SELECT count(*) c FROM notifications WHERE user_id=$1 AND notification_type LIKE 'WALLET_%'`, [bea.id])).rows[0].c;
+  check("K5. A los 30 días: se borran sus archivos del almacenamiento, su cartera, su perfil y sus avisos; el acceso queda desactivado y anonimizado; la auditoría se conserva sin el tipo de documento",
     beaBefore === "1" && done.closuresCompleted === 1 && (await head(beaKey)) === null && beaData === "0" && beaAfter.status === "disabled"
-      && beaAfter.email.endsWith("@cerrada.invalid") && beaAfter.phone === null && Number(beaEvents) > 0 && beaLogin.status === 401, { beaBefore, done, beaAfter, beaData, beaEvents });
+      && beaAfter.email.endsWith("@cerrada.invalid") && beaAfter.phone === null && Number(beaEvents) > 0 && beaLogin.status === 401
+      && Number(beaPre.t) > 0 && Number(beaPre.n) > 0 && beaTypes === "0" && beaNotifs === "0", { beaPre, beaBefore, done, beaAfter, beaData, beaEvents, beaTypes, beaNotifs });
 
   // ---------------------------------------------------------------------------------- 11. Código y logs
   const srcFiles: string[] = [];
