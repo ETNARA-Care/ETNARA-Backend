@@ -1,5 +1,10 @@
 # ETNARA Agent State
 
+## 2026-12-07 (15:38–) — Cierre del PR 3b aprobado; plan del PR 4 en revisión
+
+- Rafa aprobó el cierre del PR 3b y autorizó el merge del PR #316 si es solo documentación, sin conflictos y con CI en verde. Solo documentación y sin conflictos: confirmado. CI: GitHub Actions en «Major Outage» desde ~19:30 UTC; ninguna ejecución nueva (ni el push de main 056e35b ni el PR #316). No se fusiona hasta que el CI pase.
+- Plan técnico y visual del PR 4 (registro y perfil profesional) en Claude Docs: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s — implementación NO autorizada; sin interruptores ni infraestructura.
+
 ## 2026-12-07 (15:21–) — 193 desplegada en producción (PR #315): auditoría posterior
 
 - Merge `056e35b` hecho por Rafa. Despliegue `4d49e0fd` SUCCESS; `OK: 193_caregiver_wallet_org_verification.sql` con su comprobación final superada.
