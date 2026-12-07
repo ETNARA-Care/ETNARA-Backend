@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-07 (07:10–07:35) — 192 · verificaciones previas al merge del PR #313
+
+- Producción estable: backend 1ccabc11 (be1dfc0) SUCCESS, sin 5xx; base sana (2/500 conexiones, CPU casi nula, sin bloqueos). PITR activo y 11 respaldos de volumen intactos.
+- 192 libre: solo existe en la rama del PR (312 ramas revisadas). PR al día con main (0 por detrás) y sin conflictos.
+- Carga del monitoreo de revocación (verificador X10): p50 2,4 ms y p95 5 ms por comprobación; máximo 4/s por descarga; peor caso con 8 descargas ≈ 32 tx/s ≈ 1,6 % del pool de 10.
+- Respaldo cifrado `pg_dump/20261207T112909Z/` PASS (188/188 tablas, 187 migraciones, última 191). Respaldos anteriores intactos antes y después (ops/backup/verificar_respaldos_previos.sh). Evidencia en docs/operations/backup-recovery-rollforward.md §8.5.
+- Pendiente: eliminar el servicio temporal `etnara-tmp-pgdump-respaldo` (la aprobación en Railway quedó rechazada; el servicio está detenido).
+- PR #313 en Ready for review. Merge NO autorizado.
+
 ## 2026-12-07 (05:15) — 192 · opción B aprobada: descarga de documentos compartidos a través del backend
 
 - Rafa aprobó la opción B. Las organizaciones ya no reciben URLs firmadas ni claves: la ruta /download-url se eliminó y la nueva es GET /organizations/:orgId/workers/:workerId/shared-credentials/:grantId/download (walletSharedStream.ts + walletStreamGuard.ts + walletDownloadLimiter.ts; objectStorage.openPrivateObjectStream).

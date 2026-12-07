@@ -194,6 +194,53 @@ pg_restore -d railway --exit-on-error db.dump
 
 **Volver atrás si hiciera falta:** *Redeploy* de `2617dc33` (el código anterior no usa los objetos de 190) y, solo si se decide retirar el esquema, `ops/190_caregiver_professional_profile_identity.rollback.sql` (rechaza ejecutarse si hay perfiles, salvo confirmación explícita). Último recurso: PITR o el respaldo de §8.2.
 
+### 8.5 Respaldo cifrado previo al merge del PR #313 (7-dic-2026, 11:28 UTC, PASS)
+
+Autorizado por el propietario el 7-dic-2026 (07:24 hora de Puerto Rico), con un tope de gasto de $1. Mismo procedimiento
+que en §8.2, con dos cambios: el servicio temporal se crea **vacío**, sin imagen, para que no pueda ejecutarse hasta que
+la frase de paso esté sellada; y se añade una verificación de solo lectura de los respaldos existentes
+(`ops/backup/verificar_respaldos_previos.sh`, SHA-256 `f20456e2e4de0994ea3832d044a9423f623255486177fe9a9d416de464e92b0b`)
+antes y después del respaldo nuevo. Esa verificación descarga cada `.gpg` y compara su SHA-256 con el `SHA256SUMS` del
+prefijo; no descifra, no escribe y no borra en el bucket.
+
+Pasos:
+1. Servicio vacío `etnara-tmp-pgdump-respaldo` (sin dominio, reinicio NEVER, 2 vCPU / 2 GB), configurado con las
+   variables por referencia y los dos scripts comprimidos en base64. El comando de arranque comprueba ambos SHA-256
+   y se detiene si no coinciden.
+2. El propietario selló `BACKUP_GPG_PASSPHRASE` en el panel. El cambio se aplicó con su aprobación; el servicio,
+   todavía sin imagen, no se ejecutó. El backend no se redesplegó.
+3. Se conectó la imagen `postgres:18` (despliegue `859c5b83`). La ejecución completa duró 57 s.
+
+| Paso | Resultado |
+|---|---|
+| Hashes de los scripts | verificados (`fe2ebf54…84a5` y `f20456e2…b0b`) |
+| Respaldos previos, antes | PASS, 2 intactos: `pg_dump/20261206T170749Z/` y `pg_dump/20261207T003041Z/` |
+| Fuente | PostgreSQL 18 (180006), sesión de solo lectura; snapshot REPEATABLE READ |
+| Huella | 188 tablas (181 con RLS, 58 forzadas), 187 migraciones (**última 191**), 2.567 restricciones, 460 índices, 521 políticas, 445 funciones (346 `SECURITY DEFINER`), 186 triggers, 345 permisos de columna; `app_runtime` sin superusuario ni `BYPASSRLS` |
+| Cifrado, subida y descarga | OK; SHA-256 cifrados y sin cifrar coinciden |
+| Restauración aislada | `pg_restore` sin errores; **PASS**: esquema, permisos, roles y 188/188 tablas idénticas, 3.182 filas |
+| Respaldos previos, después | PASS, 3 intactos (los 2 anteriores con los mismos hashes, más el nuevo) |
+| Limpieza | archivos temporales borrados con `shred`; la máquina se detuvo al terminar |
+| Costo | menos de $0,01 (57 s con 2 vCPU / 2 GB) |
+
+| Objeto en `etnara-prod-backups/pg_dump/20261207T112909Z/` | SHA-256 |
+|---|---|
+| `db.dump.gpg` | `61fd93c3b5d8a05f2d27e5bff1d53a404e885c887c4f89f1ce3202853bd6bcd5` |
+| `globals.sql.gpg` | `5931458b44a67273098efc6e86cf412e6ae926a7c847b4ec56a194e93d56702e` |
+| `db.dump` (sin cifrar) | `0064b3d69ff72c1020ba1be0d376b5c88e2d70b04502f4310020799d630370c7` |
+| `globals.sql` (sin cifrar) | `1dc29907498c7d60b82ec917c8b0b4121bf64799490ac22c3765dbb3bbe845f1` |
+
+Respaldos lógicos cifrados intactos a esta fecha (SHA-256 del `.gpg`):
+- `pg_dump/20261206T170749Z/db.dump.gpg`: `a526d7fc…3193d8` (§8.2)
+- `pg_dump/20261207T003041Z/db.dump.gpg`: `80371177…ff542c22` (previo al despliegue de la 191)
+- `pg_dump/20261207T112909Z/db.dump.gpg`: `61fd93c3…bd6bcd5` (este)
+
+Además: PITR activo y los 11 respaldos de volumen intactos (comprobado el 7-dic-2026).
+
+**Pendiente:** eliminar el servicio temporal `etnara-tmp-pgdump-respaldo` (`800fd57f`). La eliminación pidió
+aprobación en Railway y quedó rechazada. El servicio está detenido (reinicio NEVER), sin dominio, y conserva la
+variable sellada y las referencias hasta que se elimine.
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
