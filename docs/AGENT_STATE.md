@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-07 (08:44) — 192 desplegada en producción (PR #313): auditoría posterior GO
+
+- Limpieza previa: servicio temporal `etnara-tmp-pgdump-respaldo` eliminado con aprobación de Rafa; no quedan servicios ni volúmenes temporales, variables compartidas ni cambios pendientes.
+- Merge `f7a5fe2` (cabeza `c92f118`) hecho por Rafa. Despliegue `2ff3d368` SUCCESS. preDeploy `OK: 192_caregiver_wallet_sharing_consent.sql`, con su comprobación final que falla cerrada superada (interruptores apagados, WALLET_SHARING sin aprobar, Ley 300 y antecedentes apagados).
+- app_runtime: sin superusuario ni BYPASSRLS, 0 tablas propias; 190 tablas públicas, 183 con RLS. Readiness: 336 permisos de tabla y 213 funciones, ninguno faltante. /health/db 200; almacenamiento de fotos PASS.
+- Interruptores apagados: legal-versions 404; rutas de la cartera exigen sesión (401) y, con sesión, responden NOT_AVAILABLE por CAREGIVER_WALLET=false. Tráfico sin 5xx; base sana; PITR y 11 respaldos de volumen intactos; respaldo `pg_dump/20261207T112909Z/` PASS.
+- Agencias, independientes y hogares: la 192 no cambia ninguna política ni función existente. Solo añade disparadores en user_roles, organization_memberships y organization_worker_memberships que actúan sobre tablas de la cartera (vacías mientras esté apagada). CI completo en main en verde (verificadores de agencias, independientes y hogares).
+- Sigue sin autorizar: PR 3b; encender CAREGIVER_WALLET, CAREGIVER_WALLET_JOB, CAREGIVER_PROFILE_SIGNUP, SHIFT_BOARD; aprobar WALLET_SHARING; Ley 300 y antecedentes. Bloqueantes de activación: antivirus y aprobaciones legales.
+
 ## 2026-12-07 (07:10–07:35) — 192 · verificaciones previas al merge del PR #313
 
 - Producción estable: backend 1ccabc11 (be1dfc0) SUCCESS, sin 5xx; base sana (2/500 conexiones, CPU casi nula, sin bloqueos). PITR activo y 11 respaldos de volumen intactos.

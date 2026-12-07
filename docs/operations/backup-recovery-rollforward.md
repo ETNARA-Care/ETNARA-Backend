@@ -237,9 +237,27 @@ Respaldos lógicos cifrados intactos a esta fecha (SHA-256 del `.gpg`):
 
 Además: PITR activo y los 11 respaldos de volumen intactos (comprobado el 7-dic-2026).
 
-**Pendiente:** eliminar el servicio temporal `etnara-tmp-pgdump-respaldo` (`800fd57f`). La eliminación pidió
-aprobación en Railway y quedó rechazada. El servicio está detenido (reinicio NEVER), sin dominio, y conserva la
-variable sellada y las referencias hasta que se elimine.
+**Limpieza:** el servicio temporal `etnara-tmp-pgdump-respaldo` (`800fd57f`) se eliminó el 7-dic-2026 (08:27 hora de
+Puerto Rico) con aprobación del propietario, junto con su variable sellada y sus referencias. No quedan servicios ni
+volúmenes temporales, variables compartidas ni cambios pendientes.
+
+### 8.6 Despliegue de la migración 192 (PR #313)
+
+| Paso | Resultado |
+|---|---|
+| Merge | `f7a5fe2` (cabeza `c92f118`), 12:43 UTC, aprobado y fusionado por el propietario |
+| Despliegue | `2ff3d368-5958-4d6a-96f8-67d8adcba3d8`, SUCCESS. Anterior disponible para revertir: `1ccabc11` |
+| `preDeploy` | `OK: 192_caregiver_wallet_sharing_consent.sql`; 190 y 191 omitidas por estar registradas; advisory lock liberado. Al aplicarse, la comprobación final de la 192 confirmó que ningún interruptor estaba encendido, que WALLET_SHARING seguía sin aprobación legal y que Ley 300 y antecedentes seguían apagados |
+| Arranque | `DB_RUNTIME_ROLE`: `app_runtime`, sin superusuario ni `BYPASSRLS`, 0 tablas propias, `requireRestricted:true`; 190 tablas públicas, 183 con RLS (incluidas las 2 nuevas) |
+| Readiness | `ready:true`: 336 permisos de tabla y 213 funciones, ninguno faltante |
+| Salud | `/health/db` 200 `{"status":"ok"}`; almacenamiento de fotos PASS |
+| Interruptores | todos apagados; `GET /caregiver-signup/legal-versions` → 404; `GET /me/wallet/grants` sin sesión → 401 |
+| Tráfico | 0 respuestas 5xx; los 4xx son una sesión caducada que consulta cada minuto, con el mismo patrón que antes del despliegue |
+| Base | 3/500 conexiones, CPU ~0,01 vCPU, 0 bloqueos, 0 deadlocks; PITR activo; 11 respaldos de volumen intactos |
+
+**Volver atrás si hiciera falta:** *Redeploy* de `1ccabc11` (el código anterior no usa los objetos de la 192) y, solo
+si se decide retirar el esquema, `ops/192_caregiver_wallet_sharing_consent.rollback.sql` (se niega si hay concesiones,
+autorizaciones o eventos, salvo confirmación expresa). Último recurso: PITR o el respaldo `pg_dump/20261207T112909Z/`.
 
 ### 8.4 Pendiente de esta área
 
