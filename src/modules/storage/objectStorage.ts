@@ -74,13 +74,18 @@ export async function inspectPrivateObject(storageKey: string) {
   return { sizeBytes: result.ContentLength ?? 0, contentType: result.ContentType ?? "" };
 }
 
-export async function createPrivateDownloadUrl(storageKey: string, filename: string, contentType: string) {
+export async function createPrivateDownloadUrl(
+  storageKey: string,
+  filename: string,
+  contentType: string,
+  options: { expiresInSeconds?: number; disposition?: "inline" | "attachment" } = {},
+) {
   const { s3, bucket } = client();
   const safeFilename = filename.replace(/["\\\r\n]/g, "_");
   return getSignedUrl(s3, new GetObjectCommand({
     Bucket: bucket,
     Key: storageKey,
     ResponseContentType: contentType,
-    ResponseContentDisposition: `inline; filename="${safeFilename}"`,
-  }), { expiresIn: 300 });
+    ResponseContentDisposition: `${options.disposition ?? "inline"}; filename="${safeFilename}"`,
+  }), { expiresIn: options.expiresInSeconds ?? 300 });
 }

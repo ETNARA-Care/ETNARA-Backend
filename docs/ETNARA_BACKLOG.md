@@ -2,6 +2,12 @@
 
 ## In Progress
 
+### PERFIL-PRO-191 — ETNARA Perfil Profesional · PR 2: cartera de credenciales del cuidador
+
+- Status: PR en borrador (migración 191 + verifyCaregiverWallet191 46/46 + rollback 191 4/4 + tests/caregiverWallet191.test.ts). CAREGIVER_WALLET y CAREGIVER_WALLET_JOB APAGADOS. Not authorized: merge, deploy, applying 191 in production, turning on the wallet or its job, enabling LEY_300/BACKGROUND_CHECK in the wallet, starting PR 3.
+- Diseño: tablas propias del cuidador, aisladas por construcción del sistema de credenciales de las agencias (ninguna política/función existente las lee). Ver docs/AGENT_STATE.md (6-dic-2026).
+- Before turning on CAREGIVER_WALLET: PR 3 (consentimiento y revocación) desplegado; aprobación legal para guardar Ley 300/antecedentes y su retención (si no, siguen apagados en el catálogo); CAREGIVER_WALLET_JOB=on en el backend; Resend con cupo para los avisos; respaldo verificado antes de encender; decisión sobre la protección contra archivos maliciosos (docs/security/caregiver-wallet-file-protection.md: heurística implementada, antivirus dedicado PENDIENTE y sin contratar).
+
 ### PERFIL-PRO-190 — ETNARA Perfil Profesional · PR 1: identidad y autorregistro gratuito del cuidador
 
 - Status: **Desplegado en producción el 6-dic-2026** (PR #310, merge f680b41, despliegue 9e402134; migración 190 aplicada; readiness OK; CI de main success). Interruptores CAREGIVER_PROFILE_SIGNUP y SHIFT_BOARD APAGADOS; versiones legales sembradas SIN aprobación. Evidencia: docs/operations/backup-recovery-rollforward.md §8. Not authorized: Railway variables (TURNSTILE_SECRET_KEY, CAREGIVER_SIGNUP_HMAC_SECRET), turning on any switch, approving legal versions, starting PR 2.

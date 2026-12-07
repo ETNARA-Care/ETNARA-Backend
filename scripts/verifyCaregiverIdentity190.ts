@@ -125,7 +125,9 @@ async function main() {
 
   // ---------------------------------------------------------------------------------- 1. Interruptor y permisos
   const sw = (await q<{ code: string; enabled: boolean }>(`SELECT code, enabled FROM platform_feature_switches ORDER BY code`)).rows;
-  check("I1. Los dos interruptores existen y empiezan APAGADOS", sw.length === 2 && sw.every((s) => !s.enabled), sw);
+  // 191 añadió CAREGIVER_WALLET: se comprueban los dos de la 190 y que ninguno esté encendido.
+  check("I1. Los dos interruptores existen y empiezan APAGADOS",
+    ["CAREGIVER_PROFILE_SIGNUP", "SHIFT_BOARD"].every((c) => sw.some((s) => s.code === c)) && sw.every((s) => !s.enabled), sw);
   const off1 = await call("GET", "/caregiver-signup/legal-versions", "");
   const off2 = await call("POST", "/caregiver-signup/request", "", { email: email("off"), turnstileToken: "turnstile-ok" });
   const off3 = await call("POST", "/caregiver-signup/complete", "", { token: "a".repeat(64), password, displayName: "Ana Ficticia", residenceMunicipality: "Ponce", termsVersion: V, privacyVersion: V });

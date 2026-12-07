@@ -108,6 +108,14 @@ const envSchema = z.object({
   // (la dirección nunca se guarda).
   TURNSTILE_SECRET_KEY: z.string().min(16).optional(),
   CAREGIVER_SIGNUP_HMAC_SECRET: z.string().min(32).optional(),
+  // Cartera del cuidador (191): tarea de avisos de vencimiento, cola de borrado y cierres de cuenta. Apagada por
+  // defecto; encender la cartera (CAREGIVER_WALLET) exige encender también esta tarea.
+  CAREGIVER_WALLET_JOB: z.enum(["off", "on"]).default("off"),
+  CAREGIVER_WALLET_JOB_INTERVAL_MINUTES: z
+    .string()
+    .default("30")
+    .transform((value) => Number.parseInt(value, 10))
+    .pipe(z.number().int().min(5).max(24 * 60)),
   // 173–175 (hogares F4, D4): secreto del servidor para derivar el QR y el código de 6 dígitos (HMAC-SHA256). No vive
   // en la base. Sin él, los ponches y la pantalla del QR responden 503 ATTENDANCE_UNAVAILABLE (nunca un código débil).
   // El identificador de clave permite rotarlo; la clave anterior solo sirve para verificar códigos ya emitidos con ella.

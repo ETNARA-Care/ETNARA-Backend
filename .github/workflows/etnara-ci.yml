@@ -860,6 +860,18 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 190
 
+      - name: PostgreSQL 191 caregiver credential wallet PR 2 (wallet owned only by the caregiver - no agency even with an active membership or after it ends, no family, platform or other caregiver, by SQL, by the existing credential routes and functions and by the new routes, switch on and off; owner CRUD; restricted Ley 300 and background check off until legal approval; real file signature, active, obfuscated, compressed and encrypted PDF rejected, image metadata removed, size; current + 2 versions; retention hold; quotas under concurrency; 60 s attachment download; expiry alerts without sensitive data or duplicates; storage deletion queue; account closure with grace, cancel, purge and anonymisation; logs without data; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverWallet191.ts
+
+      - name: PostgreSQL 191 rollback (schema identical to 190, every row unchanged, switch row restored, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 191 platform_feature_switches
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
