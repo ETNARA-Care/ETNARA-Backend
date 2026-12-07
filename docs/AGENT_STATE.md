@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-07 (13:28–14:00) — 193 · preparación previa al merge del PR #315
+
+- CI de `5570618` en verde y sin conflictos con main (`ba1af14`, merge de #314 desplegado: solo documentación).
+- Producción: 3 servicios en línea, 0 errores 5xx en 6 h, base sana (3/500 conexiones), PITR activo, 11 respaldos de volumen, nada pendiente.
+- Respaldo cifrado `pg_dump/20261207T174906Z/` PASS (190/190 tablas, 188 migraciones, última 192); los 3 anteriores intactos antes y después; servicio temporal eliminado con aprobación de Rafa. Evidencia: docs/operations/backup-recovery-rollforward.md §8.7.
+- Interruptores apagados: `/caregiver-signup/legal-versions` 404 en producción; ningún despliegue con código desde la 192 (cuya comprobación final exigió todo apagado); la 193 no está aplicada.
+- Riesgos residuales registrados como pendientes obligatorios antes de activar: docs/security/caregiver-wallet-sharing-privacy-and-links.md §4 y backlog.
+- PR #315 en Ready for review. Merge, despliegue y activación NO autorizados. PR 4 no iniciado.
+
 ## 2026-12-07 (12:01–) — 193 · revisión de Rafa antes de aprobar el PR #315
 
 - Rendimiento: el motor lee los interruptores (CAREGIVER_WALLET, CAREGIVER_WALLET_VERIFICATION, CARTERA_VERIFICACION) en la consulta que ya hacía (app_org_is_independent), sin ida y vuelta extra ni caché. Apagado → 0 llamadas a la cartera (medido con pg_stat_user_functions: P1 y P3); encendido y con la credencial de la agencia → 0; encendido y necesaria → 1 por evaluación (P2). Las funciones de la base siguen comprobándolo todo.

@@ -111,3 +111,27 @@ Todos siguen pendientes y son obligatorios antes de activar la cartera o el acce
    - la visibilidad del nombre profesional (se mantiene, sujeta a aprobación legal, por decisión de Rafa del 7-dic).
 3. Respaldo verificado antes de encender, CAREGIVER_WALLET_JOB activado en el backend y cupo de Resend para los avisos.
 4. Autorización expresa de Rafa para el merge, el despliegue y cada interruptor.
+
+## 4. Pendientes obligatorios antes de encender la verificación documental (193, PR 3b)
+
+Riesgos residuales de la 193 registrados el 7-dic-2026 a petición de Rafa. Son **bloqueantes de activación** de
+`CAREGIVER_WALLET_VERIFICATION` y de `CARTERA_VERIFICACION` en cualquier organización (no del desarrollo ni del merge
+con todo apagado). Además siguen vigentes todos los de la §3.
+
+1. **Freno de emergencia, comportamiento distinto en agencias y hogares.** Si se apaga `CAREGIVER_WALLET_VERIFICATION`
+   (o `CAREGIVER_WALLET`, o la opción de la organización) con verificaciones en uso, en **agencias** el inicio de los
+   turnos ya asignados cuya única base era la cartera se rechaza (la base guardada deja de valer con el interruptor
+   apagado); en **hogares** los ponches siguen funcionando, porque solo los frenan fraude confirmado, impedimento legal o
+   vencimiento. Decisión pendiente de Rafa: unificar el comportamiento o documentarlo como procedimiento operativo.
+2. **El freno de hogares actúa solo en la entrada** (`in`). Salidas, descansos y comidas de una sesión ya abierta no se
+   frenan. Decidir si basta (lo esperado) o si hay que cerrar sesiones abiertas al anular por fraude.
+3. **Avisos solo dentro de la app.** `WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED` y `WALLET_VERIFICATION_EXISTING_BLOCKED`
+   no se envían por push ni por correo. Decidir el canal antes de activar.
+4. **Aprobación legal del aviso** «verificación documental ≠ acreditación profesional oficial»
+   (`WALLET_VERIFICATION_NOTICE`), de la conservación de las verificaciones y de su historial, y de los motivos de
+   rechazo visibles para la cuidadora.
+5. **Antivirus** (sin contratar): la organización revisa el documento que abre; sigue siendo bloqueante (§3.1).
+6. **Prueba de carga real** con el interruptor encendido en un entorno aislado (medido en local: una consulta extra por
+   evaluación solo cuando la cartera hace falta; p50 ≈ 34 ms extremo a extremo frente a ≈ 26 ms apagado).
+7. **Prueba de aceptación en la interfaz** (ETNARAMVP) de verificar, anular y del detalle de un aviso, con datos ficticios.
+8. **Respaldo verificado** inmediatamente antes de encender y autorización expresa de Rafa para cada interruptor.
