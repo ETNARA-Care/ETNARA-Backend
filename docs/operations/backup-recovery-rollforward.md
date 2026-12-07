@@ -292,6 +292,27 @@ Respaldos lógicos cifrados intactos a esta fecha (SHA-256 del `db.dump.gpg`): `
 PITR activo y 11 respaldos de volumen intactos. No quedan servicios temporales, variables compartidas ni cambios
 pendientes.
 
+### 8.8 Despliegue de la migración 193 (PR #315)
+
+| Paso | Resultado |
+|---|---|
+| Merge | `056e35b`, 7-dic-2026 19:20 UTC, aprobado y fusionado por el propietario |
+| Despliegue | `4d49e0fd-b884-44fc-b918-746a6e120280`, SUCCESS. Anterior disponible para revertir: `0e98c1d6` |
+| `preDeploy` | `OK: 193_caregiver_wallet_org_verification.sql`; 190–192 omitidas por estar registradas; advisory lock liberado. Su comprobación final (falla cerrada) confirmó al aplicarse: privilegios esperados, todos los interruptores apagados, `CARTERA_VERIFICACION` apagada en todas las organizaciones, WALLET_SHARING sin aprobación legal, Ley 300 y antecedentes apagados |
+| Arranque | `DB_RUNTIME_ROLE`: `app_runtime`, sin superusuario ni `BYPASSRLS`, 0 tablas propias, `requireRestricted:true`; 192 tablas públicas, 185 con RLS (las 2 nuevas incluidas) |
+| Readiness | `ready:true`: 336 permisos de tabla (sin cambios: las tablas nuevas no dan permisos directos) y 223 funciones (+10 de la 193), ninguno faltante |
+| Salud | `/health/db` 200 `{"status":"ok"}`; almacenamiento de fotos PASS |
+| Interruptores | todos apagados; `GET /caregiver-signup/legal-versions` → 404; rutas nuevas sin sesión → 401 (`/me/wallet/verifications`, `/organizations/:id/wallet-verifications/pending`) |
+| Tráfico | 0 respuestas 5xx; los 4xx son la sesión caducada que consulta cada minuto, igual que antes |
+| Base | 4/500 conexiones, CPU ~0,003 vCPU, 0 bloqueos, 0 deadlocks; PITR activo; 11 respaldos de volumen intactos |
+| CI | el árbol desplegado (`056e35b`) es idéntico (`5a477d71…`) al de `9827031` («Update branch» del propietario), cuyo CI pasó entero: `validate-backend` (todos los verificadores de agencias, hogares, independientes, SmartMatch, 190–193 y reversos), `tenant-isolation` y `migration-prefix-gate`. GitHub no lanzó la ejecución por *push* en `main` para `056e35b` |
+| Respaldos cifrados | verificación de solo lectura posterior al despliegue (servicio temporal `etnara-tmp-verificar-respaldos`, sin frase de paso, eliminado con aprobación del propietario): PASS, 4 intactos con los mismos SHA-256 |
+
+**Volver atrás si hiciera falta:** *Redeploy* de `0e98c1d6` (el código anterior no usa los objetos de la 193) y, solo
+si se decide retirar el esquema, `ops/193_caregiver_wallet_org_verification.rollback.sql` (se niega si hay
+verificaciones, bases, opciones o eventos, salvo confirmación expresa). Último recurso: PITR o el respaldo
+`pg_dump/20261207T174906Z/`.
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
