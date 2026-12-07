@@ -18,6 +18,8 @@ export class StreamAbort extends Error {
 export class GuardedStream extends Transform {
   /** Máximo de bytes retenidos dentro del guardián en cualquier transmisión (instrumentación para pruebas). */
   static maxBufferedBytes = 0;
+  /** Comprobaciones en la base hechas por todas las transmisiones (instrumentación para medir la carga). */
+  static recheckCount = 0;
   private bytes = 0;
   private lastCheck = Date.now();
   private held: Buffer | null = null;
@@ -28,6 +30,7 @@ export class GuardedStream extends Transform {
   private async gate(force: boolean) {
     if (!force && Date.now() - this.lastCheck < (this.opts.recheckMs ?? RECHECK_MS)) return;
     this.lastCheck = Date.now();
+    GuardedStream.recheckCount += 1;
     if (!(await this.opts.stillAllowed())) throw new StreamAbort("REVOKED");
   }
   override _transform(chunk: Buffer, _enc: BufferEncoding, cb: TransformCallback) {

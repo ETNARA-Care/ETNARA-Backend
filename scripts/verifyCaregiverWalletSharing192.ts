@@ -638,6 +638,42 @@ async function main() {
   await otherOk.arrayBuffer();
   check("X9. Tope de costo: con 60 descargas en la última hora, la siguiente de esa persona responde 429 WALLET_DOWNLOAD_RATE_LIMIT (Retry-After 3600); otra persona sigue pudiendo",
     rate.status === 429 && rateBody.error === "WALLET_DOWNLOAD_RATE_LIMIT" && rate.headers.get("retry-after") === "3600" && otherOk.status === 200, [rate.status, rateBody.error, otherOk.status]);
+  // Carga en PostgreSQL del monitoreo durante la transmisión: comprobaciones por descarga y costo de cada una.
+  const guardMod = (await import("../src/modules/caregiverWallet/walletStreamGuard.js")).GuardedStream;
+  const gLoad = (await call("POST", "/me/wallet/grants", tAna, { credentialId: bigCred, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" })).body.id as string;
+  const fileLoad = (await q<{ id: string }>(`SELECT id FROM caregiver_wallet_files WHERE credential_id=$1 AND status='active' ORDER BY version DESC LIMIT 1`, [bigCred])).rows[0].id;
+  const c0 = guardMod.recheckCount; const t0 = Date.now();
+  const slow = await (async () => {
+    const res = await realFetch(`${base}${listPath(A)}/${gLoad}/download`, { headers: { Authorization: `Bearer ${tAdminA}` } });
+    const reader = res.body!.getReader(); let bytes = 0;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.length; await new Promise((r) => setTimeout(r, 15)); }
+    return bytes;
+  })();
+  const secs = (Date.now() - t0) / 1000; const checks = guardMod.recheckCount - c0;
+  const N = 300; const lat: number[] = [];
+  const cl = await rtPool.connect();
+  try {
+    for (let i = 0; i < N; i++) {
+      const s0 = process.hrtime.bigint();
+      await cl.query("BEGIN");
+      await cl.query(`SELECT set_config('app.current_user_id', $1, true)`, [adminA.id]);
+      await cl.query(`SELECT set_config('app.current_org_id', $1, true)`, [A]);
+      await cl.query(`SELECT set_config('app.is_superadmin', 'false', true)`);
+      await cl.query(`SELECT 1 FROM organization_memberships WHERE user_id=$1 AND organization_id=$2 AND status='active'`, [adminA.id, A]);
+      await cl.query(`SELECT public.app_wallet_org_download_allowed($1,$2,$3)`, [anaW, gLoad, fileLoad]);
+      await cl.query("COMMIT");
+      lat.push(Number(process.hrtime.bigint() - s0) / 1e6);
+    }
+  } finally { cl.release(); }
+  lat.sort((a, b) => a - b);
+  const p50 = lat[Math.floor(N * 0.5)], p95 = lat[Math.floor(N * 0.95)];
+  const exp = (await q<{ plan: Json }>(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT public.app_wallet_org_download_allowed($1,$2,$3)`, [anaW, gLoad, fileLoad])).rows[0];
+  const execMs = Number(((exp as unknown as { "QUERY PLAN": Json[] })["QUERY PLAN"][0])["Execution Time"]);
+  const perStreamPerSec = checks / secs;
+  const worstTxPerSec = 8 * Math.max(perStreamPerSec, 4);
+  const poolShare = (worstTxPerSec * p95) / 1000 / 10;
+  check(`X10. Carga en PostgreSQL: ${checks} comprobaciones en una descarga lenta de ${secs.toFixed(1)} s (${perStreamPerSec.toFixed(2)}/s, tope 4/s); cada una p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms (función ${execMs.toFixed(2)} ms); peor caso con 8 transmisiones ≈ ${worstTxPerSec} tx/s ≈ ${(poolShare * 100).toFixed(1)}% del pool de 10`,
+    slow === bigPdf.length && perStreamPerSec <= 4.5 && p95 < 25 && poolShare < 0.25, { checks, secs, p50, p95, execMs, poolShare });
   const maxBuf = (await import("../src/modules/caregiverWallet/walletStreamGuard.js")).GuardedStream.maxBufferedBytes;
   check(`X8. Memoria acotada: el backend nunca retiene más de 1 MiB por transmisión (con clientes rápidos, detenidos y cortados), frente a 8 MiB por archivo — medido: ${Math.round(maxBuf / 1024)} KiB`,
     maxBuf > 0 && maxBuf < 1024 * 1024, { maxBufferedKiB: Math.round(maxBuf / 1024) });
