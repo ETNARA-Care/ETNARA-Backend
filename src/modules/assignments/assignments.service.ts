@@ -302,6 +302,15 @@ export async function assignWorkerToShiftInTransaction(
                 response_status, responded_at, response_reason, created_at
     `.execute(trx);
 
+    // 193 · D1: si algún requisito lo cumplió una verificación documental de la cartera, se guarda como base de
+    // ESTA asignación (una revocación posterior no la cancela; las asignaciones nuevas no la usan).
+    const walletBasis = eligibility.requirements.filter((r) => r.source === "wallet" && r.reason === "OK_WALLET_VERIFIED"
+      && r.walletCredentialTypeId && r.walletVerificationId);
+    if (walletBasis.length > 0) {
+      await sql`SELECT public.app_wallet_record_assignment_basis(${result.rows[0].id}::uuid,
+        ${walletBasis.map((r) => r.walletCredentialTypeId!)}::uuid[], ${walletBasis.map((r) => r.walletVerificationId!)}::uuid[])`.execute(trx);
+    }
+
     await sql`UPDATE shifts SET status = 'confirmed', updated_at = now() WHERE id = ${shiftId} AND status = 'unassigned'`.execute(
       trx
     );

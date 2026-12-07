@@ -12,11 +12,21 @@ import { featureCodesForOrganizationType } from "../../middleware/residentialRul
  * organization_feature_events (append-only).
  */
 const AGENCY_FEATURE_CODES = ["SMARTMATCH", "EN_CAMINO", "ACTIVITY_PHOTOS", "FINANZAS", "FACTURACION", "SHIFT_REPORTS", "PUSH_NOTIFICATIONS", "CONTRACTS"] as const;
+// 193 (D3/D4): verificación documental de la cartera, por organización, apagada por defecto. Agencias y hogares;
+// nunca independientes (la base también lo impide).
+const WALLET_FEATURE_CODES = ["CARTERA_VERIFICACION"] as const;
 // 170 (hogares F0): solo para RESIDENTIAL_CARE_HOME, apagados por defecto. Agencias e independientes no los ven.
 const RESIDENTIAL_FEATURE_CODES = ["HOGAR_CALENDARIO", "HOGAR_ASIGNACIONES", "HOGAR_PONCHES", "DEMO_ENVIRONMENT"] as const;
 export const FEATURE_CODES = [...AGENCY_FEATURE_CODES, ...RESIDENTIAL_FEATURE_CODES] as const;
+/** 193: la opción de verificación de la cartera va aparte para no alterar la lista de siempre. */
+export const ORG_FEATURE_CODES = [...FEATURE_CODES, ...WALLET_FEATURE_CODES] as const;
+/** 193: códigos visibles para un tipo de organización (los independientes no ven CARTERA_VERIFICACION). */
+function codesFor(organizationType: string) {
+  const codes: string[] = [...featureCodesForOrganizationType(FEATURE_CODES, organizationType), ...WALLET_FEATURE_CODES];
+  return organizationType === "INDEPENDENT_PROVIDER" ? codes.filter((c) => c !== "CARTERA_VERIFICACION") : codes;
+}
 const uuid = z.string().uuid();
-const featureCode = z.enum(FEATURE_CODES);
+const featureCode = z.enum(ORG_FEATURE_CODES);
 const setFeatureSchema = z.object({
   enabled: z.boolean(),
   reason: z.string().trim().min(3).max(300),
@@ -27,7 +37,16 @@ export async function listOrganizationFeatures(userId: string, organizationId: s
     const org = await sql<{ id: string; organization_type: string }>`SELECT id, organization_type FROM organizations WHERE id = ${organizationId}`.execute(trx);
     if (!org.rows[0]) throw new Error("ORGANIZATION_NOT_FOUND");
     // 170: cada tipo ve solo sus códigos (agencias e independientes: la lista de siempre).
-    const codes = featureCodesForOrganizationType(FEATURE_CODES, org.rows[0].organization_type);
+    let codes = codesFor(org.rows[0].organization_type);
+    // 193: CARTERA_VERIFICACION solo aparece con el interruptor de plataforma encendido o si ya está encendida en
+    // la organización (para poder apagarla). Con todo apagado, Central ve exactamente la lista de siempre.
+    if (codes.includes("CARTERA_VERIFICACION")) {
+      const visible = await sql<{ v: boolean }>`
+        SELECT public.app_platform_feature_enabled('CAREGIVER_WALLET_VERIFICATION')
+            OR EXISTS (SELECT 1 FROM organization_features WHERE organization_id = ${organizationId}
+                        AND feature_code = 'CARTERA_VERIFICACION' AND enabled) AS v`.execute(trx);
+      if (!visible.rows[0]?.v) codes = codes.filter((c) => c !== "CARTERA_VERIFICACION");
+    }
     const rows = await sql<{ feature_code: string; enabled: boolean; updated_at: string | null }>`
       SELECT c.code AS feature_code, COALESCE(f.enabled, false) AS enabled, f.updated_at
       FROM unnest(${sql.raw(`ARRAY['${codes.join("','")}']`)}::text[]) AS c(code)
@@ -64,12 +83,12 @@ export async function checkActivityPhotosLegalHolds(userId: string, organization
   });
 }
 
-export async function setOrganizationFeature(userId: string, organizationId: string, code: (typeof FEATURE_CODES)[number], enabled: boolean, reason: string) {
+export async function setOrganizationFeature(userId: string, organizationId: string, code: (typeof ORG_FEATURE_CODES)[number], enabled: boolean, reason: string) {
   return withPlatformContext(userId, async (trx) => {
     const org = await sql<{ id: string; organization_type: string }>`SELECT id, organization_type FROM organizations WHERE id = ${organizationId} FOR UPDATE`.execute(trx);
     if (!org.rows[0]) throw new Error("ORGANIZATION_NOT_FOUND");
     // 170: encender un código de otra modalidad se rechaza (la base de datos lo impide también). Apagar, nunca.
-    if (enabled && !featureCodesForOrganizationType(FEATURE_CODES, org.rows[0].organization_type).includes(code)) {
+    if (enabled && !codesFor(org.rows[0].organization_type).includes(code)) {
       throw new Error("FEATURE_NOT_AVAILABLE_FOR_MODALITY");
     }
     const before = await sql<{ enabled: boolean }>`

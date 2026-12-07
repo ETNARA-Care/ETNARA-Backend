@@ -2,6 +2,15 @@
 
 ## In Progress
 
+### PERFIL-PRO-193 — ETNARA Perfil Profesional · PR 3b: verificación documental por la organización y elegibilidad
+
+- Status: **PR en borrador** (rama claude/193-verificacion-organizacion). Desarrollo autorizado por Rafa el 7-dic-2026 09:48 con D1–D5. NO autorizado: merge, despliegue, activación.
+- Decisiones: D1-A (revocar no cancela la asignación ya hecha; avisa a la administración y bloquea asignaciones nuevas; excepciones: vencimiento, fraude confirmado, impedimento legal); D2 (solo personal autorizado con acceso vigente, y que haya abierto esa versión); D3 (doble interruptor: CAREGIVER_WALLET_VERIFICATION + opción CARTERA_VERIFICACION por organización); D4 (independientes excluidos); D5 (cualquier cambio de datos o documento exige verificar de nuevo).
+- Interruptores: todos APAGADOS; ninguna organización con CARTERA_VERIFICACION. Con todo apagado la elegibilidad es idéntica (verificado).
+- BLOQUEANTES DE ACTIVACIÓN (no de desarrollo): antivirus (sin contratar) y aprobaciones legales (incluida la conservación de verificaciones y el texto que distingue verificación documental de acreditación oficial).
+- PENDIENTES OBLIGATORIOS ANTES DE ACTIVAR (riesgos residuales, docs/security/caregiver-wallet-sharing-privacy-and-links.md §4): (1) freno de emergencia distinto en agencias y hogares — decidir; (2) freno de hogares solo en la entrada; (3) avisos solo en la app — decidir canal; (4) aprobación legal del aviso, de la conservación y de los motivos de rechazo; (5) antivirus; (6) prueba de carga con el interruptor encendido en entorno aislado; (7) aceptación en ETNARAMVP; (8) respaldo verificado justo antes y autorización por interruptor.
+- 7-dic 12:01: revisión de Rafa atendida (consultas con todo apagado = 0; suplentes de hogares con base guardada y freno de ponches para fraude/impedimento/vencimiento; avisos con tipo propio, sin duplicados y con detalle; guardia de la 191 por archivo y función).
+
 ### PERFIL-PRO-192 — ETNARA Perfil Profesional · PR 3a: consentimiento, acceso de la organización y revocación
 
 - Status: **Desplegado en producción el 7-dic-2026** (PR #313, merge f7a5fe2, despliegue 2ff3d368; 192 aplicada; readiness OK; auditoría posterior GO). Todo APAGADO. Respaldo cifrado previo al merge `pg_dump/20261207T112909Z/` PASS. Incluye los ajustes de Rafa del 6-dic 22:34 y la opción B del 7-dic 05:15: organización suspendida o archivada sin acceso; fin de la relación laboral revoca; nombre profesional en el registro de accesos (migración 192 + verifyCaregiverWalletSharing192 60/60 + rollback 192 4/4 + tests/walletSharing192.test.ts). Todo APAGADO; texto WALLET_SHARING sin aprobación legal (la base rechaza conceder). Not authorized: turning on CAREGIVER_WALLET/CAREGIVER_WALLET_JOB, approving WALLET_SHARING, enabling LEY_300/BACKGROUND_CHECK, starting PR 3b.
@@ -9,7 +18,7 @@
 - 7-dic-2026: opción B implementada. Las organizaciones descargan a través del backend en streaming, sin URL firmada; repite las comprobaciones durante el envío, verifica sha256, sin caché, cupos 2/8 y tope de 60/h por persona. Costo estimado de salida de Railway ≈ $0,08/mes en piloto y ≈ $2,25/mes con 50 organizaciones (docs/security/caregiver-wallet-sharing-privacy-and-links.md §2).
 - BLOQUEANTES DE ACTIVACIÓN (obligatorios): antivirus o protección dedicada contra archivos maliciosos (sin contratar) y todas las aprobaciones legales de abajo.
 - Pendientes legales antes de encender: (0) visibilidad del nombre profesional del personal para la cuidadora: se mantiene por decisión de Rafa del 7-dic, sujeta a aprobación (evaluación en el documento de seguridad, §1); (1) texto de consentimiento WALLET_SHARING aprobado (versión, quién y cuándo); (2) si se mantiene el alcance METADATA para vinculaciones nuevas; (3) Ley 300 y antecedentes: si se pueden guardar y compartir y con qué retención; (4) conservación de la evidencia (concesiones y registro de accesos) y de las verificaciones de la organización (3b); (5) resuelto con la opción B: ya no hay URL emitida a organizaciones.
-- PR 3b (después, con autorización): revisión de la organización sobre un documento compartido y su efecto en la elegibilidad; al revocar, la verificación se conserva pero deja de contar para nuevas asignaciones; turnos existentes intactos.
+- PR 3b: en curso como PERFIL-PRO-193.
 
 ### PERFIL-PRO-191 — ETNARA Perfil Profesional · PR 2: cartera de credenciales del cuidador
 

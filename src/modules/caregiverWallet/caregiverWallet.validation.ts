@@ -63,3 +63,12 @@ export const accessLogLimit = z.coerce.number().int().min(1).max(500).default(10
 
 /** Aviso que acompaña a Ley 300 y antecedentes si algún día se habilitan (hoy siguen apagados en el catálogo). */
 export const RESTRICTED_NOTICE = "La organización debe verificar el certificado con la fuente oficial.";
+
+// ------------------------------------------------------------------ 193 · verificación documental por la organización
+export const WALLET_REJECTION_REASONS = ["ILLEGIBLE", "EXPIRED", "DATA_MISMATCH", "INCOMPLETE", "TYPE_NOT_ACCEPTED", "OTHER"] as const;
+export const walletVerifySchema = z.object({
+  decision: z.enum(["approved", "rejected"]),
+  rejectionReason: z.enum(WALLET_REJECTION_REASONS).optional(),
+  notes: z.string().trim().max(1000).optional(),
+}).strict().refine((v) => (v.decision === "rejected") === (v.rejectionReason !== undefined), "REJECTION_REASON_MISMATCH");
+export const walletAnnulSchema = z.object({ reason: z.enum(["FRAUD_CONFIRMED", "LEGAL_IMPEDIMENT"]) }).strict();

@@ -295,6 +295,8 @@ async function requireBothFeatures(trx: Trx, organizationId: string) {
 type Evaluation = {
   shift: ShiftRow; at: Date; blocks: string[]; availabilityWarning: boolean; originalResidents: string[];
   substituteRole: string | null; staff: StaffRow[]; sras: SraRow[];
+  /** 193: requisitos que cumplió una verificación documental vigente (para guardar la base de la nueva asignación, D1). */
+  walletBasis: { typeId: string; verificationId: string }[];
 };
 /** Bloqueos que no se pueden anular y advertencias; no escribe nada. */
 async function evaluateSubstitution(trx: Trx, organizationId: string, shiftId: string, input: z.infer<typeof substitutionPreviewSchema>, now: Date): Promise<Evaluation> {
@@ -338,7 +340,9 @@ async function evaluateSubstitution(trx: Trx, organizationId: string, shiftId: s
   const sras = await shiftAssignments(trx, shiftId);
   const originalResidents = [...new Set(sras.filter((a) => a.membership_id === input.originalMembershipId && a.effective_until === null
     && coversFrom(a, staff, effective.getTime())).map((a) => a.care_recipient_id))];
-  return { shift, at: effective, blocks, availabilityWarning: unavailable > 0, originalResidents, substituteRole: sub.internal_role, staff, sras };
+  const walletBasis = eligibility.requirements.flatMap((r) => r.source === "wallet" && r.reason === "OK_WALLET_VERIFIED"
+    && r.walletCredentialTypeId && r.walletVerificationId ? [{ typeId: r.walletCredentialTypeId, verificationId: r.walletVerificationId }] : []);
+  return { shift, at: effective, blocks, availabilityWarning: unavailable > 0, originalResidents, substituteRole: sub.internal_role, staff, sras, walletBasis };
 }
 
 export function previewSubstitution(userId: string, organizationId: string, shiftId: string, input: z.infer<typeof substitutionPreviewSchema>, now = new Date()) {
@@ -379,6 +383,17 @@ export function substitute(userId: string, organizationId: string, shiftId: stri
       ${input.substituteMembershipId}::uuid, ${e.at.toISOString()}::timestamptz, ${input.reasonCode}, ${input.reasonNote ?? null}, ${e.availabilityWarning},
       ${e.availabilityWarning && input.confirmAvailability}, ${JSON.stringify(input.transfers)}::jsonb, ${JSON.stringify(uncovered)}::jsonb,
       ${uncovered.length > 0}, ${input.uncoveredReason ?? null}, ${e.shift.required_role}) AS id`.execute(trx)).rows[0].id;
+    // 193 · D1: la sustituta entró gracias a una verificación documental vigente → se guarda como base de SU asignación
+    // (como en Turnos). Una revocación posterior no la cancela; fraude, impedimento legal o vencimiento sí la frenan.
+    if (e.walletBasis.length > 0) {
+      const assignment = (await sql<{ id: string }>`SELECT id FROM assignments WHERE shift_id = ${shiftId}
+        AND organization_worker_membership_id = ${input.substituteMembershipId} AND organization_id = ${organizationId}
+        AND response_status = 'accepted' ORDER BY created_at DESC LIMIT 1`.execute(trx)).rows[0];
+      if (assignment) {
+        await sql`SELECT public.app_wallet_record_assignment_basis(${assignment.id}::uuid,
+          ${e.walletBasis.map((b) => b.typeId)}::uuid[], ${e.walletBasis.map((b) => b.verificationId)}::uuid[])`.execute(trx);
+      }
+    }
     return { id, effectiveAt: e.at.toISOString(), fullReplacement: e.at.getTime() <= new Date(e.shift.scheduled_start).getTime(), transferred: input.transfers.length, uncovered };
   });
 }

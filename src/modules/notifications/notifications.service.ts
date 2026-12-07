@@ -129,6 +129,17 @@ function summarizeType(notificationType: string, itemCount?: number | null, orgN
       return "Te autorizaron a ver credenciales compartidas; cada cuidadora verá tu nombre profesional, rol y cada consulta";
     case "WALLET_VIEWER_REVOKED":
       return "Se retiró tu autorización para ver credenciales compartidas";
+    // 193: revisión documental de la organización (no es una acreditación oficial).
+    case "WALLET_VERIFICATION_APPROVED":
+      return "Una organización aprobó la revisión documental de una credencial tuya";
+    case "WALLET_VERIFICATION_REJECTED":
+      return "Una organización rechazó la revisión documental de una credencial tuya";
+    case "WALLET_VERIFICATION_ANNULLED":
+      return "Una organización anuló la revisión documental de una credencial tuya";
+    case "WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED":
+      return "Una revisión documental ya no vale para asignaciones nuevas: revisa los turnos futuros que dependían de ella";
+    case "WALLET_VERIFICATION_EXISTING_BLOCKED":
+      return "Una revisión documental fue anulada por fraude confirmado o impedimento legal: los turnos que dependían de ella ya no pueden iniciarse";
     case "SMARTMATCH_APPLICATION_SUBMITTED":
       return "Nueva solicitud en SmartMatch";
     case "SMARTMATCH_APPLICATION_APPROVED":

@@ -45,6 +45,23 @@ export interface RequirementResult {
   expiresAt?: string | null;
   /** 161: el documento considerado lo registró su titular (autodeclarado). */
   selfDeclared?: boolean;
+  /**
+   * 193: SOLO aparece cuando el requisito lo cumple una verificación documental de la organización sobre la cartera
+   * de la cuidadora (o la base guardada de una asignación existente). Con la verificación apagada nunca aparece y el
+   * resultado es idéntico al de siempre. No es una acreditación profesional oficial (WALLET_VERIFICATION_NOTICE).
+   */
+  source?: "wallet";
+  walletVerificationId?: string;
+  walletCredentialTypeId?: string;
+}
+
+/** 193: una verificación documental de la organización NO es una acreditación profesional oficial. */
+export const WALLET_VERIFICATION_NOTICE =
+  "Revisión documental realizada por la organización sobre un documento que la cuidadora compartió. No es una acreditación profesional oficial ni la emite o comprueba ETNARA.";
+
+/** 193: opciones de evaluación. assignmentId: el inicio de una asignación existente respeta su base guardada (D1). */
+export interface EligibilityOptions {
+  assignmentId?: string;
 }
 
 /**
@@ -104,7 +121,8 @@ async function findApplicableRequirementSet(
 export async function evaluateWorkerEligibility(
   userId: string,
   organizationId: string,
-  membershipId: string
+  membershipId: string,
+  options: EligibilityOptions = {}
 ): Promise<EligibilityResult> {
   assertUuid(membershipId, "organizationWorkerMembershipId");
   return withTenantContext({ userId, organizationId }, async (trx) => {
@@ -116,7 +134,7 @@ export async function evaluateWorkerEligibility(
                    WHERE owm.id = ${membershipId}::uuid AND owm.organization_id = ${organizationId}
                      AND w.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)) AS ok`.execute(trx);
     if (!allowed.rows[0]?.ok) throw new ComplianceManagementForbiddenError();
-    return evaluateWorkerEligibilityInTransaction(trx, organizationId, membershipId);
+    return evaluateWorkerEligibilityInTransaction(trx, organizationId, membershipId, options);
   });
 }
 
@@ -129,9 +147,11 @@ export async function evaluateWorkerEligibility(
 export async function evaluateWorkerEligibilityInTransaction(
   trx: Parameters<Parameters<typeof withTenantContext>[1]>[0],
   organizationId: string,
-  membershipId: string
+  membershipId: string,
+  options: EligibilityOptions = {}
 ): Promise<EligibilityResult> {
   assertUuid(membershipId, "organizationWorkerMembershipId");
+  if (options.assignmentId) assertUuid(options.assignmentId, "assignmentId");
   {
     const membershipRow = await sql<{ id: string; worker_id: string; status: string; internal_role: string }>`
       SELECT id, worker_id, status, internal_role FROM organization_worker_memberships
@@ -143,7 +163,17 @@ export async function evaluateWorkerEligibilityInTransaction(
 
     // 161: en un cuidador independiente la política es SOLO la suya y es opcional (nunca la del catálogo de la
     // plataforma ni la de otra organización). Sin política propia no hay requisitos que evaluar.
-    const independent = (await sql<{ v: boolean }>`SELECT public.app_org_is_independent(${organizationId}::uuid) AS v`.execute(trx)).rows[0]?.v === true;
+    // 193 (optimización): el estado de los interruptores de la verificación viaja en la MISMA consulta (sin ida y vuelta
+    // extra ni caché). Si están apagados o la organización es independiente, la cartera no se consulta en absoluto. No
+    // relaja nada: cuando están encendidos, las funciones de la base repiten la comprobación completa (organización,
+    // opción, vigencia, D1–D5) y una lectura «apagado» solo puede dejar fuera la cartera, nunca concederla.
+    const gate = (await sql<{ v: boolean; wallet_on: boolean }>`
+      SELECT public.app_org_is_independent(${organizationId}::uuid) AS v,
+             (public.app_platform_feature_enabled('CAREGIVER_WALLET')
+              AND public.app_platform_feature_enabled('CAREGIVER_WALLET_VERIFICATION')
+              AND public.app_org_feature_enabled(${organizationId}::uuid, 'CARTERA_VERIFICACION')) AS wallet_on`.execute(trx)).rows[0];
+    const independent = gate?.v === true;
+    const walletOn = gate?.wallet_on === true && !independent;
     if (independent) {
       const own = await sql<{ id: string }>`
         SELECT id FROM requirement_sets WHERE organization_id = ${organizationId}
@@ -183,6 +213,23 @@ export async function evaluateWorkerEligibilityInTransaction(
 
     const requirementResults: RequirementResult[] = [];
     let allMandatorySatisfied = true;
+    // 193: la cartera solo se consulta si algún requisito queda sin cumplir y nunca en un independiente (D4).
+    let walletBasis: Map<string, { verificationId: string; expiresAt: string | null }> | null = null;
+    let assignmentBasis: Map<string, { verificationId: string; expiresAt: string | null }> | null = null;
+    const loadWallet = async () => {
+      if (walletBasis) return;
+      const rows = await sql<{ credential_type_id: string; verification_id: string; expires_at: string | null }>`
+        SELECT credential_type_id, verification_id, expires_at::text AS expires_at
+          FROM public.app_wallet_eligibility_basis(${membershipId}::uuid)`.execute(trx);
+      walletBasis = new Map(rows.rows.map((r) => [r.credential_type_id, { verificationId: r.verification_id, expiresAt: r.expires_at }]));
+      assignmentBasis = new Map();
+      if (options.assignmentId) {
+        const kept = await sql<{ credential_type_id: string; verification_id: string; expires_at: string | null }>`
+          SELECT credential_type_id, verification_id, expires_at::text AS expires_at
+            FROM public.app_wallet_assignment_basis_honored(${options.assignmentId}::uuid)`.execute(trx);
+        assignmentBasis = new Map(kept.rows.map((r) => [r.credential_type_id, { verificationId: r.verification_id, expiresAt: r.expires_at }]));
+      }
+    };
 
     for (const req of requirementsRows.rows) {
       // Latest non-revoked credential of this type for this worker.
@@ -258,14 +305,37 @@ export async function evaluateWorkerEligibilityInTransaction(
         if (revokedCredential.rows[0]) reason = "CREDENTIAL_REVOKED";
       }
 
+      let walletFields: Pick<RequirementResult, "source" | "walletVerificationId" | "walletCredentialTypeId"> = {};
+      let walletExpiresAt: string | null | undefined;
+      if (!satisfied && walletOn) {
+        await loadWallet();
+        const current = walletBasis!.get(req.credential_type_id);
+        const kept = assignmentBasis!.get(req.credential_type_id);
+        if (current) {
+          // Verificación documental VIGENTE de esta organización (193). La credencial de la agencia, si la hay y
+          // es válida, sigue teniendo prioridad: aquí solo se llega cuando no cumplía.
+          satisfied = true;
+          reason = "OK_WALLET_VERIFIED";
+          walletExpiresAt = current.expiresAt;
+          walletFields = { source: "wallet", walletVerificationId: current.verificationId, walletCredentialTypeId: req.credential_type_id };
+        } else if (kept) {
+          // D1: base guardada de ESTA asignación (sin vencer, sin fraude ni impedimento legal).
+          satisfied = true;
+          reason = "OK_ASSIGNMENT_WALLET_BASIS";
+          walletExpiresAt = kept.expiresAt;
+          walletFields = { source: "wallet", walletVerificationId: kept.verificationId, walletCredentialTypeId: req.credential_type_id };
+        }
+      }
+
       requirementResults.push({
         credentialTypeCode: req.type_code,
         isMandatory: req.is_mandatory,
         requiresOrganizationReview: req.requires_organization_review,
         satisfied,
         reason,
-        expiresAt: credential?.expires_at ?? null,
-        selfDeclared: credential?.declared_by_holder ?? false,
+        expiresAt: walletExpiresAt !== undefined ? walletExpiresAt : credential?.expires_at ?? null,
+        selfDeclared: walletFields.source ? false : credential?.declared_by_holder ?? false,
+        ...walletFields,
       });
 
       if (req.is_mandatory && !satisfied) allMandatorySatisfied = false;

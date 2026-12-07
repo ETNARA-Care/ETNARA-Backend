@@ -361,7 +361,8 @@ export async function checkIn(
     if (!assignmentRow.rows[0]) throw new NoAssignmentError();
     if (assignmentRow.rows[0].response_status !== "accepted") throw new AssignmentNotAcceptedError();
 
-    const eligibility = await evaluateWorkerEligibility(userId, organizationId, membership.id);
+    // 193 · D1: el inicio de ESTA asignación respeta la base de la cartera guardada al asignarla.
+    const eligibility = await evaluateWorkerEligibility(userId, organizationId, membership.id, { assignmentId: assignmentRow.rows[0].id });
     // 161: un cuidador independiente que confirmó expresamente al asignarse este turno (auditado) puede iniciarlo.
     // Ese estado solo existe en INDEPENDENT_PROVIDER: agencias y hogares siguen exigiendo «eligible».
     const confirmedSelfDeclaration = eligibility.eligibilityStatus === SELF_DECLARATION_CONFIRMATION_STATUS && Boolean(assignmentRow.rows[0].self_declaration_confirmed_at);

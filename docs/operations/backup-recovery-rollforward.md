@@ -259,6 +259,39 @@ volúmenes temporales, variables compartidas ni cambios pendientes.
 si se decide retirar el esquema, `ops/192_caregiver_wallet_sharing_consent.rollback.sql` (se niega si hay concesiones,
 autorizaciones o eventos, salvo confirmación expresa). Último recurso: PITR o el respaldo `pg_dump/20261207T112909Z/`.
 
+### 8.7 Respaldo cifrado previo al merge del PR #315 (7-dic-2026, 17:49 UTC, PASS)
+
+Autorizado por el propietario el 7-dic-2026 (13:28 hora de Puerto Rico). Mismo procedimiento que §8.5: servicio vacío
+`etnara-tmp-pgdump-respaldo` (`27deb519`, sin dominio, reinicio NEVER, 2 vCPU / 2 GB), variables por referencia y los
+dos scripts comprimidos en base64 con verificación de su SHA-256 en el arranque. El propietario volvió a sellar
+`BACKUP_GPG_PASSPHRASE` (la variable anterior se había eliminado con el servicio de §8.5); el cambio se aplicó con su
+aprobación sin imagen, sin ejecutar nada y sin redesplegar el backend. Después se conectó `postgres:18` (despliegue
+`e8877b66`). Ejecución completa: 62 s.
+
+| Paso | Resultado |
+|---|---|
+| Hashes de los scripts | verificados (`fe2ebf54…84a5` y `f20456e2…b0b`) |
+| Respaldos previos, antes | PASS, 3 intactos (`20261206T170749Z`, `20261207T003041Z`, `20261207T112909Z`) |
+| Fuente | PostgreSQL 18 (180006), sesión de solo lectura; snapshot REPEATABLE READ; pg_dump 18.7 |
+| Huella | 190 tablas (183 con RLS, 60 forzadas), 188 migraciones (**última 192**), 2.597 restricciones, 468 índices, 524 políticas, 468 funciones (369 `SECURITY DEFINER`), 191 triggers, 353 permisos de columna; `app_runtime` sin superusuario ni `BYPASSRLS` |
+| Cifrado, subida y descarga | OK; SHA-256 cifrados y sin cifrar coinciden |
+| Restauración aislada | `pg_restore` sin errores; **PASS**: esquema, permisos, roles y 190/190 tablas idénticas, 3.184 filas |
+| Respaldos previos, después | PASS, 4 intactos (los 3 anteriores con los mismos hashes, más el nuevo) |
+| Limpieza | temporales borrados con `shred`; máquina detenida; servicio eliminado con aprobación del propietario |
+| Costo | menos de $0,01 |
+
+| Objeto en `etnara-prod-backups/pg_dump/20261207T174906Z/` | SHA-256 |
+|---|---|
+| `db.dump.gpg` | `36a4f7365ade01f7957fcd57b3d0834165fb73e53bd68656ed76f23169853b13` |
+| `globals.sql.gpg` | `3088b9abbe92f63932d00e70e9ac75837d1c9b15b295862838343b7ca821c233` |
+| `db.dump` (sin cifrar) | `efb9098e7510e2a238ce292a02f4de0394207ac4633d65548dedcc8773c9998a` |
+| `globals.sql` (sin cifrar) | `e71313f152e77acc90bf551b236bd3123d55bce61b10e0b5e2aaef9edcbdd045` |
+
+Respaldos lógicos cifrados intactos a esta fecha (SHA-256 del `db.dump.gpg`): `20261206T170749Z` `a526d7fc…3193d8`,
+`20261207T003041Z` `80371177…ff542c22`, `20261207T112909Z` `61fd93c3…bd6bcd5`, `20261207T174906Z` `36a4f736…853b13`.
+PITR activo y 11 respaldos de volumen intactos. No quedan servicios temporales, variables compartidas ni cambios
+pendientes.
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.

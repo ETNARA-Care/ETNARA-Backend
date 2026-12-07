@@ -473,11 +473,30 @@ async function main() {
   const srcFiles: string[] = [];
   const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (p.endsWith(".ts")) srcFiles.push(p); } };
   walk(join(process.cwd(), "src"));
-  const outside = srcFiles.filter((f) => !f.includes(join("modules", "caregiverWallet")) && /caregiver_wallet_|app_wallet_|caregiver_account_closures|caregiver_credential_alerts/.test(readFileSync(f, "utf8")));
+  // 193: fuera del módulo de la cartera SOLO se permite llamar, como función (public.<nombre>(...)), a estas funciones
+  // y únicamente desde estos archivos. Cualquier otra mención de tablas o funciones de la cartera falla la prueba.
+  const allowedOutside: Record<string, string[]> = {
+    [join("modules", "eligibility", "eligibility.service.ts")]: ["app_wallet_eligibility_basis", "app_wallet_assignment_basis_honored"],
+    [join("modules", "assignments", "assignments.service.ts")]: ["app_wallet_record_assignment_basis"],
+    [join("modules", "residential", "residentAssignments.service.ts")]: ["app_wallet_record_assignment_basis"],
+    [join("modules", "residential", "attendance.service.ts")]: ["app_wallet_shift_basis_blocked"],
+  };
+  const walletToken = /caregiver_wallet_\w+|app_wallet_\w+|caregiver_account_closures|caregiver_credential_alerts/g;
+  const outsideViolations: Array<{ file: string; token: string }> = [];
+  for (const f of srcFiles.filter((x) => !x.includes(join("modules", "caregiverWallet")))) {
+    const text = readFileSync(f, "utf8");
+    const allowed = Object.entries(allowedOutside).find(([k]) => f.endsWith(k))?.[1] ?? [];
+    for (const m of text.matchAll(walletToken)) {
+      const callForm = text.slice(Math.max(0, m.index! - 7), m.index! + m[0].length + 1) === `public.${m[0]}(`;
+      if (!allowed.includes(m[0]) || !callForm) outsideViolations.push({ file: f.replace(process.cwd(), ""), token: m[0] });
+    }
+  }
+  const outside = [...new Set(outsideViolations.map((v) => `${v.file}:${v.token}`))];
   // 192: los únicos archivos de la cartera con contexto de organización son walletSharing.service.ts y
   // walletSharedStream.ts, y solo llaman a las
   // funciones de acceso de la organización (que exigen consentimiento, persona autorizada y relación activa).
-  const sharingFiles = [join("modules", "caregiverWallet", "walletSharing.service.ts"), join("modules", "caregiverWallet", "walletSharedStream.ts")];
+  const sharingFiles = [join("modules", "caregiverWallet", "walletSharing.service.ts"), join("modules", "caregiverWallet", "walletSharedStream.ts"),
+    join("modules", "caregiverWallet", "walletVerification.service.ts")]; // 193: verificación de la organización, también solo por funciones
   const walletSrc = srcFiles.filter((f) => f.includes(join("modules", "caregiverWallet")) && !sharingFiles.some((x) => f.endsWith(x))).map((f) => readFileSync(f, "utf8")).join("\n");
   const sharingSrc = sharingFiles.map((x) => readFileSync(join(process.cwd(), "src", x), "utf8")).join("\n");
   const sharingTenantSql = [...sharingSrc.matchAll(/withTenantContext\([^]*?\n\}/g)].map((x) => x[0]).join("\n");

@@ -1,5 +1,30 @@
 # ETNARA Agent State
 
+## 2026-12-07 (13:28–14:00) — 193 · preparación previa al merge del PR #315
+
+- CI de `5570618` en verde y sin conflictos con main (`ba1af14`, merge de #314 desplegado: solo documentación).
+- Producción: 3 servicios en línea, 0 errores 5xx en 6 h, base sana (3/500 conexiones), PITR activo, 11 respaldos de volumen, nada pendiente.
+- Respaldo cifrado `pg_dump/20261207T174906Z/` PASS (190/190 tablas, 188 migraciones, última 192); los 3 anteriores intactos antes y después; servicio temporal eliminado con aprobación de Rafa. Evidencia: docs/operations/backup-recovery-rollforward.md §8.7.
+- Interruptores apagados: `/caregiver-signup/legal-versions` 404 en producción; ningún despliegue con código desde la 192 (cuya comprobación final exigió todo apagado); la 193 no está aplicada.
+- Riesgos residuales registrados como pendientes obligatorios antes de activar: docs/security/caregiver-wallet-sharing-privacy-and-links.md §4 y backlog.
+- PR #315 en Ready for review. Merge, despliegue y activación NO autorizados. PR 4 no iniciado.
+
+## 2026-12-07 (12:01–) — 193 · revisión de Rafa antes de aprobar el PR #315
+
+- Rendimiento: el motor lee los interruptores (CAREGIVER_WALLET, CAREGIVER_WALLET_VERIFICATION, CARTERA_VERIFICACION) en la consulta que ya hacía (app_org_is_independent), sin ida y vuelta extra ni caché. Apagado → 0 llamadas a la cartera (medido con pg_stat_user_functions: P1 y P3); encendido y con la credencial de la agencia → 0; encendido y necesaria → 1 por evaluación (P2). Las funciones de la base siguen comprobándolo todo.
+- Suplentes de hogares: la sustitución evaluaba la elegibilidad en vivo (una verificación invalidada nunca habilita), pero NO guardaba la base de la nueva asignación → ahora la guarda (D1). Los ponches de hogares no reevalúan la elegibilidad → nueva app_wallet_shift_basis_blocked: en la ENTRADA, si la asignación se apoyó en una verificación con fraude confirmado, impedimento legal o vencida, solo se acepta si la persona es elegible por otra vía (409 ATTENDANCE_WALLET_VERIFICATION_BLOCKED). Sin base guardada no cambia nada (U11). Revocación y cambio de credencial no frenan lo existente (D1).
+- Avisos: tipo nuevo WALLET_VERIFICATION_EXISTING_BLOCKED (fraude o impedimento legal) separado de WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED (revocación y demás); ambos con NOT EXISTS (uno por persona, tipo y verificación). Detalle identificable: GET /organizations/:orgId/wallet-verifications/:verificationId/affected-assignments (app_wallet_org_affected_assignments; solo personal autorizado; sin datos del documento).
+- Guardia S1 de la 191: lista exacta por archivo y por función, solo en forma de llamada public.<función>(…): eligibility (eligibility_basis, assignment_basis_honored), assignments y residentAssignments (record_assignment_basis), attendance (shift_basis_blocked, nueva). Auditoría en la base (G1/G2): app_runtime ejecuta exactamente las funciones de la cartera del manifiesto; solo funciones app_wallet_* leen las tablas de la 193; ninguna vista ni política ajena.
+- Pruebas: verifier 193 63/63 (nuevas P1–P3, G1–G2, U1–U11, W1–W4, K4); control negativo del freno de ponches (4 fallan saboteado); guardia S1 saboteada falla; 191 46/46; unitarias 22 (suite 1036+4). Réplica del CI completa, SECUENCIAL y en base limpia: ver PR.
+
+## 2026-12-07 (10:30) — 193 ETNARA Perfil Profesional · PR 3b: verificación documental por la organización (rama claude/193-verificacion-organizacion; PR en borrador)
+
+- Autorización de Rafa (7-dic 09:48): D1-A, D2, D3 doble interruptor, D4 independientes fuera, D5 reverificar ante cualquier cambio. Todo apagado; sin merge, despliegue ni activación.
+- 193: interruptor CAREGIVER_WALLET_VERIFICATION (apagado) y opción CARTERA_VERIFICACION (bloqueada en INDEPENDENT_PROVIDER por disparador). Tablas caregiver_wallet_org_verifications (kind ORGANIZATION_DOCUMENT_REVIEW, decisión, motivo de rechazo cerrado, notas privadas, quién, copia de los datos y del archivo verificados, invalidación con motivo, blocks_existing solo para fraude o impedimento legal; una abierta por concesión) y assignment_wallet_basis (base de cada asignación). RLS forzada, sin privilegios directos para app_runtime. 16 funciones SECURITY DEFINER; 8 públicas. Disparadores: revocar la concesión, cambiar la credencial y cambiar o borrar el archivo invalidan; fin de relación laboral y cierre de cuenta llegan por la revocación de la 192. Invalidar marca worker_eligibility como pendiente y avisa a la administración si había asignaciones futuras que dependían de ella. Ninguna función de migraciones anteriores se redefine.
+- Backend: eligibility.service consulta la cartera SOLO si un requisito sigue sin cumplirse y la organización no es independiente (OK_WALLET_VERIFIED / OK_ASSIGNMENT_WALLET_BASIS, source "wallet"); con todo apagado el resultado es idéntico. assignments guarda la base; el inicio del turno la usa (D1). walletVerification.service + 5 rutas; aviso WALLET_VERIFICATION_NOTICE en cada respuesta; Central no muestra la opción a independientes.
+- Pruebas: verifyCaregiverWalletVerification193 42/42 dos veces (control negativo incluido); tests/walletVerification193.test.ts 18; manifiesto regenerado (+8 funciones). Réplica local del CI: ver resultado en el PR.
+- Siguiente: CI del PR en verde y auditoría a Rafa. Bloqueantes de activación: antivirus y aprobaciones legales.
+
 ## 2026-12-07 (08:44) — 192 desplegada en producción (PR #313): auditoría posterior GO
 
 - Limpieza previa: servicio temporal `etnara-tmp-pgdump-respaldo` eliminado con aprobación de Rafa; no quedan servicios ni volúmenes temporales, variables compartidas ni cambios pendientes.

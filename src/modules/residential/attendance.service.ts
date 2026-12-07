@@ -12,6 +12,7 @@ import type {
   reviewSchema, revokeSchema,
 } from "./attendance.schemas.js";
 import { GEO_CONSENT_VERSION } from "./attendance.schemas.js";
+import { evaluateWorkerEligibilityInTransaction } from "../eligibility/eligibility.service.js";
 import { ResidentialError, RESIDENTIAL_MANAGER_REQUIRED, RESIDENTIAL_NOT_FOUND } from "./residentialErrors.js";
 export { reportRange, REPORT_MAX_DAYS } from "./reportRange.js";
 
@@ -322,6 +323,16 @@ export function punch(userId: string, organizationId: string, input: z.infer<typ
     const priorLocked = await sql<PunchRow & { effective_status: string }>`SELECT ${PUNCH_COLS}, ${EFFECTIVE} AS effective_status FROM attendance_punches p
       WHERE p.organization_id = ${organizationId} AND p.user_id = ${userId} AND p.client_event_id = ${input.clientEventId}`.execute(trx);
     if (priorLocked.rows[0]) return sameEventOrConflict(priorLocked.rows[0], input);
+    // 193 · excepciones de D1: si esta asignación se apoyó en una verificación documental que ahora bloquea lo existente
+    // (fraude confirmado, impedimento legal) o que venció, la entrada solo se acepta si la persona sigue siendo elegible
+    // por otra vía (p. ej. la credencial de la organización). Sin base guardada no se consulta nada más: igual que hoy.
+    if (input.type === "in") {
+      const blocked = (await sql<{ b: boolean }>`SELECT public.app_wallet_shift_basis_blocked(${input.shiftId}::uuid, ${shift.membership_id}::uuid) AS b`.execute(trx)).rows[0]?.b;
+      if (blocked) {
+        const eligibility = await evaluateWorkerEligibilityInTransaction(trx, organizationId, shift.membership_id);
+        if (eligibility.eligibilityStatus !== "eligible") throw new AttendanceError("ATTENDANCE_WALLET_VERIFICATION_BLOCKED", 409);
+      }
+    }
     const offline = input.offline;
     const effectiveAt = offline ? new Date(input.declaredAt!) : now;
     const code = await evaluateCode(trx, organizationId, shift.location_id, effectiveAt, input);
