@@ -1,5 +1,19 @@
 # ETNARA Agent State
 
+## 2026-12-07 (15:38–) — Cierre del PR 3b aprobado; plan del PR 4 en revisión
+
+- Rafa aprobó el cierre del PR 3b y autorizó el merge del PR #316 si es solo documentación, sin conflictos y con CI en verde. Solo documentación y sin conflictos: confirmado. CI: GitHub Actions en «Major Outage» desde ~19:30 UTC; ninguna ejecución nueva (ni el push de main 056e35b ni el PR #316). No se fusiona hasta que el CI pase.
+- Plan técnico y visual del PR 4 (registro y perfil profesional) en Claude Docs: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s — implementación NO autorizada; sin interruptores ni infraestructura.
+
+## 2026-12-07 (15:21–) — 193 desplegada en producción (PR #315): auditoría posterior
+
+- Merge `056e35b` hecho por Rafa. Despliegue `4d49e0fd` SUCCESS; `OK: 193_caregiver_wallet_org_verification.sql` con su comprobación final superada.
+- app_runtime sin superusuario ni BYPASSRLS, 0 tablas propias; 192 tablas, 185 con RLS; readiness 336 permisos y 223 funciones, ninguno faltante. Rutas nuevas protegidas (401 sin sesión).
+- Interruptores apagados: legal-versions 404; la 193 exigió al aplicarse que todo estuviera apagado y ninguna organización tuviera CARTERA_VERIFICACION.
+- Salud: 0 5xx; base 4/500 conexiones, 0 bloqueos; PITR activo; 11 respaldos de volumen; 4 respaldos cifrados intactos (verificación de solo lectura posterior, servicio temporal eliminado con aprobación).
+- Evidencia: docs/operations/backup-recovery-rollforward.md §8.8.
+- Sin autorizar: activar CAREGIVER_WALLET_VERIFICATION, CARTERA_VERIFICACION ni ningún otro interruptor; PR 4. Pendientes obligatorios antes de activar: docs/security/caregiver-wallet-sharing-privacy-and-links.md §4.
+
 ## 2026-12-07 (13:28–14:00) — 193 · preparación previa al merge del PR #315
 
 - CI de `5570618` en verde y sin conflictos con main (`ba1af14`, merge de #314 desplegado: solo documentación).

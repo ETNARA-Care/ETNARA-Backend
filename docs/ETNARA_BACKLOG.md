@@ -2,9 +2,16 @@
 
 ## In Progress
 
+### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
+
+- Status: **Plan en revisión** (7-dic-2026). Implementación NO autorizada. Plan técnico y visual en Claude Docs: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
+- Alcance propuesto: frontend en ETNARAMVP (registro público `/cuidadores/*`, portal `/profesional/*` para cuentas sin organización, tarjeta para cuidadores existentes) + migración 194 pequeña (origen `EXISTING_ACCOUNT`, alta desde cuenta existente, preferencias laborales, purga de solicitudes vencidas). Sin infraestructura nueva; CAREGIVER_PROFILE_SIGNUP sigue apagado.
+- Decisiones pendientes de Rafa (P1–P6 del plan): mismo interruptor para existentes; página «Únete» en la app; lista de preferencias; teléfono opcional; exportar datos en este PR; estilo visual.
+- Todos los pendientes legales, técnicos y de seguridad de los PR 1–3b siguen vigentes como bloqueantes de activación.
+
 ### PERFIL-PRO-193 — ETNARA Perfil Profesional · PR 3b: verificación documental por la organización y elegibilidad
 
-- Status: **PR en borrador** (rama claude/193-verificacion-organizacion). Desarrollo autorizado por Rafa el 7-dic-2026 09:48 con D1–D5. NO autorizado: merge, despliegue, activación.
+- Status: **Desplegado en producción el 7-dic-2026** (PR #315, merge 056e35b, despliegue 4d49e0fd; 193 aplicada; readiness OK; auditoría posterior en docs/operations/backup-recovery-rollforward.md §8.8). Todo APAGADO. Respaldo previo `pg_dump/20261207T174906Z/` PASS. NO autorizado: activar ningún interruptor ni empezar el PR 4.
 - Decisiones: D1-A (revocar no cancela la asignación ya hecha; avisa a la administración y bloquea asignaciones nuevas; excepciones: vencimiento, fraude confirmado, impedimento legal); D2 (solo personal autorizado con acceso vigente, y que haya abierto esa versión); D3 (doble interruptor: CAREGIVER_WALLET_VERIFICATION + opción CARTERA_VERIFICACION por organización); D4 (independientes excluidos); D5 (cualquier cambio de datos o documento exige verificar de nuevo).
 - Interruptores: todos APAGADOS; ninguna organización con CARTERA_VERIFICACION. Con todo apagado la elegibilidad es idéntica (verificado).
 - BLOQUEANTES DE ACTIVACIÓN (no de desarrollo): antivirus (sin contratar) y aprobaciones legales (incluida la conservación de verificaciones y el texto que distingue verificación documental de acreditación oficial).
