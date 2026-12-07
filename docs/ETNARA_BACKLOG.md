@@ -2,11 +2,18 @@
 
 ## In Progress
 
+### PERFIL-PRO-192 — ETNARA Perfil Profesional · PR 3a: consentimiento, acceso de la organización y revocación
+
+- Status: PR en borrador (migración 192 + verifyCaregiverWalletSharing192 42/42 + rollback 192 4/4 + tests/walletSharing192.test.ts). Todo APAGADO; texto WALLET_SHARING sin aprobación legal (la base rechaza conceder). Not authorized: merge, deploy, applying 192 in production, turning on CAREGIVER_WALLET/CAREGIVER_WALLET_JOB, approving WALLET_SHARING, enabling LEY_300/BACKGROUND_CHECK, starting PR 3b.
+- Diseño: ver docs/AGENT_STATE.md (6-dic-2026, 192). Acceso de la organización = interruptor + persona autorizada (admin o supervisión) con rol activo + relación laboral activa + concesión activa + tipo habilitado, comprobado en la base en cada llamada.
+- Pendientes legales antes de encender: (1) texto de consentimiento WALLET_SHARING aprobado (versión, quién y cuándo); (2) si se mantiene el alcance METADATA para vinculaciones nuevas; (3) Ley 300 y antecedentes: si se pueden guardar y compartir y con qué retención; (4) conservación de la evidencia (concesiones y registro de accesos) y de las verificaciones de la organización (3b); (5) ventana residual de 60 s de una URL ya emitida tras revocar.
+- PR 3b (después, con autorización): revisión de la organización sobre un documento compartido y su efecto en la elegibilidad; al revocar, la verificación se conserva pero deja de contar para nuevas asignaciones; turnos existentes intactos.
+
 ### PERFIL-PRO-191 — ETNARA Perfil Profesional · PR 2: cartera de credenciales del cuidador
 
-- Status: PR en borrador (migración 191 + verifyCaregiverWallet191 46/46 + rollback 191 4/4 + tests/caregiverWallet191.test.ts). CAREGIVER_WALLET y CAREGIVER_WALLET_JOB APAGADOS. Not authorized: merge, deploy, applying 191 in production, turning on the wallet or its job, enabling LEY_300/BACKGROUND_CHECK in the wallet, starting PR 3.
+- Status: **Desplegado en producción el 6-dic-2026** (PR #312, main be1dfc0, despliegue 1ccabc11; 191 aplicada; readiness OK). CAREGIVER_WALLET y CAREGIVER_WALLET_JOB APAGADOS. Not authorized: turning on the wallet or its job, enabling LEY_300/BACKGROUND_CHECK in the wallet.
 - Diseño: tablas propias del cuidador, aisladas por construcción del sistema de credenciales de las agencias (ninguna política/función existente las lee). Ver docs/AGENT_STATE.md (6-dic-2026).
-- Before turning on CAREGIVER_WALLET: PR 3 (consentimiento y revocación) desplegado; aprobación legal para guardar Ley 300/antecedentes y su retención (si no, siguen apagados en el catálogo); CAREGIVER_WALLET_JOB=on en el backend; Resend con cupo para los avisos; respaldo verificado antes de encender; decisión sobre la protección contra archivos maliciosos (docs/security/caregiver-wallet-file-protection.md: heurística implementada, antivirus dedicado PENDIENTE y sin contratar).
+- Before turning on CAREGIVER_WALLET: PR 3a (192) desplegado y WALLET_SHARING aprobado; aprobación legal para guardar Ley 300/antecedentes y su retención (si no, siguen apagados en el catálogo); CAREGIVER_WALLET_JOB=on en el backend; Resend con cupo para los avisos; respaldo verificado antes de encender; decisión sobre la protección contra archivos maliciosos (docs/security/caregiver-wallet-file-protection.md: heurística implementada, antivirus dedicado PENDIENTE y sin contratar).
 
 ### PERFIL-PRO-190 — ETNARA Perfil Profesional · PR 1: identidad y autorregistro gratuito del cuidador
 

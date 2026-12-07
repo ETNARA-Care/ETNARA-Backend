@@ -204,8 +204,8 @@ async function main() {
     fnSec.length >= 20 && fnSec.every((f) => (f.cfg ?? "").includes("search_path=pg_catalog, public") && !f.pub)
       && fnSec.filter((f) => !["app_wallet_today", "app_wallet_status_for"].includes(f.name)).every((f) => f.definer), fnSec.length);
   const rls = (await q<{ relname: string; f: boolean }>(`SELECT relname, relforcerowsecurity f FROM pg_class WHERE relname IN ('caregiver_wallet_credentials','caregiver_wallet_files','caregiver_wallet_events','caregiver_credential_alerts','caregiver_wallet_deletion_queue','caregiver_account_closures')`)).rows;
-  const pols = (await q<{ p: string }>(`SELECT polname || ':' || pg_get_expr(polqual, polrelid) p FROM pg_policy WHERE polrelid::regclass::text LIKE 'caregiver_wallet%' OR polrelid::regclass::text IN ('caregiver_account_closures','caregiver_credential_alerts')`)).rows;
-  check("I6. RLS forzada en las 6 tablas; las únicas políticas son del dueño (sin rama de organización, familia ni plataforma)",
+  const pols = (await q<{ p: string }>(`SELECT polname || ':' || pg_get_expr(polqual, polrelid) p FROM pg_policy WHERE polrelid::regclass::text IN ('caregiver_wallet_credentials','caregiver_wallet_files','caregiver_wallet_events','caregiver_wallet_deletion_queue','caregiver_account_closures','caregiver_credential_alerts')`)).rows;
+  check("I6. RLS forzada en las 6 tablas de la 191; sus únicas políticas son del dueño (sin rama de organización, familia ni plataforma)",
     rls.length === 6 && rls.every((r) => r.f) && pols.length === 4 && pols.every((p) => p.p.includes("app_profile_owner_worker_id()") && !/org|superadmin|family/i.test(p.p)), { rls, pols });
 
   // ---------------------------------------------------------------------------------- 2. CRUD del dueño
@@ -474,9 +474,15 @@ async function main() {
   const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (p.endsWith(".ts")) srcFiles.push(p); } };
   walk(join(process.cwd(), "src"));
   const outside = srcFiles.filter((f) => !f.includes(join("modules", "caregiverWallet")) && /caregiver_wallet_|app_wallet_|caregiver_account_closures|caregiver_credential_alerts/.test(readFileSync(f, "utf8")));
-  const walletSrc = srcFiles.filter((f) => f.includes(join("modules", "caregiverWallet"))).map((f) => readFileSync(f, "utf8")).join("\n");
-  check("S1. Ningún módulo fuera de la cartera toca sus tablas o funciones; la cartera nunca usa contexto de organización",
-    outside.length === 0 && !/withTenantContext|current_org_id/.test(walletSrc), outside);
+  // 192: el único archivo de la cartera con contexto de organización es walletSharing.service.ts, y solo llama a las
+  // funciones de acceso de la organización (que exigen consentimiento, persona autorizada y relación activa).
+  const sharingFile = join("modules", "caregiverWallet", "walletSharing.service.ts");
+  const walletSrc = srcFiles.filter((f) => f.includes(join("modules", "caregiverWallet")) && !f.endsWith(sharingFile)).map((f) => readFileSync(f, "utf8")).join("\n");
+  const sharingSrc = readFileSync(join(process.cwd(), "src", sharingFile), "utf8");
+  const sharingTenantSql = [...sharingSrc.matchAll(/withTenantContext\([^]*?\n\}/g)].map((x) => x[0]).join("\n");
+  const sharingTablesInTenant = /FROM\s+caregiver_wallet_|JOIN\s+caregiver_wallet_/i.test(sharingTenantSql);
+  check("S1. Ningún módulo fuera de la cartera toca sus tablas o funciones; el contexto de organización solo aparece en el acceso compartido (192) y nunca lee las tablas directamente",
+    outside.length === 0 && !/withTenantContext|current_org_id/.test(walletSrc) && !sharingTablesInTenant, { outside, sharingTablesInTenant });
   const leakedLogs = logged.filter((l) => /wallet\/[0-9a-f-]{36}|Certificado CPR|ley300|identidad\.pdf|escaneo|GPS-SECRETO/i.test(l));
   check("S2. Los logs de la app no contienen claves de almacenamiento, nombres de archivo, correos ni contenido", leakedLogs.length === 0, leakedLogs.slice(0, 3));
   check("Z1. Ningún 500 en todo el recorrido", errors500.length === 0, errors500);

@@ -42,3 +42,17 @@ export const walletUploadContentType = z.enum(WALLET_UPLOAD_TYPES);
 export const walletFilenameParam = z.string().max(255).optional();
 
 export const accountClosureRequestSchema = z.object({ password: z.string().min(1).max(256) }).strict();
+
+// ------------------------------------------------------------------ 192 · compartir con organizaciones
+export const WALLET_GRANT_SCOPES = ["METADATA", "DOCUMENT"] as const;
+export const walletGrantCreateSchema = z.object({
+  credentialId: z.string().uuid(),
+  organizationId: z.string().uuid(),
+  scope: z.enum(WALLET_GRANT_SCOPES),
+  consentVersion: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/),
+}).strict();
+export const walletViewerSchema = z.object({ membershipId: z.string().uuid(), authorized: z.boolean() }).strict();
+export const accessLogLimit = z.coerce.number().int().min(1).max(500).default(100);
+
+/** Aviso que acompaña a Ley 300 y antecedentes si algún día se habilitan (hoy siguen apagados en el catálogo). */
+export const RESTRICTED_NOTICE = "La organización debe verificar el certificado con la fuente oficial.";
