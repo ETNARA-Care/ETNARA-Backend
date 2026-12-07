@@ -1,5 +1,13 @@
 # ETNARA Agent State
 
+## 2026-12-07 (10:30) — 193 ETNARA Perfil Profesional · PR 3b: verificación documental por la organización (rama claude/193-verificacion-organizacion; PR en borrador)
+
+- Autorización de Rafa (7-dic 09:48): D1-A, D2, D3 doble interruptor, D4 independientes fuera, D5 reverificar ante cualquier cambio. Todo apagado; sin merge, despliegue ni activación.
+- 193: interruptor CAREGIVER_WALLET_VERIFICATION (apagado) y opción CARTERA_VERIFICACION (bloqueada en INDEPENDENT_PROVIDER por disparador). Tablas caregiver_wallet_org_verifications (kind ORGANIZATION_DOCUMENT_REVIEW, decisión, motivo de rechazo cerrado, notas privadas, quién, copia de los datos y del archivo verificados, invalidación con motivo, blocks_existing solo para fraude o impedimento legal; una abierta por concesión) y assignment_wallet_basis (base de cada asignación). RLS forzada, sin privilegios directos para app_runtime. 16 funciones SECURITY DEFINER; 8 públicas. Disparadores: revocar la concesión, cambiar la credencial y cambiar o borrar el archivo invalidan; fin de relación laboral y cierre de cuenta llegan por la revocación de la 192. Invalidar marca worker_eligibility como pendiente y avisa a la administración si había asignaciones futuras que dependían de ella. Ninguna función de migraciones anteriores se redefine.
+- Backend: eligibility.service consulta la cartera SOLO si un requisito sigue sin cumplirse y la organización no es independiente (OK_WALLET_VERIFIED / OK_ASSIGNMENT_WALLET_BASIS, source "wallet"); con todo apagado el resultado es idéntico. assignments guarda la base; el inicio del turno la usa (D1). walletVerification.service + 5 rutas; aviso WALLET_VERIFICATION_NOTICE en cada respuesta; Central no muestra la opción a independientes.
+- Pruebas: verifyCaregiverWalletVerification193 42/42 dos veces (control negativo incluido); tests/walletVerification193.test.ts 18; manifiesto regenerado (+8 funciones). Réplica local del CI: ver resultado en el PR.
+- Siguiente: CI del PR en verde y auditoría a Rafa. Bloqueantes de activación: antivirus y aprobaciones legales.
+
 ## 2026-12-07 (08:44) — 192 desplegada en producción (PR #313): auditoría posterior GO
 
 - Limpieza previa: servicio temporal `etnara-tmp-pgdump-respaldo` eliminado con aprobación de Rafa; no quedan servicios ni volúmenes temporales, variables compartidas ni cambios pendientes.

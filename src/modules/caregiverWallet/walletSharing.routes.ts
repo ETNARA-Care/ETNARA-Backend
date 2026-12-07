@@ -5,7 +5,8 @@ import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js
 import { respondInternalError } from "../../observability/internalError.js";
 import { WalletError, isWalletEnabled } from "./caregiverWallet.service.js";
 import { streamSharedDocument } from "./walletSharedStream.js";
-import { accessLogLimit, uuidParam, walletGrantCreateSchema, walletViewerSchema } from "./caregiverWallet.validation.js";
+import { accessLogLimit, uuidParam, walletAnnulSchema, walletGrantCreateSchema, walletVerifySchema, walletViewerSchema } from "./caregiverWallet.validation.js";
+import { annulVerification, listMyVerifications, listPendingVerifications, listWorkerVerifications, verifySharedCredential } from "./walletVerification.service.js";
 import {
   createGrant, getAccessLog, getMyGrants, listOrgViewers, listSharedCredentials, revokeGrant, revokeOrganization, setOrgViewer,
 } from "./walletSharing.service.js";
@@ -25,7 +26,7 @@ const route = (scope: string, handler: Handler) => async (req: AuthenticatedRequ
   res.setHeader("Cache-Control", "no-store");
   try { await handler(req, res); } catch (err) {
     if (res.headersSent) { if (!res.destroyed) res.destroy(); return; }
-    if (err instanceof WalletError) return void res.status(err.status).json({ error: err.code === "WALLET_NOT_AVAILABLE" ? "NOT_AVAILABLE" : err.code });
+    if (err instanceof WalletError) return void res.status(err.status).json({ error: err.code === "WALLET_NOT_AVAILABLE" || err.code === "WALLET_VERIFICATION_NOT_AVAILABLE" ? "NOT_AVAILABLE" : err.code });
     if (err instanceof MembershipNotActiveError) return void res.status(403).json({ error: "FORBIDDEN" });
     if (err instanceof InvalidTenantContextError) return void res.status(400).json({ error: "INVALID_ID" });
     respondInternalError(res, scope, err, req);
@@ -108,6 +109,41 @@ router.post("/organizations/:orgId/wallet-viewers", requireAuth, route("org-wall
   const body = walletViewerSchema.safeParse(req.body);
   if (!org.success || !body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   res.status(200).json(await setOrgViewer(req.auth!.userId, org.data, body.data));
+}));
+
+// ------------------------------------------------------------------------------------------- 193 · verificación documental
+// La base decide si está disponible (dos interruptores de plataforma + opción de la organización). El historial y
+// la anulación por fraude o impedimento legal siguen disponibles aunque esté apagada: son evidencia y seguridad.
+router.post("/organizations/:orgId/workers/:workerId/shared-credentials/:grantId/verification", requireAuth,
+  route("org-wallet-verify", async (req, res) => {
+    const p = orgWorker.extend({ grantId: z.string().uuid() }).safeParse(req.params);
+    const body = walletVerifySchema.safeParse(req.body);
+    if (!p.success || !body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+    res.status(201).json(await verifySharedCredential(req.auth!.userId, p.data.orgId, p.data.workerId, p.data.grantId, body.data));
+  }));
+
+router.get("/organizations/:orgId/workers/:workerId/wallet-verifications", requireAuth, route("org-wallet-verifications", async (req, res) => {
+  const p = orgWorker.safeParse(req.params);
+  if (!p.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  res.status(200).json(await listWorkerVerifications(req.auth!.userId, p.data.orgId, p.data.workerId));
+}));
+
+router.get("/organizations/:orgId/wallet-verifications/pending", requireAuth, route("org-wallet-verifications-pending", async (req, res) => {
+  const org = uuidParam.safeParse(req.params.orgId);
+  if (!org.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  res.status(200).json(await listPendingVerifications(req.auth!.userId, org.data));
+}));
+
+router.post("/organizations/:orgId/wallet-verifications/:verificationId/annul", requireAuth, route("org-wallet-verification-annul", async (req, res) => {
+  const org = uuidParam.safeParse(req.params.orgId);
+  const id = uuidParam.safeParse(req.params.verificationId);
+  const body = walletAnnulSchema.safeParse(req.body);
+  if (!org.success || !id.success || !body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  res.status(200).json(await annulVerification(req.auth!.userId, org.data, id.data, body.data));
+}));
+
+router.get("/me/wallet/verifications", requireAuth, route("caregiver-wallet-verifications", async (req, res) => {
+  res.status(200).json(await listMyVerifications(req.auth!.userId));
 }));
 
 export default router;

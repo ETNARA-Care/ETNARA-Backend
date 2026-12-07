@@ -473,11 +473,16 @@ async function main() {
   const srcFiles: string[] = [];
   const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (p.endsWith(".ts")) srcFiles.push(p); } };
   walk(join(process.cwd(), "src"));
-  const outside = srcFiles.filter((f) => !f.includes(join("modules", "caregiverWallet")) && /caregiver_wallet_|app_wallet_|caregiver_account_closures|caregiver_credential_alerts/.test(readFileSync(f, "utf8")));
+  // 193: el motor de elegibilidad y las asignaciones solo pueden llamar a estas tres funciones (nunca a las tablas).
+  const eligibilityBasisFns = /public\.app_wallet_(eligibility_basis|assignment_basis_honored|record_assignment_basis)\(/g;
+  const basisFiles = [join("modules", "eligibility", "eligibility.service.ts"), join("modules", "assignments", "assignments.service.ts")];
+  const outside = srcFiles.filter((f) => !f.includes(join("modules", "caregiverWallet"))
+    && /caregiver_wallet_|app_wallet_|caregiver_account_closures|caregiver_credential_alerts/.test(basisFiles.some((x) => f.endsWith(x)) ? readFileSync(f, "utf8").replace(eligibilityBasisFns, "") : readFileSync(f, "utf8")));
   // 192: los únicos archivos de la cartera con contexto de organización son walletSharing.service.ts y
   // walletSharedStream.ts, y solo llaman a las
   // funciones de acceso de la organización (que exigen consentimiento, persona autorizada y relación activa).
-  const sharingFiles = [join("modules", "caregiverWallet", "walletSharing.service.ts"), join("modules", "caregiverWallet", "walletSharedStream.ts")];
+  const sharingFiles = [join("modules", "caregiverWallet", "walletSharing.service.ts"), join("modules", "caregiverWallet", "walletSharedStream.ts"),
+    join("modules", "caregiverWallet", "walletVerification.service.ts")]; // 193: verificación de la organización, también solo por funciones
   const walletSrc = srcFiles.filter((f) => f.includes(join("modules", "caregiverWallet")) && !sharingFiles.some((x) => f.endsWith(x))).map((f) => readFileSync(f, "utf8")).join("\n");
   const sharingSrc = sharingFiles.map((x) => readFileSync(join(process.cwd(), "src", x), "utf8")).join("\n");
   const sharingTenantSql = [...sharingSrc.matchAll(/withTenantContext\([^]*?\n\}/g)].map((x) => x[0]).join("\n");
