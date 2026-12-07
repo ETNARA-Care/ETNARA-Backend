@@ -1,5 +1,13 @@
 # ETNARA Agent State
 
+## 2026-12-07 (12:01–) — 193 · revisión de Rafa antes de aprobar el PR #315
+
+- Rendimiento: el motor lee los interruptores (CAREGIVER_WALLET, CAREGIVER_WALLET_VERIFICATION, CARTERA_VERIFICACION) en la consulta que ya hacía (app_org_is_independent), sin ida y vuelta extra ni caché. Apagado → 0 llamadas a la cartera (medido con pg_stat_user_functions: P1 y P3); encendido y con la credencial de la agencia → 0; encendido y necesaria → 1 por evaluación (P2). Las funciones de la base siguen comprobándolo todo.
+- Suplentes de hogares: la sustitución evaluaba la elegibilidad en vivo (una verificación invalidada nunca habilita), pero NO guardaba la base de la nueva asignación → ahora la guarda (D1). Los ponches de hogares no reevalúan la elegibilidad → nueva app_wallet_shift_basis_blocked: en la ENTRADA, si la asignación se apoyó en una verificación con fraude confirmado, impedimento legal o vencida, solo se acepta si la persona es elegible por otra vía (409 ATTENDANCE_WALLET_VERIFICATION_BLOCKED). Sin base guardada no cambia nada (U11). Revocación y cambio de credencial no frenan lo existente (D1).
+- Avisos: tipo nuevo WALLET_VERIFICATION_EXISTING_BLOCKED (fraude o impedimento legal) separado de WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED (revocación y demás); ambos con NOT EXISTS (uno por persona, tipo y verificación). Detalle identificable: GET /organizations/:orgId/wallet-verifications/:verificationId/affected-assignments (app_wallet_org_affected_assignments; solo personal autorizado; sin datos del documento).
+- Guardia S1 de la 191: lista exacta por archivo y por función, solo en forma de llamada public.<función>(…): eligibility (eligibility_basis, assignment_basis_honored), assignments y residentAssignments (record_assignment_basis), attendance (shift_basis_blocked, nueva). Auditoría en la base (G1/G2): app_runtime ejecuta exactamente las funciones de la cartera del manifiesto; solo funciones app_wallet_* leen las tablas de la 193; ninguna vista ni política ajena.
+- Pruebas: verifier 193 63/63 (nuevas P1–P3, G1–G2, U1–U11, W1–W4, K4); control negativo del freno de ponches (4 fallan saboteado); guardia S1 saboteada falla; 191 46/46; unitarias 22 (suite 1036+4). Réplica del CI completa, SECUENCIAL y en base limpia: ver PR.
+
 ## 2026-12-07 (10:30) — 193 ETNARA Perfil Profesional · PR 3b: verificación documental por la organización (rama claude/193-verificacion-organizacion; PR en borrador)
 
 - Autorización de Rafa (7-dic 09:48): D1-A, D2, D3 doble interruptor, D4 independientes fuera, D5 reverificar ante cualquier cambio. Todo apagado; sin merge, despliegue ni activación.

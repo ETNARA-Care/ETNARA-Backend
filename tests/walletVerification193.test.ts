@@ -37,13 +37,14 @@ describe("193: aislado, apagado y sin tocar lo existente", () => {
     expect(manifest.tables.caregiver_wallet_org_verifications).toBeUndefined();
     expect(manifest.tables.assignment_wallet_basis).toBeUndefined();
   });
-  it("solo las 8 funciones públicas están concedidas a app_runtime; las internas no", () => {
+  it("solo las 10 funciones públicas están concedidas a app_runtime; las internas no", () => {
     const loop = m193.slice(m193.indexOf("FOREACH f IN ARRAY ARRAY["), m193.indexOf("] LOOP", m193.indexOf("FOREACH f IN ARRAY ARRAY[")));
     const granted = [...loop.matchAll(/'public\.(\w+)\(/g)].map((x) => x[1]).sort();
     for (const g of granted) expect(manifest.functions.includes(g)).toBe(true);
     expect(granted).toEqual([
-      "app_wallet_assignment_basis_honored", "app_wallet_eligibility_basis", "app_wallet_my_verifications", "app_wallet_org_annul_verification",
-      "app_wallet_org_pending_verifications", "app_wallet_org_verifications", "app_wallet_org_verify", "app_wallet_record_assignment_basis",
+      "app_wallet_assignment_basis_honored", "app_wallet_eligibility_basis", "app_wallet_my_verifications", "app_wallet_org_affected_assignments",
+      "app_wallet_org_annul_verification", "app_wallet_org_pending_verifications", "app_wallet_org_verifications", "app_wallet_org_verify",
+      "app_wallet_record_assignment_basis", "app_wallet_shift_basis_blocked",
     ]);
     for (const internal of ["app_wallet_verification_is_current", "app_wallet_verification_enabled_for", "app_wallet_invalidate_verifications", "app_wallet_org_actor_is_admin"]) {
       expect(manifest.functions.includes(internal)).toBe(false);
@@ -142,5 +143,29 @@ describe("193: validación de entrada", () => {
     expect(walletAnnulSchema.safeParse({ reason: "LEGAL_IMPEDIMENT" }).success).toBe(true);
     expect(walletAnnulSchema.safeParse({ reason: "GRANT_REVOKED" }).success).toBe(false);
     expect(walletAnnulSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe("193: revisión del 7-dic (rendimiento, suplentes, avisos)", () => {
+  const attendance = read("src/modules/residential/attendance.service.ts");
+  const substitutions = read("src/modules/residential/residentAssignments.service.ts");
+  it("el motor lee los interruptores en la consulta que ya hacía y no toca la cartera si están apagados", () => {
+    expect(eligibility).toMatch(/app_org_is_independent[\s\S]{0,300}app_platform_feature_enabled\('CAREGIVER_WALLET_VERIFICATION'\)/);
+    expect(eligibility).toMatch(/!satisfied && walletOn\)/);
+  });
+  it("las sustituciones de hogares guardan la base de la nueva asignación (D1)", () => {
+    expect(substitutions).toMatch(/app_residential_substitute_shift[\s\S]{0,1500}app_wallet_record_assignment_basis/);
+  });
+  it("el freno de los ponches solo actúa con base guardada, solo en la entrada y no depende de los interruptores", () => {
+    expect(attendance).toMatch(/input\.type === "in"[\s\S]{0,300}app_wallet_shift_basis_blocked/);
+    const body = fnBody("app_wallet_shift_basis_blocked");
+    expect(body).toMatch(/blocks_existing/);
+    expect(body).toMatch(/snap_expires_at/);
+    expect(body).not.toMatch(/enabled_for|feature_enabled/);
+  });
+  it("avisos administrativos: tipo propio para el bloqueo de lo existente y sin duplicados", () => {
+    expect(m193).toMatch(/WALLET_VERIFICATION_EXISTING_BLOCKED/);
+    expect((m193.match(/WHERE NOT EXISTS \(SELECT 1 FROM public\.notifications x/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect(rollback).toMatch(/WALLET_VERIFICATION_EXISTING_BLOCKED/);
   });
 });

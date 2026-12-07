@@ -29,6 +29,8 @@ DROP TRIGGER IF EXISTS caregiver_wallet_credentials_invalidate_verifications ON 
 DROP TRIGGER IF EXISTS caregiver_wallet_grants_invalidate_verifications ON public.caregiver_wallet_grants;
 DROP TRIGGER IF EXISTS organization_features_wallet_verification_guard ON public.organization_features;
 
+DROP FUNCTION IF EXISTS public.app_wallet_shift_basis_blocked(uuid, uuid);
+DROP FUNCTION IF EXISTS public.app_wallet_org_affected_assignments(uuid);
 DROP FUNCTION IF EXISTS public.app_wallet_my_verifications();
 DROP FUNCTION IF EXISTS public.app_wallet_assignment_basis_honored(uuid);
 DROP FUNCTION IF EXISTS public.app_wallet_record_assignment_basis(uuid, uuid[], uuid[]);
@@ -58,7 +60,8 @@ ALTER TABLE public.caregiver_wallet_events ADD CONSTRAINT caregiver_wallet_event
   'GRANT_CREATED', 'GRANT_REVOKED', 'ORG_VIEWED', 'ORG_DOWNLOADED'));
 
 DELETE FROM public.notifications WHERE notification_type IN
-  ('WALLET_VERIFICATION_APPROVED', 'WALLET_VERIFICATION_REJECTED', 'WALLET_VERIFICATION_ANNULLED', 'WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED');
+  ('WALLET_VERIFICATION_APPROVED', 'WALLET_VERIFICATION_REJECTED', 'WALLET_VERIFICATION_ANNULLED', 'WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED',
+   'WALLET_VERIFICATION_EXISTING_BLOCKED');
 -- audit_log no se toca: las entradas CAREGIVER_WALLET_VERIFICATION_ANNULLED se conservan como evidencia.
 
 DELETE FROM public.organization_features WHERE feature_code = 'CARTERA_VERIFICACION';

@@ -57,6 +57,30 @@ export async function listWorkerVerifications(userId: string, organizationId: st
   });
 }
 
+/** 193 (revisión del 7-dic, punto 3): detalle identificable de un aviso a la administración. */
+export async function listAffectedAssignments(userId: string, organizationId: string, verificationId: string) {
+  return withTenantContext({ userId, organizationId }, async (trx) => {
+    try {
+      const r = await sql<{
+        worker_id: string; worker_name: string | null; invalidation_reason: string | null; blocks_existing: boolean;
+        assignment_id: string | null; shift_id: string | null; scheduled_start: Date | null; scheduled_end: Date | null; response_status: string | null;
+      }>`SELECT * FROM public.app_wallet_org_affected_assignments(${verificationId}::uuid)`.execute(trx);
+      const first = r.rows[0];
+      return {
+        notice: WALLET_VERIFICATION_NOTICE,
+        verificationId,
+        worker: first ? { id: first.worker_id, name: first.worker_name } : null,
+        invalidationReason: first?.invalidation_reason ?? null,
+        blocksExistingAssignments: first?.blocks_existing ?? false,
+        assignments: r.rows.filter((x) => x.assignment_id && x.shift_id).map((x) => ({
+          assignmentId: x.assignment_id, shiftId: x.shift_id, scheduledStart: iso(x.scheduled_start), scheduledEnd: iso(x.scheduled_end),
+          responseStatus: x.response_status,
+        })),
+      };
+    } catch (error) { mapDbError(error); }
+  });
+}
+
 export async function listPendingVerifications(userId: string, organizationId: string) {
   return withTenantContext({ userId, organizationId }, async (trx) => {
     try {

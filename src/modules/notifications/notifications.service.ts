@@ -138,6 +138,8 @@ function summarizeType(notificationType: string, itemCount?: number | null, orgN
       return "Una organización anuló la revisión documental de una credencial tuya";
     case "WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED":
       return "Una revisión documental ya no vale para asignaciones nuevas: revisa los turnos futuros que dependían de ella";
+    case "WALLET_VERIFICATION_EXISTING_BLOCKED":
+      return "Una revisión documental fue anulada por fraude confirmado o impedimento legal: los turnos que dependían de ella ya no pueden iniciarse";
     case "SMARTMATCH_APPLICATION_SUBMITTED":
       return "Nueva solicitud en SmartMatch";
     case "SMARTMATCH_APPLICATION_APPROVED":

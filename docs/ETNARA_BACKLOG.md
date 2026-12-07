@@ -7,7 +7,8 @@
 - Status: **PR en borrador** (rama claude/193-verificacion-organizacion). Desarrollo autorizado por Rafa el 7-dic-2026 09:48 con D1–D5. NO autorizado: merge, despliegue, activación.
 - Decisiones: D1-A (revocar no cancela la asignación ya hecha; avisa a la administración y bloquea asignaciones nuevas; excepciones: vencimiento, fraude confirmado, impedimento legal); D2 (solo personal autorizado con acceso vigente, y que haya abierto esa versión); D3 (doble interruptor: CAREGIVER_WALLET_VERIFICATION + opción CARTERA_VERIFICACION por organización); D4 (independientes excluidos); D5 (cualquier cambio de datos o documento exige verificar de nuevo).
 - Interruptores: todos APAGADOS; ninguna organización con CARTERA_VERIFICACION. Con todo apagado la elegibilidad es idéntica (verificado).
-- BLOQUEANTES DE ACTIVACIÓN: antivirus (sin contratar) y aprobaciones legales (incluida la conservación de verificaciones y el texto que distingue verificación documental de acreditación oficial).
+- BLOQUEANTES DE ACTIVACIÓN (no de desarrollo): antivirus (sin contratar) y aprobaciones legales (incluida la conservación de verificaciones y el texto que distingue verificación documental de acreditación oficial).
+- 7-dic 12:01: revisión de Rafa atendida (consultas con todo apagado = 0; suplentes de hogares con base guardada y freno de ponches para fraude/impedimento/vencimiento; avisos con tipo propio, sin duplicados y con detalle; guardia de la 191 por archivo y función).
 
 ### PERFIL-PRO-192 — ETNARA Perfil Profesional · PR 3a: consentimiento, acceso de la organización y revocación
 

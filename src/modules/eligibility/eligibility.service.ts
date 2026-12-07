@@ -163,7 +163,17 @@ export async function evaluateWorkerEligibilityInTransaction(
 
     // 161: en un cuidador independiente la política es SOLO la suya y es opcional (nunca la del catálogo de la
     // plataforma ni la de otra organización). Sin política propia no hay requisitos que evaluar.
-    const independent = (await sql<{ v: boolean }>`SELECT public.app_org_is_independent(${organizationId}::uuid) AS v`.execute(trx)).rows[0]?.v === true;
+    // 193 (optimización): el estado de los interruptores de la verificación viaja en la MISMA consulta (sin ida y vuelta
+    // extra ni caché). Si están apagados o la organización es independiente, la cartera no se consulta en absoluto. No
+    // relaja nada: cuando están encendidos, las funciones de la base repiten la comprobación completa (organización,
+    // opción, vigencia, D1–D5) y una lectura «apagado» solo puede dejar fuera la cartera, nunca concederla.
+    const gate = (await sql<{ v: boolean; wallet_on: boolean }>`
+      SELECT public.app_org_is_independent(${organizationId}::uuid) AS v,
+             (public.app_platform_feature_enabled('CAREGIVER_WALLET')
+              AND public.app_platform_feature_enabled('CAREGIVER_WALLET_VERIFICATION')
+              AND public.app_org_feature_enabled(${organizationId}::uuid, 'CARTERA_VERIFICACION')) AS wallet_on`.execute(trx)).rows[0];
+    const independent = gate?.v === true;
+    const walletOn = gate?.wallet_on === true && !independent;
     if (independent) {
       const own = await sql<{ id: string }>`
         SELECT id FROM requirement_sets WHERE organization_id = ${organizationId}
@@ -297,7 +307,7 @@ export async function evaluateWorkerEligibilityInTransaction(
 
       let walletFields: Pick<RequirementResult, "source" | "walletVerificationId" | "walletCredentialTypeId"> = {};
       let walletExpiresAt: string | null | undefined;
-      if (!satisfied && !independent) {
+      if (!satisfied && walletOn) {
         await loadWallet();
         const current = walletBasis!.get(req.credential_type_id);
         const kept = assignmentBasis!.get(req.credential_type_id);

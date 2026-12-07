@@ -6,7 +6,7 @@ import { respondInternalError } from "../../observability/internalError.js";
 import { WalletError, isWalletEnabled } from "./caregiverWallet.service.js";
 import { streamSharedDocument } from "./walletSharedStream.js";
 import { accessLogLimit, uuidParam, walletAnnulSchema, walletGrantCreateSchema, walletVerifySchema, walletViewerSchema } from "./caregiverWallet.validation.js";
-import { annulVerification, listMyVerifications, listPendingVerifications, listWorkerVerifications, verifySharedCredential } from "./walletVerification.service.js";
+import { annulVerification, listMyVerifications, listAffectedAssignments, listPendingVerifications, listWorkerVerifications, verifySharedCredential } from "./walletVerification.service.js";
 import {
   createGrant, getAccessLog, getMyGrants, listOrgViewers, listSharedCredentials, revokeGrant, revokeOrganization, setOrgViewer,
 } from "./walletSharing.service.js";
@@ -140,6 +140,13 @@ router.post("/organizations/:orgId/wallet-verifications/:verificationId/annul", 
   const body = walletAnnulSchema.safeParse(req.body);
   if (!org.success || !id.success || !body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   res.status(200).json(await annulVerification(req.auth!.userId, org.data, id.data, body.data));
+}));
+
+router.get("/organizations/:orgId/wallet-verifications/:verificationId/affected-assignments", requireAuth, route("org-wallet-verification-affected", async (req, res) => {
+  const org = uuidParam.safeParse(req.params.orgId);
+  const id = uuidParam.safeParse(req.params.verificationId);
+  if (!org.success || !id.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  res.status(200).json(await listAffectedAssignments(req.auth!.userId, org.data, id.data));
 }));
 
 router.get("/me/wallet/verifications", requireAuth, route("caregiver-wallet-verifications", async (req, res) => {

@@ -220,9 +220,18 @@ BEGIN
            JOIN public.shifts s ON s.id = a.shift_id
           WHERE b.verification_id = r.id AND a.response_status IN ('pending', 'accepted')
             AND s.scheduled_end > now() AND s.status NOT IN ('cancelled', 'completed')) THEN
+      -- Aviso persistente, identificable (apunta a la verificación; el detalle sale de
+      -- app_wallet_org_affected_assignments) y sin duplicados: uno por persona, tipo y verificación.
+      -- Tipo distinto si además bloquea las asignaciones existentes (fraude o impedimento legal).
       INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
-      SELECT r.organization_id, n, 'WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED', 'caregiver_wallet_org_verification', r.id, 'in_app', 'pending'
-        FROM public.app_wallet_org_notify_users(r.organization_id) n;
+      SELECT r.organization_id, n,
+             CASE WHEN p_blocks THEN 'WALLET_VERIFICATION_EXISTING_BLOCKED' ELSE 'WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED' END,
+             'caregiver_wallet_org_verification', r.id, 'in_app', 'pending'
+        FROM public.app_wallet_org_notify_users(r.organization_id) n
+       WHERE NOT EXISTS (SELECT 1 FROM public.notifications x
+                          WHERE x.user_id = n AND x.related_entity_type = 'caregiver_wallet_org_verification' AND x.related_entity_id = r.id
+                            AND x.notification_type = CASE WHEN p_blocks THEN 'WALLET_VERIFICATION_EXISTING_BLOCKED'
+                                                           ELSE 'WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED' END);
     END IF;
   END LOOP;
   RETURN v_n;
@@ -445,8 +454,11 @@ BEGIN
                WHERE b.verification_id = v.id AND a.response_status IN ('pending', 'accepted')
                  AND s.scheduled_end > now() AND s.status NOT IN ('cancelled', 'completed')) THEN
       INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
-      SELECT v_org, n, 'WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED', 'caregiver_wallet_org_verification', v.id, 'in_app', 'pending'
-        FROM public.app_wallet_org_notify_users(v_org) n;
+      SELECT v_org, n, 'WALLET_VERIFICATION_EXISTING_BLOCKED', 'caregiver_wallet_org_verification', v.id, 'in_app', 'pending'
+        FROM public.app_wallet_org_notify_users(v_org) n
+       WHERE NOT EXISTS (SELECT 1 FROM public.notifications x
+                          WHERE x.user_id = n AND x.related_entity_type = 'caregiver_wallet_org_verification' AND x.related_entity_id = v.id
+                            AND x.notification_type = 'WALLET_VERIFICATION_EXISTING_BLOCKED');
     END IF;
   END IF;
   INSERT INTO public.caregiver_wallet_events (worker_id, actor_user_id, event, credential_id, file_id, organization_id, actor_role, actor_name, detail)
@@ -627,6 +639,58 @@ AS $$
    LIMIT 500
 $$;
 
+-- Aviso identificable (punto 3 de la revisión del 7-dic): para la administración autorizada, qué cuidadora y qué
+-- asignaciones futuras dependían de una verificación. Sin datos del documento; aislada por organización.
+CREATE OR REPLACE FUNCTION public.app_wallet_org_affected_assignments(p_verification uuid)
+RETURNS TABLE (worker_id uuid, worker_name text, invalidation_reason text, blocks_existing boolean, assignment_id uuid,
+               shift_id uuid, scheduled_start timestamptz, scheduled_end timestamptz, response_status text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_org uuid := NULLIF(current_setting('app.current_org_id', true), '')::uuid;
+BEGIN
+  IF v_org IS NULL OR NOT public.app_wallet_org_operational(v_org) THEN
+    RAISE EXCEPTION 'WALLET_ORG_INACTIVE' USING ERRCODE = '42501';
+  END IF;
+  IF public.app_wallet_org_actor_role() IS NULL THEN
+    RAISE EXCEPTION 'WALLET_ORG_VIEWER_REQUIRED' USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.caregiver_wallet_org_verifications v WHERE v.id = p_verification AND v.organization_id = v_org) THEN
+    RAISE EXCEPTION 'WALLET_VERIFICATION_NOT_FOUND' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN QUERY
+    SELECT v.worker_id, w.display_name, v.invalidation_reason, v.blocks_existing, a.id, s.id, s.scheduled_start, s.scheduled_end,
+           a.response_status::text
+      FROM public.caregiver_wallet_org_verifications v
+      JOIN public.workers w ON w.id = v.worker_id
+      LEFT JOIN public.assignment_wallet_basis b ON b.verification_id = v.id AND b.organization_id = v_org
+      LEFT JOIN public.assignments a ON a.id = b.assignment_id AND a.organization_id = v_org
+                                    AND a.response_status IN ('pending', 'accepted')
+      LEFT JOIN public.shifts s ON s.id = a.shift_id AND s.scheduled_end > now() AND s.status NOT IN ('cancelled', 'completed')
+     WHERE v.id = p_verification AND v.organization_id = v_org
+       AND (b.assignment_id IS NULL OR s.id IS NOT NULL OR a.id IS NULL)
+     ORDER BY s.scheduled_start NULLS LAST, a.id;
+END;
+$$;
+
+-- Freno de las excepciones de D1 en los ponches de hogares (que no reevalúan la elegibilidad): ¿la asignación de esta
+-- persona en este turno se apoyó en una verificación que ahora bloquea lo existente (fraude o impedimento legal) o que
+-- venció? Sin base guardada devuelve false: el comportamiento de los hogares no cambia. No depende de los interruptores.
+CREATE OR REPLACE FUNCTION public.app_wallet_shift_basis_blocked(p_shift uuid, p_membership uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.assignments a
+      JOIN public.assignment_wallet_basis b ON b.assignment_id = a.id AND b.organization_id = a.organization_id
+      JOIN public.caregiver_wallet_org_verifications v ON v.id = b.verification_id
+     WHERE a.shift_id = p_shift AND a.organization_worker_membership_id = p_membership
+       AND a.organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
+       AND a.response_status IN ('pending', 'accepted')
+       AND (v.blocks_existing OR (v.snap_expires_at IS NOT NULL AND v.snap_expires_at < public.app_wallet_today())))
+$$;
+
 -- ---------------------------------------------------------------------------------------------
 -- 9) Permisos de ejecución
 -- ---------------------------------------------------------------------------------------------
@@ -642,7 +706,9 @@ BEGIN
     'public.app_wallet_eligibility_basis(uuid)',
     'public.app_wallet_record_assignment_basis(uuid, uuid[], uuid[])',
     'public.app_wallet_assignment_basis_honored(uuid)',
-    'public.app_wallet_my_verifications()'
+    'public.app_wallet_my_verifications()',
+    'public.app_wallet_org_affected_assignments(uuid)',
+    'public.app_wallet_shift_basis_blocked(uuid, uuid)'
   ] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO app_runtime', f);
@@ -668,6 +734,8 @@ BEGIN
      OR has_function_privilege('app_runtime', 'public.app_wallet_org_actor_is_admin()', 'EXECUTE')
      OR has_function_privilege('public', 'public.app_wallet_org_verify(uuid, uuid, text, text, text)', 'EXECUTE')
      OR has_function_privilege('public', 'public.app_wallet_eligibility_basis(uuid)', 'EXECUTE')
+     OR has_function_privilege('public', 'public.app_wallet_org_affected_assignments(uuid)', 'EXECUTE')
+     OR has_function_privilege('public', 'public.app_wallet_shift_basis_blocked(uuid, uuid)', 'EXECUTE')
      OR EXISTS (SELECT 1 FROM public.platform_feature_switches s WHERE s.enabled)
      OR EXISTS (SELECT 1 FROM public.organization_features f WHERE f.feature_code = 'CARTERA_VERIFICACION' AND f.enabled)
      OR EXISTS (SELECT 1 FROM public.caregiver_legal_document_versions v WHERE v.document_kind = 'WALLET_SHARING' AND v.legal_approved)

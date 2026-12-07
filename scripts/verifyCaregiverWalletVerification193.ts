@@ -16,6 +16,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import pg from "pg";
@@ -91,6 +92,9 @@ async function main() {
   const asUser = <T extends pg.QueryResultRow = pg.QueryResultRow>(userId: string, s: string, p: unknown[] = [], orgId = "", superadmin = false) => asCtx<T>(rt, userId, s, p, orgId, superadmin);
   const asUserErr = async (userId: string, s: string, p: unknown[] = [], orgId = "", superadmin = false) => { try { await asUser(userId, s, p, orgId, superadmin); return "OK"; } catch (e) { return (e as Error).message; } };
 
+  // Rendimiento (revisión del 7-dic, punto 1): contar llamadas a funciones de la cartera desde la app (solo esta base).
+  await q(`ALTER ROLE app_runtime IN DATABASE ${own} SET track_functions = 'all'`);
+  Object.assign(process.env, { ATTENDANCE_CODE_SECRET: randomBytes(32).toString("hex"), ATTENDANCE_CODE_KEY_ID: "k1", ATTENDANCE_JOB: "off" });
   const { hashPassword } = await import("../src/security/password.js");
   const { createApp } = await import("../src/app.js");
   const { pool } = await import("../src/config/db.js");
@@ -126,6 +130,18 @@ async function main() {
   const orgT = async (name: string, type: string) => (await q<{ id: string }>(`INSERT INTO organizations (name,organization_type,status) VALUES ($1,$2,'active') RETURNING id`, [name, type])).rows[0].id;
   const setSwitch = (code: string, on: boolean) => q(`UPDATE platform_feature_switches SET enabled = $1 WHERE code = $2`, [on, code]);
   const HOUR = 3600_000;
+  const fnCalls = async (name: string) => {
+    await new Promise((r) => setTimeout(r, 11_000)); // las sesiones inactivas vuelcan sus contadores cada 10 s
+    await q(`SELECT pg_stat_clear_snapshot()`);
+    return Number((await q<{ c: string }>(`SELECT COALESCE(sum(calls),0)::text c FROM pg_stat_user_functions WHERE schemaname='public' AND funcname=$1`, [name])).rows[0].c);
+  };
+  const timeEvals = async (token: string, o: string, m: string, n = 40) => {
+    const t: number[] = [];
+    for (let i = 0; i < n; i++) { const a = performance.now(); await call("POST", `/organizations/${o}/workers/${m}/eligibility/evaluate`, token); t.push(performance.now() - a); }
+    t.sort((x, y) => x - y);
+    return { p50: Math.round(t[Math.floor(n * 0.5)] * 10) / 10, p95: Math.round(t[Math.floor(n * 0.95)] * 10) / 10 };
+  };
+  const perf: Record<string, unknown> = {};
 
   // ------------------------------------------------------------------------------- fixtures
   await q(`SELECT app_ops_authorize_modality_activation('INDEPENDENT_PROVIDER','Prueba 193','Prueba ficticia de la verificación documental (193)',5)`);
@@ -195,13 +211,39 @@ async function main() {
                          'app_wallet_invalidate_verifications','app_wallet_org_actor_is_admin','app_wallet_verifications_on_grant_revoked',
                          'app_wallet_verifications_on_credential_changed','app_wallet_verifications_on_file_changed','app_wallet_org_verify',
                          'app_wallet_org_annul_verification','app_wallet_org_verifications','app_wallet_org_pending_verifications',
-                         'app_wallet_eligibility_basis','app_wallet_record_assignment_basis','app_wallet_assignment_basis_honored','app_wallet_my_verifications')`)).rows;
+                         'app_wallet_eligibility_basis','app_wallet_record_assignment_basis','app_wallet_assignment_basis_honored','app_wallet_my_verifications',
+                         'app_wallet_org_affected_assignments','app_wallet_shift_basis_blocked')`)).rows;
   const rls = (await q<{ f: boolean }>(`SELECT relforcerowsecurity f FROM pg_class WHERE relname IN ('caregiver_wallet_org_verifications','assignment_wallet_basis')`)).rows;
-  check("D3. Las 16 funciones nuevas: SECURITY DEFINER, search_path fijo, sin PUBLIC; RLS forzada en las 2 tablas nuevas",
-    fnSec.length === 16 && fnSec.every((f) => f.definer && (f.cfg ?? "").includes("search_path=pg_catalog, public") && !f.pub) && rls.length === 2 && rls.every((r) => r.f), fnSec.filter((f) => !f.definer || f.pub));
+  check("D3. Las 18 funciones nuevas: SECURITY DEFINER, search_path fijo, sin PUBLIC; RLS forzada en las 2 tablas nuevas",
+    fnSec.length === 18 && fnSec.every((f) => f.definer && (f.cfg ?? "").includes("search_path=pg_catalog, public") && !f.pub) && rls.length === 2 && rls.every((r) => r.f), fnSec.filter((f) => !f.definer || f.pub));
+
+  // Auditoría de la protección (revisión del 7-dic, punto 4) en la base: qué funciones de la cartera puede ejecutar
+  // app_runtime, y que ninguna función, vista ni política ajena a la cartera lea las tablas de la 193.
+  const execWallet = (await q<{ f: string }>(`SELECT p.proname f FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+     WHERE n.nspname='public' AND p.proname LIKE 'app_wallet%' AND has_function_privilege('app_runtime', p.oid, 'EXECUTE') ORDER BY 1`)).rows.map((r) => r.f);
+  const manifestWallet = (JSON.parse(readFileSync(join(process.cwd(), "src/config/runtimePrivileges.generated.json"), "utf8")) as { functions: string[] })
+    .functions.filter((x) => x.startsWith("app_wallet")).sort();
+  const internal193 = ["app_wallet_verification_is_current", "app_wallet_verification_enabled_for", "app_wallet_invalidate_verifications", "app_wallet_org_actor_is_admin"];
+  check("G1. app_runtime ejecuta exactamente las funciones de la cartera del manifiesto (ni una más) y ninguna interna de la 193",
+    JSON.stringify(execWallet) === JSON.stringify(manifestWallet) && !execWallet.some((x) => internal193.includes(x)), { extra: execWallet.filter((x) => !manifestWallet.includes(x)), missing: manifestWallet.filter((x) => !execWallet.includes(x)) });
+  const readers = (await q<{ f: string }>(`SELECT p.proname f FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+     WHERE n.nspname='public' AND (p.prosrc ~ 'caregiver_wallet_org_verifications' OR p.prosrc ~ 'assignment_wallet_basis') ORDER BY 1`)).rows.map((r) => r.f);
+  const views = (await q<{ v: string }>(`SELECT viewname v FROM pg_views WHERE schemaname='public' AND (definition ~ 'caregiver_wallet_org_verifications' OR definition ~ 'assignment_wallet_basis')`)).rows;
+  const foreignPolicies = (await q<{ t: string }>(`SELECT tablename t FROM pg_policies WHERE schemaname='public'
+     AND (qual ~ 'caregiver_wallet_org_verifications|assignment_wallet_basis' OR with_check ~ 'caregiver_wallet_org_verifications|assignment_wallet_basis')
+     AND tablename NOT IN ('caregiver_wallet_org_verifications','assignment_wallet_basis')`)).rows;
+  check("G2. Solo funciones de la cartera (app_wallet_*) leen las tablas de la 193; ninguna vista ni política de otra tabla las toca",
+    readers.length > 0 && readers.every((x) => x.startsWith("app_wallet")) && views.length === 0 && foreignPolicies.length === 0, { readers: readers.filter((x) => !x.startsWith("app_wallet")), views, foreignPolicies });
 
   // ------------------------------------------------------------------------------- 2. Línea base (todo apagado)
   const base = { anaA: await evalElig(tAdminA, A, anaA), beaA: await evalElig(tAdminA, A, beaA), anaH: await evalElig(tAdminH, H, anaH), anaB: await evalElig(tAdminB, B, anaB) };
+  {
+    const before = await fnCalls("app_wallet_eligibility_basis");
+    perf.offBaseline = await timeEvals(tAdminA, A, anaA);
+    const after = await fnCalls("app_wallet_eligibility_basis");
+    perf.offBaselineWalletCalls = after - before;
+    check("P1. Rendimiento: con todo apagado, 40 evaluaciones no hacen NINGUNA llamada a la cartera", after - before === 0, perf);
+  }
   check("S1. Línea base con todo apagado: Ana no elegible en A, B y H (sin CPR de agencia); Bea elegible en A con su credencial de agencia",
     base.anaA.body.eligibilityStatus === "not_eligible" && base.anaB.body.eligibilityStatus === "not_eligible" && base.anaH.body.eligibilityStatus === "not_eligible"
       && base.beaA.body.eligibilityStatus === "eligible" && cprReq(base.beaA).source === undefined, [base.anaA.status, base.anaA.body.eligibilityStatus, base.beaA.body.eligibilityStatus]);
@@ -265,6 +307,16 @@ async function main() {
   const eA = await evalElig(tAdminA, A, anaA), eB = await evalElig(tAdminB, B, anaB), eBea = await evalElig(tAdminA, A, beaA);
   check("E1. Con la verificación vigente, Ana es elegible en A: CPR cumplido por la cartera (OK_WALLET_VERIFIED, source wallet)",
     eA.body.eligibilityStatus === "eligible" && cprReq(eA).reason === "OK_WALLET_VERIFIED" && cprReq(eA).source === "wallet", cprReq(eA));
+  {
+    const before = await fnCalls("app_wallet_eligibility_basis");
+    perf.on = await timeEvals(tAdminA, A, beaA);   // Bea cumple con su credencial: la cartera no hace falta
+    const mid = await fnCalls("app_wallet_eligibility_basis");
+    perf.onNeeded = await timeEvals(tAdminA, A, anaA, 20);
+    const after = await fnCalls("app_wallet_eligibility_basis");
+    perf.onWalletCallsWhenSatisfied = mid - before; perf.onWalletCallsWhenNeeded = after - mid;
+    check("P2. Encendido: si la credencial de la agencia ya cumple, cero llamadas; si hace falta, una por evaluación (la medición funciona)",
+      mid - before === 0 && after - mid === 20, perf);
+  }
   check("E2. Aislamiento: la verificación de A no cuenta en B (Ana sigue no elegible en B, sin campo source)",
     eB.body.eligibilityStatus === "not_eligible" && cprReq(eB).source === undefined, cprReq(eB));
   check("E3. La credencial de la agencia mantiene prioridad: Bea sigue elegible por su credencial (sin source)", eBea.body.eligibilityStatus === "eligible" && cprReq(eBea).source === undefined && cprReq(eBea).reason === "OK", cprReq(eBea));
@@ -406,6 +458,14 @@ async function main() {
   const strip = (r: { body: Json }) => JSON.stringify({ s: r.body.eligibilityStatus, req: r.body.requirements });
   await setSwitch("CAREGIVER_WALLET_VERIFICATION", false);
   const off1 = { anaA: await evalElig(tAdminA, A, anaA), beaA: await evalElig(tAdminA, A, beaA), anaH: await evalElig(tAdminH, H, anaH), anaB: await evalElig(tAdminB, B, anaB) };
+  {
+    const before = await fnCalls("app_wallet_eligibility_basis");
+    perf.platformOffWithData = await timeEvals(tAdminA, A, anaA);
+    const after = await fnCalls("app_wallet_eligibility_basis");
+    perf.platformOffWalletCalls = after - before;
+    check("P3. Interruptor de plataforma apagado con la opción de la organización encendida y verificaciones guardadas: cero llamadas a la cartera",
+      after - before === 0, perf);
+  }
   await setSwitch("CAREGIVER_WALLET_VERIFICATION", true);
   const onAgain = await evalElig(tAdminA, A, anaA);
   await call("PUT", `/platform/organizations/${A}/features/CARTERA_VERIFICACION`, tCentral, { enabled: false, reason: "Prueba 193 apagar" });
@@ -442,6 +502,166 @@ async function main() {
 
   check("Z1. Control negativo: con la comprobación de vigencia saboteada, una verificación revocada vuelve a contar (la prueba FALLA); restaurada, pasa",
     before && !sabotaged, { before, sabotaged });
+
+  // ------------------------------------------------------------------------------- 13. Hogares: suplentes y ponches
+  // Revisión del 7-dic, punto 2. Cada escenario usa su propia cuidadora para no mezclar estados.
+  for (const fcode of ["HOGAR_CALENDARIO", "HOGAR_ASIGNACIONES", "HOGAR_PONCHES"]) await q(`INSERT INTO organization_features (organization_id, feature_code, enabled) VALUES ($1,$2,true) ON CONFLICT (organization_id, feature_code) DO UPDATE SET enabled = true`, [H, fcode]);
+  const L = (await q<{ id: string }>(`INSERT INTO locations (organization_id,name) VALUES ($1,'Casa Ficticia 193') RETURNING id`, [H])).rows[0].id;
+  const room = (await q<{ room_id: string }>(`SELECT room_id FROM establishment_technical_rooms WHERE location_id=$1`, [L])).rows[0].room_id;
+  const olga = await user("olga"); await member(olga, H, ["WORKER"]); const olgaW = await worker(olga, "Olga Ficticia"); const olgaH = await owm(olgaW, H);
+  await q(`INSERT INTO credentials (worker_id,credential_type_id,issuing_entity_type,status,expires_at) VALUES ($1,$2,'external_provider','active',current_date+365)`, [olgaW, cpr]);
+  await q(`INSERT INTO establishment_worker_assignments (organization_id,location_id,organization_worker_membership_id) VALUES ($1,$2,$3)`, [H, L, olgaH]);
+  const homeShift = async () => {
+    const id = (await q<{ id: string }>(`INSERT INTO shifts (organization_id, room_id, scheduled_start, scheduled_end, required_role)
+      VALUES ($1,$2, date_trunc('minute', now()) - interval '30 minutes', date_trunc('minute', now()) + interval '7 hours', 'Cuidador/a') RETURNING id`, [H, room])).rows[0].id;
+    await q(`INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, response_status, responded_at) VALUES ($1,$2,$3,'accepted',now())`, [H, id, olgaH]);
+    return id;
+  };
+  const codesH = await call("GET", `/organizations/${H}/residential/attendance/establishments/${L}/codes`, tAdminH);
+  const printed = await call("POST", `/organizations/${H}/residential/attendance/establishments/${L}/codes/print`, tAdminH, { weekStart: codesH.body.codes?.current?.weekStart });
+  const PIN = printed.body.print?.pin as string;
+  type Cam = { key: string; token: string; userId: string; workerId: string; owmH: string; cred: string; grant: string; v: string };
+  async function caregiverWithVerification(key: string): Promise<Cam> {
+    const u = await user(key); await member(u, H, ["WORKER"]);
+    const w = await worker(u, `Cuidadora ${key}`); const m = await owm(w, H);
+    await q(`INSERT INTO establishment_worker_assignments (organization_id,location_id,organization_worker_membership_id) VALUES ($1,$2,$3)`, [H, L, m]);
+    const t = await login(u.email);
+    const c = (await call("POST", "/me/wallet/credentials", t, { credentialTypeCode: "CPR", expiresAt: "2030-01-01", issuingEntityName: "Emisor Ficticio" })).body.id as string;
+    await call("POST", `/me/wallet/credentials/${c}/files?filename=cpr.pdf`, t, pdf(key), "application/pdf");
+    const g = (await call("POST", "/me/wallet/grants", t, { credentialId: c, organizationId: H, scope: "DOCUMENT", consentVersion: "2026-12-borrador" })).body.id as string;
+    await realFetch(`${base0}/organizations/${H}/workers/${w}/shared-credentials/${g}/download`, { headers: { Authorization: `Bearer ${tAdminH}` } }).then((r) => r.arrayBuffer());
+    const v = (await call("POST", `/organizations/${H}/workers/${w}/shared-credentials/${g}/verification`, tAdminH, { decision: "approved" })).body.id as string;
+    return { key, token: t, userId: u.id, workerId: w, owmH: m, cred: c, grant: g, v };
+  }
+  const reverify = async (c: Cam) => {
+    c.grant = (await call("POST", "/me/wallet/grants", c.token, { credentialId: c.cred, organizationId: H, scope: "DOCUMENT", consentVersion: "2026-12-borrador" })).body.id as string;
+    await realFetch(`${base0}/organizations/${H}/workers/${c.workerId}/shared-credentials/${c.grant}/download`, { headers: { Authorization: `Bearer ${tAdminH}` } }).then((r) => r.arrayBuffer());
+    c.v = (await call("POST", `/organizations/${H}/workers/${c.workerId}/shared-credentials/${c.grant}/verification`, tAdminH, { decision: "approved" })).body.id as string;
+  };
+  const substituteIn = (shiftId: string, c: Cam) => call("POST", `/organizations/${H}/residential/substitutions/shifts/${shiftId}`, tAdminH,
+    { originalMembershipId: olgaH, substituteMembershipId: c.owmH, reasonCode: "operational" });
+  const previewBlocks = async (c: Cam) => {
+    const sx = await homeShift();
+    const p = await call("POST", `/organizations/${H}/residential/substitutions/shifts/${sx}/preview`, tAdminH, { originalMembershipId: olgaH, substituteMembershipId: c.owmH });
+    const live = await substituteIn(sx, c);
+    return { preview: (p.body.preview?.blocks ?? p.body.blocks ?? []) as string[], live: live.status, liveBlocks: (live.body.details?.blocks ?? live.body.blocks ?? []) as string[] };
+  };
+  const punchIn = (c: Cam, shiftId: string) => call("POST", `/organizations/${H}/residential/attendance/me/punch`, c.token, { clientEventId: randomUUID(), shiftId, type: "in", method: "pin", pin: PIN });
+  const basisOf = async (shiftId: string, c: Cam) => (await q<{ verification_id: string }>(`SELECT b.verification_id FROM assignment_wallet_basis b JOIN assignments a ON a.id=b.assignment_id
+    WHERE a.shift_id=$1 AND a.organization_worker_membership_id=$2`, [shiftId, c.owmH])).rows;
+
+  // a) vigente: la sustitución se acepta, guarda su base y el ponche de entrada se acepta.
+  const ca = await caregiverWithVerification("sub-a");
+  const sa = await homeShift();
+  const subA = await substituteIn(sa, ca);
+  const basisA = await basisOf(sa, ca);
+  const punchA = await punchIn(ca, sa);
+  check("U1. Hogar con verificación vigente: la sustitución se acepta, guarda la base de la nueva asignación (D1) y la entrada se registra",
+    subA.status === 201 && basisA.length === 1 && basisA[0].verification_id === ca.v && punchA.status === 201, [subA.status, subA.body.error, basisA, punchA.status, punchA.body.error]);
+
+  // b) revocación: lo existente sigue (entrada aceptada); ninguna sustitución nueva; aviso a la administración.
+  const cb = await caregiverWithVerification("sub-b");
+  const sb = await homeShift(); await substituteIn(sb, cb);
+  const affBefore = await notes(adminH.id, "WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED");
+  await call("DELETE", `/me/wallet/grants/${cb.grant}`, cb.token);
+  const blocksB = await previewBlocks(cb);
+  const punchB = await punchIn(cb, sb);
+  check("U2. Revocación: ninguna sustitución nueva (vista previa y alta: not_eligible) y la suplente ya asignada sigue pudiendo entrar (D1)",
+    blocksB.preview.includes("not_eligible") && blocksB.live === 409 && blocksB.liveBlocks.includes("not_eligible") && punchB.status === 201, [blocksB, punchB.status, punchB.body.error]);
+  check("U3. La revocación avisa a la administración del hogar porque una suplencia futura dependía de ella",
+    Number(await notes(adminH.id, "WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED")) === Number(affBefore) + 1, [affBefore]);
+
+  // c) fraude confirmado: lo existente queda frenado; aviso distinto; nada nuevo.
+  const cc = await caregiverWithVerification("sub-c");
+  const sc = await homeShift(); await substituteIn(sc, cc);
+  const [an1, an2] = await Promise.all([
+    call("POST", `/organizations/${H}/wallet-verifications/${cc.v}/annul`, tAdminH, { reason: "FRAUD_CONFIRMED" }),
+    call("POST", `/organizations/${H}/wallet-verifications/${cc.v}/annul`, tAdminH, { reason: "FRAUD_CONFIRMED" }),
+  ]);
+  const punchC = await punchIn(cc, sc);
+  const blocksC = await previewBlocks(cc);
+  const blockedNotes = (await q<{ n: string }>(`SELECT count(*) n FROM notifications WHERE user_id=$1 AND notification_type='WALLET_VERIFICATION_EXISTING_BLOCKED' AND related_entity_id=$2`, [adminH.id, cc.v])).rows[0].n;
+  check("U4. Fraude confirmado: la suplente ya asignada NO puede entrar (409 ATTENDANCE_WALLET_VERIFICATION_BLOCKED) ni recibir sustituciones nuevas",
+    punchC.status === 409 && punchC.body.error === "ATTENDANCE_WALLET_VERIFICATION_BLOCKED" && blocksC.preview.includes("not_eligible") && blocksC.live === 409, [punchC.status, punchC.body.error, blocksC]);
+  check("U5. Dos anulaciones simultáneas: una surte efecto y hay exactamente UN aviso EXISTING_BLOCKED por persona", [an1.status, an2.status].every((x) => x === 200) && blockedNotes === "1", [an1.body, an2.body, blockedNotes]);
+
+  // d) impedimento legal sobre una verificación ya histórica por revocación.
+  const cd = await caregiverWithVerification("sub-d");
+  const sd = await homeShift(); await substituteIn(sd, cd);
+  await call("DELETE", `/me/wallet/grants/${cd.grant}`, cd.token);
+  const legalD = await call("POST", `/organizations/${H}/wallet-verifications/${cd.v}/annul`, tAdminH, { reason: "LEGAL_IMPEDIMENT" });
+  const punchD = await punchIn(cd, sd);
+  const typesD = (await q<{ t: string; n: string }>(`SELECT notification_type t, count(*) n FROM notifications WHERE user_id=$1 AND related_entity_id=$2 GROUP BY 1 ORDER BY 1`, [adminH.id, cd.v])).rows;
+  check("U6. Impedimento legal sobre una verificación ya histórica: la entrada de la suplente se frena; avisos distinguibles (revocación y bloqueo, uno de cada)",
+    legalD.status === 200 && punchD.status === 409 && JSON.stringify(typesD) === JSON.stringify([{ t: "WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED", n: "1" }, { t: "WALLET_VERIFICATION_EXISTING_BLOCKED", n: "1" }]), [legalD.status, punchD.status, typesD]);
+
+  // e) vencimiento.
+  const ce = await caregiverWithVerification("sub-e");
+  const se = await homeShift(); await substituteIn(se, ce);
+  await q(`UPDATE caregiver_wallet_org_verifications SET snap_expires_at = current_date - 1 WHERE id=$1`, [ce.v]);
+  await q(`UPDATE caregiver_wallet_credentials SET expires_at = current_date - 1 WHERE id=$1`, [ce.cred]);
+  const punchE = await punchIn(ce, se);
+  const blocksE = await previewBlocks(ce);
+  check("U7. Vencimiento: la suplente ya asignada no puede entrar y no recibe sustituciones nuevas", punchE.status === 409 && blocksE.preview.includes("not_eligible") && blocksE.live === 409, [punchE.status, blocksE]);
+
+  // f) modificación de la credencial (D5): nada nuevo; lo existente sigue (no es una excepción de D1).
+  const cf = await caregiverWithVerification("sub-f");
+  const sf = await homeShift(); await substituteIn(sf, cf);
+  await call("PATCH", `/me/wallet/credentials/${cf.cred}`, cf.token, { issuingEntityName: "Otro Emisor Ficticio" });
+  const blocksF = await previewBlocks(cf);
+  const punchF = await punchIn(cf, sf);
+  const reasonF = (await q<{ r: string }>(`SELECT invalidation_reason r FROM caregiver_wallet_org_verifications WHERE id=$1`, [cf.v])).rows[0].r;
+  check("U8. Credencial modificada: verificación histórica (CREDENTIAL_CHANGED), ninguna sustitución nueva; la suplencia existente sigue (D1)",
+    reasonF === "CREDENTIAL_CHANGED" && blocksF.preview.includes("not_eligible") && blocksF.live === 409 && punchF.status === 201, [reasonF, blocksF, punchF.status]);
+  // Verificar de nuevo la versión cambiada vuelve a habilitar sustituciones nuevas.
+  await reverify(cf);
+  const sf2 = await homeShift();
+  const subF2 = await call("POST", `/organizations/${H}/residential/substitutions/shifts/${sf2}/preview`, tAdminH, { originalMembershipId: olgaH, substituteMembershipId: cf.owmH });
+  check("U9. Tras verificar de nuevo, la cuidadora vuelve a ser elegible para sustituir", !((subF2.body.preview?.blocks ?? []) as string[]).includes("not_eligible"), subF2.body);
+
+  // g) bloqueada por fraude, pero elegible por otra vía (credencial del hogar): la entrada se acepta.
+  await q(`INSERT INTO credentials (worker_id,credential_type_id,issuing_entity_type,status,expires_at) VALUES ($1,$2,'external_provider','active',current_date+365)`, [cc.workerId, cpr]);
+  const punchG = await punchIn(cc, sc);
+  check("U10. Con fraude confirmado pero una credencial válida del hogar, la entrada se acepta (el freno solo actúa si la verificación era la única base)", punchG.status === 201, [punchG.status, punchG.body.error]);
+
+  // h) hogares sin base guardada: nada cambia (Olga entra con su credencial; no hay consultas de elegibilidad extra).
+  const sh = await homeShift();
+  const tOlga = await login(olga.email);
+  const beforeH = await fnCalls("app_wallet_eligibility_basis");
+  const punchH = await call("POST", `/organizations/${H}/residential/attendance/me/punch`, tOlga, { clientEventId: randomUUID(), shiftId: sh, type: "in", method: "pin", pin: PIN });
+  const afterH = await fnCalls("app_wallet_eligibility_basis");
+  check("U11. Regresión de hogares: sin base guardada la entrada funciona igual que antes y no consulta la elegibilidad", punchH.status === 201 && afterH - beforeH === 0, [punchH.status, afterH - beforeH]);
+
+  // ------------------------------------------------------------------------------- 14. Avisos persistentes e identificables
+  const bell = await call("GET", "/me/notifications", tAdminH);
+  const bellItems = ((bell.body.notifications ?? bell.body.items ?? []) as Json[]);
+  const bellBlocked = bellItems.find((n) => n.type === "WALLET_VERIFICATION_EXISTING_BLOCKED" && n.relatedEntityId === cc.v);
+  check("W1. Los avisos quedan guardados en la campana de la administración, con tipo, entidad (la verificación) y texto propio",
+    bell.status === 200 && !!bellBlocked && bellBlocked.relatedEntityType === "caregiver_wallet_org_verification" && /fraude|impedimento/i.test(JSON.stringify(bellBlocked)), bellBlocked ?? bellItems.slice(0, 2));
+  const aff = await call("GET", `/organizations/${H}/wallet-verifications/${cc.v}/affected-assignments`, tAdminH);
+  const affShifts = ((aff.body.assignments ?? []) as Json[]).map((x) => x.shiftId);
+  check("W2. El aviso es identificable: cuidadora, motivo, si bloquea lo existente y los turnos futuros afectados (sin datos del documento)",
+    aff.status === 200 && aff.body.worker?.name === "Cuidadora sub-c" && aff.body.invalidationReason === "FRAUD_CONFIRMED" && aff.body.blocksExistingAssignments === true
+      && affShifts.includes(sc) && !JSON.stringify(aff.body).includes("storage") && /acreditación/.test(aff.body.notice ?? ""), aff.body);
+  const affB = await call("GET", `/organizations/${B}/wallet-verifications/${cc.v}/affected-assignments`, tAdminB);
+  const affW = await call("GET", `/organizations/${H}/wallet-verifications/${cc.v}/affected-assignments`, cc.token);
+  check("W3. Aislamiento del detalle: otra organización 404/403 y la propia cuidadora 403", [403, 404].includes(affB.status) && affW.status === 403, [affB.status, affW.status]);
+  const dupAll = (await q<{ n: string }>(`SELECT count(*) n FROM (SELECT user_id, notification_type, related_entity_id FROM notifications
+    WHERE notification_type IN ('WALLET_VERIFICATION_ASSIGNMENTS_AFFECTED','WALLET_VERIFICATION_EXISTING_BLOCKED') GROUP BY 1,2,3 HAVING count(*) > 1) d`)).rows[0].n;
+  check("W4. En todo el recorrido no hay ningún aviso administrativo duplicado (persona × tipo × verificación)", dupAll === "0", dupAll);
+
+  // ------------------------------------------------------------------------------- 15. Carreras sustitución ↔ revocación
+  const raceRows: Json[] = [];
+  for (let i = 0; i < 4; i++) {
+    const c = await caregiverWithVerification(`race-${i}`);
+    const shiftR = await homeShift();
+    const [sr, rr] = await Promise.all([substituteIn(shiftR, c), call("DELETE", `/me/wallet/grants/${c.grant}`, c.token)]);
+    const b = (await q<{ created: Date; inv: Date | null }>(`SELECT a.created_at created, v.invalidated_at inv FROM assignment_wallet_basis x JOIN assignments a ON a.id=x.assignment_id
+      JOIN caregiver_wallet_org_verifications v ON v.id = x.verification_id WHERE a.shift_id=$1 AND a.organization_worker_membership_id=$2`, [shiftR, c.owmH])).rows;
+    raceRows.push({ sr: sr.status, rr: rr.status, ok: rr.status === 204 && (sr.status === 201 ? b.length === 1 && (b[0].inv === null || b[0].inv >= b[0].created) : sr.status === 409 && b.length === 0) });
+  }
+  check("K4. 4 carreras sustitución ↔ revocación en hogares: o la suplencia entra antes (con base) o se rechaza; nunca una base posterior a la revocación", raceRows.every((r) => r.ok), raceRows);
+  process.stdout.write(`PERF ${JSON.stringify(perf)}\n`);
 
   // ------------------------------------------------------------------------------- 12. Higiene
   check("H1. Ningún 500 en todo el recorrido", errors500.length === 0, errors500);
