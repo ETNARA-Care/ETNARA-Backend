@@ -35,6 +35,7 @@ DROP FUNCTION IF EXISTS public.app_wallet_revoke_org_viewer_on_loss();
 DROP FUNCTION IF EXISTS public.app_wallet_org_viewers();
 DROP FUNCTION IF EXISTS public.app_wallet_set_org_viewer(uuid, boolean, text);
 DROP FUNCTION IF EXISTS public.app_wallet_org_issue_download(uuid, uuid);
+DROP FUNCTION IF EXISTS public.app_wallet_org_download_allowed(uuid, uuid, uuid);
 DROP FUNCTION IF EXISTS public.app_wallet_org_shared_credentials(uuid);
 DROP FUNCTION IF EXISTS public.app_wallet_access_log(integer);
 DROP FUNCTION IF EXISTS public.app_wallet_my_grants(integer);
@@ -56,6 +57,7 @@ DROP TABLE IF EXISTS public.caregiver_wallet_grants;
 
 DELETE FROM public.caregiver_wallet_events WHERE event IN ('GRANT_CREATED', 'GRANT_REVOKED', 'ORG_VIEWED', 'ORG_DOWNLOADED');
 DROP INDEX IF EXISTS public.caregiver_wallet_events_org_idx;
+DROP INDEX IF EXISTS public.caregiver_wallet_events_org_download_rate_idx;
 ALTER TABLE public.caregiver_wallet_events DROP CONSTRAINT IF EXISTS caregiver_wallet_events_event_check;
 ALTER TABLE public.caregiver_wallet_events ADD CONSTRAINT caregiver_wallet_events_event_check CHECK (event IN (
   'CREDENTIAL_CREATED', 'CREDENTIAL_UPDATED', 'CREDENTIAL_DELETED', 'CREDENTIAL_EXPIRED',

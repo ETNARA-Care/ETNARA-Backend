@@ -4,10 +4,10 @@ import { InvalidTenantContextError, MembershipNotActiveError } from "../../conte
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import { respondInternalError } from "../../observability/internalError.js";
 import { WalletError, isWalletEnabled } from "./caregiverWallet.service.js";
+import { streamSharedDocument } from "./walletSharedStream.js";
 import { accessLogLimit, uuidParam, walletGrantCreateSchema, walletViewerSchema } from "./caregiverWallet.validation.js";
 import {
   createGrant, getAccessLog, getMyGrants, listOrgViewers, listSharedCredentials, revokeGrant, revokeOrganization, setOrgViewer,
-  sharedDownloadUrl,
 } from "./walletSharing.service.js";
 
 /**
@@ -24,6 +24,7 @@ type Handler = (req: AuthenticatedRequest, res: Response) => Promise<void>;
 const route = (scope: string, handler: Handler) => async (req: AuthenticatedRequest, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   try { await handler(req, res); } catch (err) {
+    if (res.headersSent) { if (!res.destroyed) res.destroy(); return; }
     if (err instanceof WalletError) return void res.status(err.status).json({ error: err.code === "WALLET_NOT_AVAILABLE" ? "NOT_AVAILABLE" : err.code });
     if (err instanceof MembershipNotActiveError) return void res.status(403).json({ error: "FORBIDDEN" });
     if (err instanceof InvalidTenantContextError) return void res.status(400).json({ error: "INVALID_ID" });
@@ -79,11 +80,20 @@ router.get("/organizations/:orgId/workers/:workerId/shared-credentials", require
     res.status(200).json({ items: await listSharedCredentials(req.auth!.userId, p.data.orgId, p.data.workerId) });
   }));
 
-router.get("/organizations/:orgId/workers/:workerId/shared-credentials/:grantId/download-url", requireAuth, walletEnabled,
+// Descarga a través del backend (sin URL firmada ni clave del almacenamiento). La ruta antigua /download-url no
+// existe: una organización no puede obtener un enlace que sobreviva a una revocación.
+router.get("/organizations/:orgId/workers/:workerId/shared-credentials/:grantId/download", requireAuth, walletEnabled,
   route("org-wallet-shared-download", async (req, res) => {
     const p = orgWorker.extend({ grantId: z.string().uuid() }).safeParse(req.params);
     if (!p.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
-    res.status(200).json(await sharedDownloadUrl(req.auth!.userId, p.data.orgId, p.data.workerId, p.data.grantId));
+    try {
+      const outcome = await streamSharedDocument(res, { userId: req.auth!.userId, ...p.data });
+      if (outcome !== "COMPLETED") console.info(JSON.stringify({ event: "wallet_shared_stream_interrupted", outcome }));
+    } catch (err) {
+      if (err instanceof WalletError && err.code === "WALLET_DOWNLOAD_BUSY") res.setHeader("Retry-After", "5");
+      if (err instanceof WalletError && err.code === "WALLET_DOWNLOAD_RATE_LIMIT") res.setHeader("Retry-After", "3600");
+      throw err;
+    }
   }));
 
 // Personas autorizadas a ver la cartera compartida (solo administración; revocar funciona siempre).

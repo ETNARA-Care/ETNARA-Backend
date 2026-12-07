@@ -868,6 +868,7 @@
     "app_wallet_job_due_closures",
     "app_wallet_job_stale_uploads",
     "app_wallet_my_grants",
+    "app_wallet_org_download_allowed",
     "app_wallet_org_issue_download",
     "app_wallet_org_shared_credentials",
     "app_wallet_org_viewers",

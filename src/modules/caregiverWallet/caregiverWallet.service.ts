@@ -43,6 +43,7 @@ const ERROR_STATUS: Record<string, number> = {
   WALLET_VIEWER_NOT_MANAGER: 404,
   WALLET_VIEWER_NAME_REQUIRED: 400,
   WALLET_ORG_INACTIVE: 403,
+  WALLET_DOWNLOAD_RATE_LIMIT: 429,
 };
 
 export class WalletError extends Error {

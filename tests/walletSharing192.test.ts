@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { Readable, Writable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createHash } from "node:crypto";
 import { RESTRICTED_NOTICE, walletGrantCreateSchema, walletViewerSchema } from "../src/modules/caregiverWallet/caregiverWallet.validation.js";
+import { DownloadLimiter } from "../src/modules/caregiverWallet/walletDownloadLimiter.js";
+import { GuardedStream, StreamAbort } from "../src/modules/caregiverWallet/walletStreamGuard.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const m192 = read("migrations/192_caregiver_wallet_sharing_consent.sql");
@@ -10,6 +15,7 @@ const routes = read("src/modules/caregiverWallet/walletSharing.routes.ts");
 const service = read("src/modules/caregiverWallet/walletSharing.service.ts");
 const notifications = read("src/modules/notifications/notifications.service.ts");
 const app = read("src/app.ts");
+const stream = read("src/modules/caregiverWallet/walletSharedStream.ts");
 const manifest = JSON.parse(read("src/config/runtimePrivileges.generated.json")) as { tables: Record<string, string[]>; functions: string[] };
 const fnBody = (name: string) => {
   const start = m192.indexOf(`FUNCTION public.${name}(`);
@@ -105,6 +111,10 @@ describe("192: ajustes de Rafa (6-dic, 22:34)", () => {
   it("nombre profesional obligatorio al autorizar, copiado en cada vista y descarga y visible para el cuidador; nunca el correo", () => {
     expect(fnBody("app_wallet_set_org_viewer")).toContain("WALLET_VIEWER_NAME_REQUIRED");
     expect(fnBody("app_wallet_org_issue_download")).toContain("actor_name");
+    expect(fnBody("app_wallet_org_issue_download")).toContain("'delivery', 'backend_stream'");
+    expect(fnBody("app_wallet_org_issue_download")).toContain("WALLET_DOWNLOAD_RATE_LIMIT");
+    expect(fnBody("app_wallet_org_download_allowed")).toContain("g.revoked_at IS NULL");
+    expect(fnBody("app_wallet_org_download_allowed")).toContain("app_wallet_org_operational");
     expect(fnBody("app_wallet_access_log")).toContain("e.actor_name");
     expect(fnBody("app_wallet_access_log")).not.toMatch(/email|actor_user_id/);
     const ok = { membershipId: crypto.randomUUID(), authorized: true, professionalName: "Lcda. María Rivera" };
@@ -121,17 +131,19 @@ describe("192: rutas y servicio", () => {
     expect(app).toContain("app.use(walletSharingRoutes)");
     expect(routes).toMatch(/router\.post\("\/me\/wallet\/grants", requireAuth, walletEnabled/);
     expect(routes).toMatch(/shared-credentials", requireAuth, walletEnabled/);
-    expect(routes).toMatch(/download-url", requireAuth, walletEnabled/);
+    expect(routes).toMatch(/shared-credentials\/:grantId\/download", requireAuth, walletEnabled/);
+    expect(routes).not.toMatch(/router\.\w+\("[^"]*download-url/);
     expect(routes).toMatch(/router\.delete\("\/me\/wallet\/grants\/:grantId", requireAuth, route/);
     expect(routes).toMatch(/router\.delete\("\/me\/wallet\/grants", requireAuth, route/);
     expect(routes).toMatch(/router\.get\("\/me\/wallet\/grants", requireAuth, route/);
   });
-  it("el servicio no lee las tablas de la cartera con contexto de organización ni devuelve la clave del almacenamiento", () => {
-    const tenantBlocks = [...service.matchAll(/withTenantContext\([^]*?\n\}/g)].map((x) => x[0]).join("\n");
+  it("el servicio no lee las tablas de la cartera con contexto de organización ni firma URLs para las organizaciones", () => {
+    const tenantBlocks = [...(service + stream).matchAll(/withTenantContext\([^]*?\n\}/g)].map((x) => x[0]).join("\n");
     expect(tenantBlocks).not.toMatch(/(FROM|JOIN)\s+caregiver_wallet_/);
-    expect(service).toContain('disposition: "attachment"');
-    expect(service).not.toMatch(/storageKey|key: row\.storage_key/);
-    expect(service).toContain("return { url, expiresInSeconds: WALLET_DOWNLOAD_URL_SECONDS }");
+    expect(service).not.toMatch(/createPrivateDownloadUrl|getSignedUrl/);
+    expect(stream).not.toMatch(/createPrivateDownloadUrl|getSignedUrl|storageKey[^)]*res\.|json\(/);
+    expect(stream).toContain("openPrivateObjectStream(file.storageKey, abort.signal)");
+    expect(stream).toContain("await pipeline(source.body as Readable, guard, res, { signal: abort.signal })");
   });
   it("el manifiesto de permisos incluye las funciones nuevas", () => {
     for (const f of ["app_wallet_grant", "app_wallet_revoke_grant", "app_wallet_revoke_organization", "app_wallet_access_log", "app_wallet_my_grants",
@@ -160,5 +172,71 @@ describe("192: reversión", () => {
     expect(rollback).toContain("'VERSION_PRUNED', 'ALERT_CREATED', 'CLOSURE_REQUESTED', 'CLOSURE_CANCELLED', 'CLOSURE_COMPLETED'));");
     expect(rollback).not.toMatch(/DELETE FROM public\.audit_log/);
     expect(rollback).toContain("DELETE FROM schema_migrations WHERE filename = '192_caregiver_wallet_sharing_consent.sql'");
+  });
+});
+
+describe("192: descarga a través del backend (opción B)", () => {
+  const data = Buffer.concat(Array.from({ length: 20 }, (_, i) => Buffer.alloc(64 * 1024, String(i % 10))));
+  const sha = createHash("sha256").update(data).digest("hex");
+  async function run(opts: { size?: number; sha?: string; allowed: () => Promise<boolean>; recheckMs?: number }) {
+    const out: Buffer[] = [];
+    const sink = new Writable({ write(c, _e, cb) { out.push(c as Buffer); cb(); } });
+    const src = Readable.from((function* () { for (let i = 0; i < data.length; i += 64 * 1024) yield data.subarray(i, i + 64 * 1024); })());
+    let error: unknown = null;
+    try {
+      await pipeline(src, new GuardedStream({ expectedSize: opts.size ?? data.length, expectedSha256: opts.sha ?? sha, stillAllowed: opts.allowed, recheckMs: opts.recheckMs }), sink);
+    } catch (e) { error = e; }
+    return { bytes: Buffer.concat(out), error };
+  }
+  it("entrega el archivo exacto cuando todo sigue permitido (comprobación final incluida)", async () => {
+    let calls = 0;
+    const r = await run({ allowed: async () => { calls += 1; return true; }, recheckMs: 0 });
+    expect(r.error).toBeNull();
+    expect(r.bytes.equals(data)).toBe(true);
+    expect(calls).toBeGreaterThanOrEqual(21); // una por fragmento + la final
+  });
+  it("si se revoca a mitad, corta con REVOKED y nunca entrega el final", async () => {
+    let n = 0;
+    const r = await run({ allowed: async () => (n += 1) < 5, recheckMs: 0 });
+    expect(r.error).toBeInstanceOf(StreamAbort);
+    expect((r.error as StreamAbort).reason).toBe("REVOKED");
+    expect(r.bytes.length).toBeLessThan(data.length);
+  });
+  it("una revocación justo antes del final retiene el último fragmento", async () => {
+    let calls = 0;
+    const r = await run({ allowed: async () => { calls += 1; return false; }, recheckMs: 60_000 }); // solo llega a la comprobación final
+    expect(calls).toBe(1);
+    expect((r.error as StreamAbort).reason).toBe("REVOKED");
+    expect(r.bytes.length).toBe(data.length - 64 * 1024);
+  });
+  it("hash distinto → INTEGRITY sin el último fragmento; tamaño distinto → LENGTH", async () => {
+    const bad = await run({ sha: "0".repeat(64), allowed: async () => true });
+    expect((bad.error as StreamAbort).reason).toBe("INTEGRITY");
+    expect(bad.bytes.length).toBe(data.length - 64 * 1024);
+    const short = await run({ size: data.length + 1, allowed: async () => true });
+    expect((short.error as StreamAbort).reason).toBe("LENGTH");
+    const long = await run({ size: 1000, allowed: async () => true });
+    expect((long.error as StreamAbort).reason).toBe("LENGTH");
+  });
+  it("cabeceras: attachment seguro, sin caché, nosniff, CSP sandbox, sin Referer (comprobadas también por HTTP en el verificador D5/D6)", () => {
+    expect(stream).toContain('res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private, max-age=0")');
+    expect(stream).toContain('res.setHeader("Pragma", "no-cache")');
+    expect(stream).toContain('res.setHeader("Expires", "0")');
+    expect(stream).toContain('res.setHeader("X-Content-Type-Options", "nosniff")');
+    expect(stream).toContain(`res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox")`);
+    expect(stream).toContain('res.setHeader("Referrer-Policy", "no-referrer")');
+    expect(stream).toMatch(/replace\(\/\["\\\\;\\r\\n\]\/g, "_"\)/);
+  });
+  it("cupos: 2 por persona y 8 en total; liberar es idempotente", () => {
+    const l = new DownloadLimiter(3, 2);
+    const a1 = l.tryAcquire("a"), a2 = l.tryAcquire("a");
+    expect(a1 && a2).toBeTruthy();
+    expect(l.tryAcquire("a")).toBeNull();
+    const b1 = l.tryAcquire("b");
+    expect(b1).toBeTruthy();
+    expect(l.tryAcquire("c")).toBeNull(); // total lleno
+    a1!(); a1!();
+    expect(l.stats()).toEqual({ active: 2, users: 2 });
+    expect(l.tryAcquire("c")).toBeTruthy();
   });
 });

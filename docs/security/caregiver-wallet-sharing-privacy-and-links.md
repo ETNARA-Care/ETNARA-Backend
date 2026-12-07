@@ -1,7 +1,7 @@
 # Cartera compartida (192 · PR 3a): privacidad del registro de accesos, invalidación de enlaces y bloqueantes de activación
 
 Fecha: 6-dic-2026. Estado: CAREGIVER_WALLET y CAREGIVER_WALLET_JOB **apagados**; WALLET_SHARING **sin aprobación legal**.
-Este documento responde a los puntos 3, 4 y 5 de los ajustes que pidió Rafa el 6-dic-2026 (22:34).
+Este documento responde a los puntos 3, 4 y 5 de los ajustes que pidió Rafa el 6-dic-2026 (22:34) y a la aprobación de la opción B del 7-dic-2026 (05:15).
 
 ## 1. Quién consultó o descargó mis documentos (punto 3)
 
@@ -32,30 +32,70 @@ Este documento responde a los puntos 3, 4 y 5 de los ajustes que pidió Rafa el 
 | Base legal | Pendiente de revisión legal. Debe cubrir el aviso al personal (contrato o política interna de la organización) y la mención en el texto WALLET_SHARING de que la cuidadora verá quién accede. |
 | Alternativa más restrictiva | Mostrar solo el rol (diseño anterior). Se descartó por la decisión de Rafa: con el rol solo, la cuidadora no puede identificar a quien accedió. |
 
+Estado (7-dic-2026): Rafa decidió **mantener** la visibilidad del nombre profesional, sujeta a aprobación legal.
+
 Recomendación para la revisión legal: que el texto WALLET_SHARING diga que la cuidadora verá el nombre profesional,
 la organización, el rol y la fecha de cada acceso, y que las organizaciones informen a su personal en su política
 interna.
 
-## 2. Invalidar al instante los enlaces de descarga después de revocar (punto 4)
+## 2. Descarga a través del backend (opción B, aprobada por Rafa el 7-dic-2026)
 
-**No se modificó el mecanismo actual.** Estas son las opciones para que Rafa decida.
+### Decisión
+El 6-dic se evaluaron cuatro opciones: A, bajar la vigencia; B, descarga a través del backend; C, cambiar la clave del
+objeto; D, token de un solo uso. Rafa aprobó **B** el 7-dic. Las organizaciones **ya no reciben URLs firmadas ni
+claves del almacenamiento**: la ruta `/download-url` desapareció y la única es
+`GET /organizations/:orgId/workers/:workerId/shared-credentials/:grantId/download`.
+La descarga de la cuidadora sobre sus propios documentos no cambia: sigue con su URL firmada de 60 s.
 
-Hoy funciona así: tras comprobar todo en la base, la API firma una URL de S3 válida 60 s, en modo attachment. Una
-revocación impide emitir URLs nuevas al instante (comprobado en la prueba X2 con 12 carreras revocación ↔
-descarga). Pero una URL que ya se emitió sigue sirviendo el archivo hasta que caduca, como máximo 60 s después.
-S3 no permite anular una URL firmada concreta.
+### Cómo funciona (`walletSharedStream.ts`, `walletStreamGuard.ts`)
+1. La base autoriza y audita (`app_wallet_org_issue_download`): cartera encendida, organización operativa, persona
+   autorizada con rol de gestión, relación laboral activa, concesión activa con alcance DOCUMENT, tipo habilitado,
+   sin cierre pendiente y versión vigente. Aplica además el tope de 60 descargas por persona y hora.
+2. El backend lee el objeto de S3 en streaming y lo reenvía. El búfer máximo medido es de 192–256 KiB por
+   transmisión, frente a 8 MiB del archivo de prueba: nunca carga el archivo entero.
+3. Durante el envío, repite la comprobación completa (`app_wallet_org_download_allowed`) como mucho cada 250 ms.
+4. El último fragmento se retiene hasta que el sha256 coincide con el guardado al subir **y** una comprobación final
+   confirma que el acceso sigue vigente. Si se revoca durante la descarga, la transmisión se corta y el archivo nunca
+   llega completo (el Content-Length no se cumple).
+5. Sin caché: `Cache-Control: no-store, no-cache, must-revalidate, private, max-age=0`, `Pragma: no-cache`,
+   `Expires: 0`, `Surrogate-Control: no-store`, `X-Content-Type-Options: nosniff`, CSP `default-src 'none'; sandbox`,
+   `Referrer-Policy: no-referrer`, attachment con nombre seguro (RFC 6266/5987).
+6. Recursos: 2 transmisiones simultáneas por persona y 8 por proceso (si se superan, 429 `WALLET_DOWNLOAD_BUSY` con
+   Retry-After). 120 s como máximo por transmisión. Si el cliente se va, se corta también la lectura de S3. Cada corte
+   queda en el log solo con el motivo, sin identificadores ni claves.
 
-| Opción | Cómo funciona | Invalida al instante | Costo e infraestructura | Riesgos y trabajo |
-|---|---|---|---|---|
-| A. Bajar la vigencia (p. ej. 15 s) | Mismo mecanismo, con menos vigencia | No (la ventana baja de 60 a 15 s) | Ninguno | Descargas lentas en móvil podrían fallar si el enlace caduca antes de empezar. Cambio de una línea. |
-| B. **Descarga a través del backend** (recomendada) | La organización pide `GET …/download`. El backend comprueba la concesión en la base y transmite el archivo desde S3 en la misma petición. No hay URL firmada para la organización | **Sí**: cada byte pasa por una comprobación que se hizo en esa misma petición. Una revocación posterior corta la siguiente descarga | Sin servicios nuevos. El tráfico pasa por el backend en Railway (archivos ≤ 10 MB). Su costo de salida es marginal con el uso esperado, pero **no es cero**: depende del volumen y hay que confirmarlo con la tarifa vigente de Railway | Hay que cuidar la memoria (transmitir el flujo, sin cargar el archivo entero), los tiempos de espera y las descargas parciales. La cuidadora puede seguir usando su URL firmada. ≈ 1 día con pruebas. |
-| C. Cambiar la clave del objeto al revocar | Al revocar con alcance DOCUMENT, se copia el objeto a una clave nueva y se borra la anterior. Las URLs ya emitidas apuntan a una clave que ya no existe y dan 404 | **Sí**, en cuanto termina la copia (segundos) | Sin infraestructura. Una copia y un borrado en S3 por revocación (costo despreciable) | La revocación depende de S3: si S3 falla, queda pendiente y hace falta una cola con reintentos. Afecta también a las URLs vigentes de la propia cuidadora. Requiere concurrencia cuidadosa con subidas y podas. ≈ 1,5 días. |
-| D. Token de un solo uso + URL de 5–10 s | La API devuelve un token opaco guardado en la base. Al canjearlo se vuelve a comprobar la concesión y se emite una URL de muy corta vigencia | No (ventana de 5–10 s) | Ninguno | Añade un paso y una tabla. Mejora poco respecto de A. |
+### Ventana residual
+- Antes de la revocación: una descarga ya autorizada que termina antes de que la revocación se confirme se entrega
+  (es anterior). Comprobado en X2 con 12 carreras.
+- Durante la descarga: se corta en ≤ 250 ms más lo que ya esté en los búferes de red. El último fragmento nunca sale.
+  Comprobado en X5.
+- Después: toda solicitud se niega antes de transmitir nada (X6).
 
-Recomendación: **B**, porque es la única que corta al instante sin depender de operaciones en S3 al revocar, y no
-añade servicios ni suscripciones. Su único costo variable es el tráfico de salida de Railway, que habría que
-confirmar. Si se quiere costo variable cero, la alternativa es **A** (15 s) y documentar la ventana residual en el
-texto legal.
+### Estimación de impacto económico (tarifas de Railway consultadas el 7-dic-2026)
+- La salida de un **servicio** hacia internet cuesta **$0.05/GB**. Las operaciones y la salida de los **buckets** de
+  Railway son gratuitas. Antes, la organización descargaba directo del bucket con la URL firmada: costo de salida
+  cero si el almacenamiento es un bucket de Railway. Con B, cada documento sale por el backend y se cobra como salida
+  del servicio. **El costo nuevo es exactamente ese tráfico.**
+- Supuesto: 1 MB por documento en promedio (certificados en PDF de 0,2–2 MB; imágenes re-codificadas de hasta
+  4000 px). El máximo es 10 MB por archivo.
+
+| Escenario | Descargas/mes | Tráfico | Costo/mes |
+|---|---|---|---|
+| Piloto: 5 organizaciones, 250 cuidadoras, 3 documentos, 2 descargas/mes | 1.500 | ≈ 1,5 GB | ≈ $0,08 |
+| Crecimiento: 50 organizaciones, 5.000 cuidadoras, 3 documentos, 3 descargas/mes | 45.000 | ≈ 45 GB | ≈ $2,25 |
+| Crecimiento con todos los archivos en 10 MB (peor caso realista) | 45.000 | ≈ 450 GB | ≈ $22,50 |
+| Abuso de una persona autorizada, al tope de 60/h con archivos de 10 MB | 1.440/día | ≈ 14 GB/día | ≈ $0,72/día por persona |
+
+- CPU y memoria: ~0,2 MB por transmisión (máx. 8 simultáneas ≈ 2 MB) y un sha256 de 10 MB en decenas de ms.
+  Despreciable (< $0,01/mes en estos escenarios).
+- Base de datos: una autorización más una comprobación cada 250 ms durante el envío. Despreciable.
+- No añade servicios, suscripciones ni cambios en Railway. El consumo cuenta contra el crédito incluido en el plan.
+- Limitación: no se verificó en Railway qué almacenamiento usa la cartera (no se leen variables de producción). Si
+  no fuera un bucket de Railway, la salida desde ese proveedor ya existía con las URLs firmadas, y B solo añade la
+  salida del servicio.
+- Precaución: no se puede poner un límite de gasto por descarga. El tope de 60/h por persona acota el abuso y la
+  revocación de la autorización lo corta. Recomendado: revisar la métrica de salida de red en Railway el primer
+  mes después de encender.
 
 ## 3. Bloqueantes para encender CAREGIVER_WALLET (punto 5)
 
@@ -68,6 +108,6 @@ Todos siguen pendientes y son obligatorios antes de activar la cartera o el acce
    - el alcance METADATA para vinculaciones nuevas;
    - Ley 300 y antecedentes: si se pueden guardar y compartir y con qué retención (hoy siguen apagados en el catálogo);
    - la conservación del registro de accesos y de las concesiones;
-   - la ventana residual de los enlaces, o la decisión de adoptar la opción B.
+   - la visibilidad del nombre profesional (se mantiene, sujeta a aprobación legal, por decisión de Rafa del 7-dic).
 3. Respaldo verificado antes de encender, CAREGIVER_WALLET_JOB activado en el backend y cupo de Resend para los avisos.
 4. Autorización expresa de Rafa para el merge, el despliegue y cada interruptor.

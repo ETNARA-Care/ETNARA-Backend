@@ -1,9 +1,8 @@
 import { sql } from "kysely";
 import type { z } from "zod";
 import { withTenantContext, withUserContext } from "../../context/tenantContext.js";
-import { createPrivateDownloadUrl } from "../storage/objectStorage.js";
 import { WalletError, iso, isoDay, isWalletEnabled, mapDbError } from "./caregiverWallet.service.js";
-import { RESTRICTED_NOTICE, WALLET_DOWNLOAD_URL_SECONDS, type walletGrantCreateSchema, type walletViewerSchema } from "./caregiverWallet.validation.js";
+import { RESTRICTED_NOTICE, type walletGrantCreateSchema, type walletViewerSchema } from "./caregiverWallet.validation.js";
 
 /**
  * 192 · PR 3a: el cuidador comparte credenciales de su cartera con una organización y lo retira cuando quiere.
@@ -11,7 +10,8 @@ import { RESTRICTED_NOTICE, WALLET_DOWNLOAD_URL_SECONDS, type walletGrantCreateS
  * Cuidador: withUserContext (sin organización). Organización: withTenantContext. En ambos casos TODA decisión de
  * acceso la toma la base en funciones SECURITY DEFINER (dueño, interruptor, consentimiento aprobado, relación laboral
  * activa, persona autorizada con rol de gestión, concesión activa, tipo habilitado). Este archivo solo traduce.
- * Nunca devuelve la clave del almacenamiento; la descarga es una URL firmada de 60 s en modo attachment.
+ * Nunca devuelve la clave del almacenamiento ni URLs firmadas: la organización descarga a través del backend
+ * (walletSharedStream.ts, que autoriza con withTenantContext, transmite y repite las comprobaciones).
  */
 
 async function ownerWorker(trx: Parameters<Parameters<typeof withUserContext>[1]>[0]): Promise<string> {
@@ -113,23 +113,6 @@ export async function listSharedCredentials(userId: string, organizationId: stri
       }));
     } catch (error) { mapDbError(error); }
   });
-}
-
-export async function sharedDownloadUrl(userId: string, organizationId: string, workerId: string, grantId: string) {
-  const row = await withTenantContext({ userId, organizationId }, async (trx) => {
-    try {
-      const r = await sql<{ storage_key: string; original_filename: string; content_type: string }>`
-        SELECT storage_key, original_filename, content_type FROM public.app_wallet_org_issue_download(${workerId}::uuid, ${grantId}::uuid)`.execute(trx);
-      return r.rows[0];
-    } catch (error) { mapDbError(error); }
-  });
-  try {
-    const url = await createPrivateDownloadUrl(row.storage_key, row.original_filename, row.content_type,
-      { expiresInSeconds: WALLET_DOWNLOAD_URL_SECONDS, disposition: "attachment" });
-    return { url, expiresInSeconds: WALLET_DOWNLOAD_URL_SECONDS };
-  } catch {
-    throw new WalletError("STORAGE_UNAVAILABLE", 503);
-  }
 }
 
 export async function listOrgViewers(userId: string, organizationId: string) {

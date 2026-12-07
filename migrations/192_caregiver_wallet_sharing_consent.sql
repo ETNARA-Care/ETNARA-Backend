@@ -102,6 +102,8 @@ ALTER TABLE public.caregiver_wallet_events ADD CONSTRAINT caregiver_wallet_event
   'UPLOAD_STARTED', 'DOCUMENT_UPLOADED', 'UPLOAD_ABORTED', 'DOCUMENT_DOWNLOADED', 'DOCUMENT_DELETED',
   'VERSION_PRUNED', 'ALERT_CREATED', 'CLOSURE_REQUESTED', 'CLOSURE_CANCELLED', 'CLOSURE_COMPLETED',
   'GRANT_CREATED', 'GRANT_REVOKED', 'ORG_VIEWED', 'ORG_DOWNLOADED'));
+CREATE INDEX IF NOT EXISTS caregiver_wallet_events_org_download_rate_idx ON public.caregiver_wallet_events (actor_user_id, created_at)
+  WHERE event = 'ORG_DOWNLOADED';
 CREATE INDEX IF NOT EXISTS caregiver_wallet_events_org_idx ON public.caregiver_wallet_events (worker_id, organization_id, created_at)
   WHERE organization_id IS NOT NULL;
 
@@ -464,10 +466,39 @@ BEGIN
 END;
 $$;
 
--- Descarga de la organización: solo con alcance DOCUMENT y solo la versión vigente; queda auditada. FOR SHARE espera a
--- una revocación en curso y vuelve a evaluar la fila: una concesión revocada ya no emite nada.
+-- Comprobación completa de una descarga de la organización (sin registrar nada). La usan la autorización inicial y
+-- las comprobaciones que el backend repite DURANTE el streaming: si algo deja de cumplirse (revocación, fin de la
+-- relación laboral, organización suspendida, persona sin autorización, tipo apagado, cartera apagada, nueva versión
+-- del archivo), la transmisión se corta y el último fragmento nunca sale.
+CREATE OR REPLACE FUNCTION public.app_wallet_org_download_allowed(p_worker uuid, p_grant uuid, p_file uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
+AS $$
+  SELECT public.app_platform_feature_enabled('CAREGIVER_WALLET')
+     AND public.app_wallet_org_operational(NULLIF(current_setting('app.current_org_id', true), '')::uuid)
+     AND public.app_wallet_org_actor_role() IS NOT NULL
+     AND EXISTS (
+       SELECT 1
+         FROM public.caregiver_wallet_grants g
+         JOIN public.caregiver_wallet_credentials c ON c.id = g.credential_id AND c.worker_id = g.worker_id
+         JOIN public.credential_types t ON t.id = c.credential_type_id AND t.wallet_enabled
+         JOIN public.organization_worker_memberships owm
+           ON owm.worker_id = g.worker_id AND owm.organization_id = g.organization_id AND owm.status = 'active'
+        WHERE g.id = p_grant AND g.worker_id = p_worker AND g.scope = 'DOCUMENT' AND g.revoked_at IS NULL
+          AND g.organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
+          AND NOT EXISTS (SELECT 1 FROM public.caregiver_account_closures x WHERE x.worker_id = p_worker AND x.status = 'pending')
+          AND p_file = (SELECT f.id FROM public.caregiver_wallet_files f
+                         WHERE f.credential_id = c.id AND f.worker_id = p_worker AND f.status = 'active'
+                         ORDER BY f.version DESC LIMIT 1))
+$$;
+
+-- Autorización de una descarga de la organización: solo con alcance DOCUMENT y solo la versión vigente; queda
+-- auditada. Devuelve la ubicación interna al BACKEND, que transmite el archivo él mismo: la organización nunca recibe
+-- una URL firmada ni la clave del almacenamiento. FOR SHARE espera a una revocación en curso y vuelve a evaluar la
+-- fila: una concesión revocada ya no autoriza nada.
+DROP FUNCTION IF EXISTS public.app_wallet_org_issue_download(uuid, uuid);
 CREATE OR REPLACE FUNCTION public.app_wallet_org_issue_download(p_worker uuid, p_grant uuid)
-RETURNS TABLE (storage_key text, original_filename text, content_type text)
+RETURNS TABLE (file_id uuid, storage_key text, original_filename text, content_type text, size_bytes bigint, sha256 text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public
 AS $$
 DECLARE
@@ -488,6 +519,12 @@ BEGIN
     RAISE EXCEPTION 'WALLET_ORG_VIEWER_REQUIRED' USING ERRCODE = '42501';
   END IF;
   v_name := public.app_wallet_org_actor_name();
+  -- Tope de costo y abuso: 60 descargas por persona y hora (máximo teórico ~600 MB/h por persona con archivos de 10 MB).
+  IF (SELECT count(*) FROM public.caregiver_wallet_events e
+       WHERE e.actor_user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+         AND e.event = 'ORG_DOWNLOADED' AND e.created_at > now() - interval '1 hour') >= 60 THEN
+    RAISE EXCEPTION 'WALLET_DOWNLOAD_RATE_LIMIT' USING ERRCODE = 'P0001';
+  END IF;
   SELECT x.id, x.credential_id, x.scope INTO g FROM public.caregiver_wallet_grants x
    WHERE x.id = p_grant AND x.worker_id = p_worker AND x.organization_id = v_org AND x.revoked_at IS NULL
      FOR SHARE;
@@ -502,7 +539,7 @@ BEGIN
   IF g.scope <> 'DOCUMENT' THEN
     RAISE EXCEPTION 'WALLET_GRANT_SCOPE_METADATA' USING ERRCODE = '42501';
   END IF;
-  SELECT x.id, x.storage_key, x.original_filename, x.content_type INTO f FROM public.caregiver_wallet_files x
+  SELECT x.id, x.storage_key, x.original_filename, x.content_type, x.size_bytes, x.sha256 INTO f FROM public.caregiver_wallet_files x
    WHERE x.credential_id = g.credential_id AND x.worker_id = p_worker AND x.status = 'active'
    ORDER BY x.version DESC LIMIT 1;
   IF NOT FOUND THEN
@@ -510,8 +547,8 @@ BEGIN
   END IF;
   INSERT INTO public.caregiver_wallet_events (worker_id, actor_user_id, event, credential_id, file_id, organization_id, actor_role, actor_name, detail)
   VALUES (p_worker, NULLIF(current_setting('app.current_user_id', true), '')::uuid, 'ORG_DOWNLOADED', g.credential_id, f.id,
-          v_org, v_role, v_name, jsonb_build_object('grantId', p_grant, 'scope', g.scope));
-  RETURN QUERY SELECT f.storage_key, f.original_filename, f.content_type;
+          v_org, v_role, v_name, jsonb_build_object('grantId', p_grant, 'scope', g.scope, 'delivery', 'backend_stream'));
+  RETURN QUERY SELECT f.id, f.storage_key, f.original_filename, f.content_type, f.size_bytes, f.sha256;
 END;
 $$;
 
@@ -770,6 +807,7 @@ BEGIN
     'public.app_wallet_my_grants(integer)',
     'public.app_wallet_org_shared_credentials(uuid)',
     'public.app_wallet_org_issue_download(uuid, uuid)',
+    'public.app_wallet_org_download_allowed(uuid, uuid, uuid)',
     'public.app_wallet_set_org_viewer(uuid, boolean, text)',
     'public.app_wallet_org_viewers()'
   ] LOOP

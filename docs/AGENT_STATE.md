@@ -1,5 +1,15 @@
 # ETNARA Agent State
 
+## 2026-12-07 (05:15) — 192 · opción B aprobada: descarga de documentos compartidos a través del backend
+
+- Rafa aprobó la opción B. Las organizaciones ya no reciben URLs firmadas ni claves: la ruta /download-url se eliminó y la nueva es GET /organizations/:orgId/workers/:workerId/shared-credentials/:grantId/download (walletSharedStream.ts + walletStreamGuard.ts + walletDownloadLimiter.ts; objectStorage.openPrivateObjectStream).
+- 192: app_wallet_org_issue_download devuelve al backend file_id, storage_key, tamaño y sha256 (se recrea con DROP por el cambio de tipo; auditoría con delivery=backend_stream). Nueva app_wallet_org_download_allowed (comprobación completa sin registrar) que el backend repite cada ≤250 ms durante el envío. Tope en la base de 60 descargas por persona y hora (WALLET_DOWNLOAD_RATE_LIMIT, 429). Índice parcial para ese conteo.
+- Streaming con búfer acotado (medido 192–256 KiB por transmisión con archivos de 8 MiB). El último fragmento se retiene hasta verificar sha256 y una comprobación final. Sin caché: no-store, no-cache, private, max-age=0, Pragma, Expires, nosniff, CSP sandbox, no-referrer. Cupos de 2 por persona y 8 por proceso (429 WALLET_DOWNLOAD_BUSY); 120 s máximo; se corta S3 si el cliente se va.
+- Costo: salida de servicio de Railway a $0.05/GB (los buckets no cobran salida). Estimado ≈ $0,08/mes en piloto y ≈ $2,25/mes con 50 organizaciones (≈ $22,50 si todos los archivos fueran de 10 MB). Detalle en docs/security/caregiver-wallet-sharing-privacy-and-links.md §2.
+- Nombre profesional visible: se mantiene, sujeto a aprobación legal. Antivirus y aprobaciones legales siguen siendo bloqueantes.
+- Pruebas: verifyCaregiverWalletSharing192 59/59 tres veces seguidas. Nuevas: D5–D7 (streaming, sin caché, sin URL), S3, X3 (4 simultáneas íntegras), X4 (cupo 429), X5 (revocar a mitad corta), X6, X7 (cupos liberados), X8 (memoria), X9 (tope 60/h). X2 corregida: compara con el fin real de la revocación. Rollback 192 4/4; 191 46/46; rollback 191 4/4; 190 58/58; suite 1018; tsc; manifiesto (+app_wallet_org_download_allowed).
+- Sigue sin autorizar: merge, despliegue, Railway, interruptores, PR 3b.
+
 ## 2026-12-06 (22:34) — 192 · ajustes pedidos por Rafa antes del merge del PR #313
 
 - Organización suspendida (status) o archivada (archived_at): ningún acceso. Ver, descargar, conceder y autorizar se niegan con WALLET_ORG_INACTIVE (app_wallet_org_operational dentro de app_wallet_org_actor_role y comprobación explícita en cada función). Se bloquea sin revocar: al reactivarla vuelve lo concedido. La organización desaparece de la lista para compartir.

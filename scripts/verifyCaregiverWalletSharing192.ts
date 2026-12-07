@@ -196,7 +196,7 @@ async function main() {
   const off = [
     await call("POST", "/me/wallet/grants", tAna, { credentialId: randomUUID(), organizationId: A, scope: "DOCUMENT", consentVersion: "2026-12-borrador" }),
     await call("GET", `/organizations/${A}/workers/${anaW}/shared-credentials`, tAdminA),
-    await call("GET", `/organizations/${A}/workers/${anaW}/shared-credentials/${fakeGrant}/download-url`, tAdminA),
+    await call("GET", `/organizations/${A}/workers/${anaW}/shared-credentials/${fakeGrant}/download`, tAdminA),
     await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio" }),
   ];
   const offDb = [await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_shared_credentials($1)`, [anaW], A),
@@ -326,18 +326,28 @@ async function main() {
       && meta.issuingEntityName === "Emisor Ficticio" && meta.type?.code === "BLS" && bItem?.scope === "METADATA" && bItem.document === null
       && !JSON.stringify(m.raw.adminA.body).includes("wallet/") && m.raw.adminA.cache === "no-store", { doc, meta, bItem });
 
-  const dl = await call("GET", `${listPath(A)}/${grantA1}/download-url`, tAdminA);
-  const dlRes = dl.body.url ? await realFetch(dl.body.url) : null;
-  const dlBody = dlRes ? Buffer.from(await dlRes.arrayBuffer()) : Buffer.alloc(0);
-  const dlMeta = await call("GET", `${listPath(A)}/${grantA2}/download-url`, tAdminA);
-  const dlB = await call("GET", `${listPath(B)}/${grantB1}/download-url`, tAdminB);
-  const dlCross = await call("GET", `${listPath(B)}/${grantA1}/download-url`, tAdminB);
-  const dlUnauth = await call("GET", `${listPath(A)}/${grantA1}/download-url`, tAdminA2);
-  const dlWrongWorker = await call("GET", `${listPath(A, beaW)}/${grantA1}/download-url`, tAdminA);
-  check("D5. Descarga: solo DOCUMENT, la versión vigente, URL de 60 s en modo attachment; METADATA 403; otra organización o cuidadora 404; no autorizada 403",
-    dl.status === 200 && dl.body.expiresInSeconds === 60 && /X-Amz-Expires=60\b/.test(dl.body.url) && /attachment/.test(dlRes?.headers.get("content-disposition") ?? "") && dlBody.equals(v2)
-      && dlMeta.status === 403 && dlMeta.body.error === "WALLET_GRANT_SCOPE_METADATA" && dlB.status === 403 && dlCross.status === 404 && dlUnauth.status === 403 && dlWrongWorker.status === 404,
-    [dl.status, dlMeta.status, dlB.status, dlCross.status, dlUnauth.status, dlWrongWorker.status]);
+  const dlRes = await realFetch(`${base}${listPath(A)}/${grantA1}/download`, { headers: { Authorization: `Bearer ${tAdminA}` } });
+  const dlBody = Buffer.from(await dlRes.arrayBuffer());
+  const h = (k: string) => dlRes.headers.get(k) ?? "";
+  const oldRoute = await call("GET", `${listPath(A)}/${grantA1}/download-url`, tAdminA);
+  const dlMeta = await call("GET", `${listPath(A)}/${grantA2}/download`, tAdminA);
+  const dlB = await call("GET", `${listPath(B)}/${grantB1}/download`, tAdminB);
+  const dlCross = await call("GET", `${listPath(B)}/${grantA1}/download`, tAdminB);
+  const dlUnauth = await call("GET", `${listPath(A)}/${grantA1}/download`, tAdminA2);
+  const dlWrongWorker = await call("GET", `${listPath(A, beaW)}/${grantA1}/download`, tAdminA);
+  check("D5. Descarga A TRAVÉS DEL BACKEND: 200 con el archivo exacto de la versión vigente, attachment; sin URL firmada, sin clave del almacenamiento; la ruta antigua /download-url no existe",
+    dlRes.status === 200 && dlBody.equals(v2) && /^attachment; filename="cpr-v2\.pdf"; filename\*=UTF-8''cpr-v2\.pdf$/.test(h("content-disposition"))
+      && h("content-type").startsWith("application/pdf") && h("content-length") === String(v2.length)
+      && ![...dlRes.headers.values()].some((v) => /X-Amz|wallet\/|https?:\/\/127\.0\.0\.1:\d+\/etnara/i.test(v)) && oldRoute.status === 404,
+    { status: dlRes.status, cd: h("content-disposition"), ct: h("content-type"), old: oldRoute.status });
+  check("D6. Sin caché: no-store/no-cache/private/max-age=0, Pragma, Expires, nosniff, CSP sandbox y sin Referer",
+    /no-store/.test(h("cache-control")) && /no-cache/.test(h("cache-control")) && /private/.test(h("cache-control")) && /max-age=0/.test(h("cache-control"))
+      && h("pragma") === "no-cache" && h("expires") === "0" && h("x-content-type-options") === "nosniff" && /sandbox/.test(h("content-security-policy"))
+      && h("referrer-policy") === "no-referrer" && /Content-Disposition/.test(h("access-control-expose-headers")),
+    { cc: h("cache-control"), pragma: h("pragma"), expires: h("expires"), csp: h("content-security-policy") });
+  check("D7. METADATA 403; otra organización o cuidadora 404; no autorizada 403 (todas en JSON, antes de transmitir nada)",
+    dlMeta.status === 403 && dlMeta.body.error === "WALLET_GRANT_SCOPE_METADATA" && dlB.status === 403 && dlCross.status === 404 && dlUnauth.status === 403 && dlWrongWorker.status === 404,
+    [dlMeta.status, dlB.status, dlCross.status, dlUnauth.status, dlWrongWorker.status]);
 
   // ------------------------------------------------------------------------------- 6. Trazabilidad
   const ev = (await q<{ event: string; actor_user_id: string; organization_id: string; actor_role: string; actor_name: string; credential_id: string; file_id: string | null }>(
@@ -369,7 +379,7 @@ async function main() {
   const beaRevoke = await call("DELETE", `/me/wallet/grants/${grantA1}`, tBea);
   const rv = await call("DELETE", `/me/wallet/grants/${grantA1}`, tAna);
   const afterList = await call("GET", listPath(A), tAdminA);
-  const afterDl = await call("GET", `${listPath(A)}/${grantA1}/download-url`, tAdminA);
+  const afterDl = await call("GET", `${listPath(A)}/${grantA1}/download`, tAdminA);
   const rvAgain = await call("DELETE", `/me/wallet/grants/${grantA1}`, tAna);
   const revNotes = (await allNotes("WALLET_GRANT_REVOKED")).slice(revokedBefore);
   const row = (await q<{ revoked_at: Date | null; revoke_reason: string; revoked_by_user_id: string }>(`SELECT revoked_at, revoke_reason, revoked_by_user_id FROM caregiver_wallet_grants WHERE id=$1`, [grantA1])).rows[0];
@@ -400,7 +410,7 @@ async function main() {
   // Cambio de alcance DOCUMENT → METADATA.
   const sc = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
   const old = (await q<{ revoke_reason: string }>(`SELECT revoke_reason FROM caregiver_wallet_grants WHERE id=$1`, [grantA1b])).rows[0];
-  const scDl = await call("GET", `${listPath(A)}/${sc.body.id}/download-url`, tAdminA);
+  const scDl = await call("GET", `${listPath(A)}/${sc.body.id}/download`, tAdminA);
   check("R6. Cambiar el alcance a METADATA revoca la concesión anterior (SCOPE_CHANGED) y deja de permitir la descarga al instante",
     sc.status === 201 && old?.revoke_reason === "SCOPE_CHANGED" && scDl.status === 403, [sc.status, old, scDl.status]);
 
@@ -417,12 +427,12 @@ async function main() {
   await q(`UPDATE organization_worker_memberships SET status='inactive' WHERE id=$1`, [anaOwmA]);
   const endRow = (await q<{ revoke_reason: string; revoked_at: Date | null }>(`SELECT revoke_reason, revoked_at FROM caregiver_wallet_grants WHERE id=$1`, [gS0.body.id])).rows[0];
   const endList = await call("GET", listPath(A), tAdminA);
-  const endDl = await call("GET", `${listPath(A)}/${gS0.body.id}/download-url`, tAdminA);
+  const endDl = await call("GET", `${listPath(A)}/${gS0.body.id}/download`, tAdminA);
   const endGrant = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred2, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
   const endNotes = (await allNotes("WALLET_GRANT_REVOKED")).slice(revBeforeEnd).filter((n) => n.related_entity_id === gS0.body.id).length;
   await q(`UPDATE organization_worker_memberships SET status='active' WHERE id=$1`, [anaOwmA]);
   const reactList = await call("GET", listPath(A), tAdminA);
-  const reactDl = await call("GET", `${listPath(A)}/${gS0.body.id}/download-url`, tAdminA);
+  const reactDl = await call("GET", `${listPath(A)}/${gS0.body.id}/download`, tAdminA);
   const gS = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" });
   const newList = await call("GET", listPath(A), tAdminA);
   const endEvent = (await q<{ actor_role: string }>(`SELECT actor_role FROM caregiver_wallet_events WHERE event='GRANT_REVOKED' AND detail->>'grantId'=$1`, [gS0.body.id])).rows[0];
@@ -443,7 +453,7 @@ async function main() {
   const suspList = await call("GET", listPath(A), tAdminA);
   const suspListDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_shared_credentials($1)`, [anaW], A);
   const suspDlDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_issue_download($1,$2)`, [anaW, gSusp], A);
-  const suspDl = await call("GET", `${listPath(A)}/${gSusp}/download-url`, tAdminA);
+  const suspDl = await call("GET", `${listPath(A)}/${gSusp}/download`, tAdminA);
   const suspGrantDb = await asUserErr(ana.id, `SELECT * FROM public.app_wallet_grant($1,$2,'METADATA','2027-01-v2')`, [cred2, A]);
   const suspViewerDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_set_org_viewer($1, true, 'Otra Persona')`, [supAm], A);
   const suspOrgs = await call("GET", "/me/wallet/grants", tAna);
@@ -511,7 +521,7 @@ async function main() {
   // Tipo restringido: una concesión heredada sobre Ley 300 (insertada directamente) no se ve ni se descarga.
   const leyGrant = (await q<{ id: string }>(`INSERT INTO caregiver_wallet_grants (worker_id, credential_id, organization_id, scope, consent_version, granted_by_user_id) VALUES ($1,$2,$3,'DOCUMENT','2027-01-v2',$4) RETURNING id`, [anaW, leyCred, A, ana.id])).rows[0].id;
   const leyList = await call("GET", listPath(A), tAdminA);
-  const leyDl = await call("GET", `${listPath(A)}/${leyGrant}/download-url`, tAdminA);
+  const leyDl = await call("GET", `${listPath(A)}/${leyGrant}/download`, tAdminA);
   check("R13. Mientras Ley 300 y antecedentes estén apagados, ni una concesión existente sobre ellos se ve ni se descarga",
     !(leyList.body.items ?? []).some((i: Json) => i.credentialId === leyCred) && leyDl.status === 404, [leyList.body.items?.length, leyDl.status]);
   await q(`DELETE FROM caregiver_wallet_grants WHERE id=$1`, [leyGrant]);
@@ -537,16 +547,102 @@ async function main() {
   const races: Json[] = [];
   for (let i = 0; i < 12; i++) {
     const g = (await asUser<{ grant_id: string }>(ana.id, `SELECT grant_id FROM public.app_wallet_grant($1,$2,'DOCUMENT','2027-01-v2')`, [cred1, A])).rows[0].grant_id;
+    const end: { at: Date | null } = { at: null };
     const [dlR, rvR] = await Promise.all([
       (async () => { const c = await rtPool.connect(); try { await asCtx(c, adminA.id, `SELECT * FROM public.app_wallet_org_issue_download($1,$2)`, [anaW, g], A); return "OK"; } catch (e) { return (e as Error).message; } finally { c.release(); } })(),
-      (async () => { const c = await rtPool.connect(); try { await asCtx(c, ana.id, `SELECT public.app_wallet_revoke_grant($1)`, [g]); return "OK"; } catch (e) { return (e as Error).message; } finally { c.release(); } })(),
+      (async () => { const c = await rtPool.connect(); try {
+        const r = await asCtx<{ done: Date }>(c, ana.id, `SELECT public.app_wallet_revoke_grant($1) AS ok, clock_timestamp() AS done`, [g]); end.at = r.rows[0].done; return "OK";
+      } catch (e) { return (e as Error).message; } finally { c.release(); } })(),
     ]);
-    const t = (await q<{ dl: Date | null; rv: Date | null }>(`SELECT (SELECT max(created_at) FROM caregiver_wallet_events WHERE event='ORG_DOWNLOADED' AND detail->>'grantId'=$1::text) dl,
-        (SELECT revoked_at FROM caregiver_wallet_grants WHERE id=$1::uuid) rv`, [g])).rows[0];
-    races.push({ dlR, rvR, ok: rvR === "OK" && t.rv !== null && (dlR !== "OK" || (t.dl !== null && t.dl <= t.rv)) && (dlR === "OK" || dlR === "WALLET_GRANT_NOT_FOUND") });
+    const t = (await q<{ dl: Date | null }>(`SELECT (SELECT max(created_at) FROM caregiver_wallet_events WHERE event='ORG_DOWNLOADED' AND detail->>'grantId'=$1::text) dl`, [g])).rows[0];
+    const after = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_issue_download($1,$2)`, [anaW, g], A);
+    // Una descarga autorizada tiene que haber empezado antes de que la revocación terminara; después, nunca.
+    races.push({ dlR, rvR, after, ok: rvR === "OK" && end.at !== null && after === "WALLET_GRANT_NOT_FOUND"
+      && (dlR === "OK" ? t.dl !== null && end.at !== null && t.dl <= end.at : dlR === "WALLET_GRANT_NOT_FOUND") });
   }
-  check("X2. 12 carreras revocación ↔ descarga: toda descarga emitida es anterior a la revocación; después solo WALLET_GRANT_NOT_FOUND; sin errores",
+  check("X2. 12 carreras revocación ↔ descarga en la base: toda autorización concedida empezó antes de que la revocación terminara; después, siempre WALLET_GRANT_NOT_FOUND",
     races.every((r) => r.ok), races.filter((r) => !r.ok));
+
+  // ------------------------------------------------------------------------------- 8b. Streaming: memoria, cupos, revocación a mitad
+  // Documento grande (8 MiB) para que la transmisión dure y se pueda observar. Relleno ASCII seguro.
+  const bigPdf = Buffer.concat([Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n% ", "latin1"),
+    Buffer.alloc(8 * 1024 * 1024, "relleno-ficticio-0123456789 ", "latin1"), Buffer.from("\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n", "latin1")]);
+  const bigSha = (await import("node:crypto")).createHash("sha256").update(bigPdf).digest("hex");
+  const bigCred = (await call("POST", "/me/wallet/credentials", tAna, { credentialTypeCode: "PROFESSIONAL_LICENSE", expiresAt: "2031-01-01" })).body.id as string;
+  const bigUp = await call("POST", `/me/wallet/credentials/${bigCred}/files?filename=grande.pdf`, tAna, bigPdf, "application/pdf");
+  const bigGrant = (await call("POST", "/me/wallet/grants", tAna, { credentialId: bigCred, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" })).body.id as string;
+  await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio Rivera" });
+  const bigPath = `${base}${listPath(A)}/${bigGrant}/download`;
+  type Pull = { status: number; bytes: number; sha: string; error: string | null };
+  async function pull(token: string, opts: { pauseAfterFirst?: () => Promise<void> } = {}): Promise<Pull> {
+    const res = await realFetch(bigPath, { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status !== 200 || !res.body) { await res.text().catch(() => ""); return { status: res.status, bytes: 0, sha: "", error: null }; }
+    const reader = res.body.getReader(); const hh = (await import("node:crypto")).createHash("sha256");
+    let bytes = 0; let first = true; let error: string | null = null;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        bytes += value.length; hh.update(value); // se descarta cada fragmento: el cliente no acumula el archivo
+        if (first && opts.pauseAfterFirst) { first = false; await opts.pauseAfterFirst(); }
+      }
+    } catch (e) { error = (e as Error).message; }
+    return { status: 200, bytes, sha: hh.digest("hex"), error };
+  }
+  check("S3. Preparación del streaming: documento de 8 MiB subido y compartido con alcance DOCUMENT", bigUp.status === 201 && !!bigGrant, { up: bigUp.status });
+
+  // Memoria: 4 descargas simultáneas (2 personas × 2) completas e íntegras; el pico de memoria del proceso crece muy por
+  // debajo del tamaño total transmitido (32 MiB), prueba de que no se carga el archivo entero.
+  global.gc?.();
+  const mem0 = process.memoryUsage(); let peak = 0;
+  const sampler = setInterval(() => { const m2 = process.memoryUsage(); peak = Math.max(peak, (m2.heapUsed + m2.arrayBuffers) - (mem0.heapUsed + mem0.arrayBuffers)); }, 5);
+  const four = await Promise.all([pull(tAdminA), pull(tAdminA), pull(tSupA), pull(tSupA)]);
+  clearInterval(sampler);
+  check("X3. 4 descargas simultáneas completas e íntegras (sha256 = original) de 8 MiB cada una",
+    four.every((r) => r.status === 200 && r.bytes === bigPdf.length && r.sha === bigSha && r.error === null),
+    { results: four.map((r) => [r.status, r.bytes, r.error]), processPeakMiB_informativo: (peak / 1048576).toFixed(1) });
+
+  // Cupo por persona (2): con 2 transmisiones detenidas, una tercera recibe 429 con Retry-After; luego todo termina bien.
+  let releaseHold!: () => void; const hold = new Promise<void>((r) => { releaseHold = r; });
+  const held = [pull(tAdminA, { pauseAfterFirst: () => hold }), pull(tAdminA, { pauseAfterFirst: () => hold })];
+  await new Promise((r) => setTimeout(r, 400));
+  const third = await realFetch(bigPath, { headers: { Authorization: `Bearer ${tAdminA}` } });
+  const thirdBody = await third.json().catch(() => ({})) as Json;
+  const otherUser = await pull(tSupA);
+  releaseHold();
+  const heldDone = await Promise.all(held);
+  check("X4. Cupo de 2 transmisiones por persona: la tercera responde 429 WALLET_DOWNLOAD_BUSY con Retry-After; otra persona no se ve afectada; las detenidas terminan íntegras",
+    third.status === 429 && thirdBody.error === "WALLET_DOWNLOAD_BUSY" && third.headers.get("retry-after") === "5" && otherUser.sha === bigSha
+      && heldDone.every((r) => r.bytes === bigPdf.length && r.sha === bigSha), { third: third.status, other: otherUser.bytes, held: heldDone.map((r) => r.bytes) });
+
+  // Revocación DURANTE una descarga: se lee el primer fragmento, la cuidadora revoca y la transmisión se corta; el
+  // archivo nunca llega completo.
+  const logMark = logged.length;
+  const mid = await pull(tAdminA, { pauseAfterFirst: async () => {
+    const rv = await call("DELETE", `/me/wallet/grants/${bigGrant}`, tAna);
+    if (rv.status !== 204) throw new Error("revoke failed");
+    await new Promise((r) => setTimeout(r, 600));
+  } });
+  const interrupted = logged.slice(logMark).some((l) => l.includes("wallet_shared_stream_interrupted") && l.includes("REVOKED"));
+  check("X5. Revocar durante una descarga corta la transmisión: el archivo NO llega completo y queda registrado el corte (REVOKED)",
+    mid.status === 200 && mid.bytes < bigPdf.length && mid.sha !== bigSha && interrupted, { bytes: mid.bytes, of: bigPdf.length, error: mid.error, interrupted });
+  const afterMid = await call("GET", `${listPath(A)}/${bigGrant}/download`, tAdminA);
+  check("X6. Tras la revocación, una nueva solicitud se niega antes de transmitir (404)", afterMid.status === 404, afterMid.status);
+  // Tope de costo: 60 descargas por persona y hora (se simulan 60 registros recientes de supA).
+  const gRate = (await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" })).body.id as string;
+  const recent = (await q<{ n: string }>(`SELECT count(*) n FROM caregiver_wallet_events WHERE actor_user_id=$1 AND event='ORG_DOWNLOADED' AND created_at > now() - interval '1 hour'`, [supA.id])).rows[0].n;
+  await q(`INSERT INTO caregiver_wallet_events (worker_id, actor_user_id, event, organization_id, actor_role, detail)
+           SELECT $1, $2, 'ORG_DOWNLOADED', $3, 'SUPERVISOR', '{}'::jsonb FROM generate_series(1, $4::int)`, [anaW, supA.id, A, 60 - Number(recent)]);
+  const rate = await realFetch(`${base}${listPath(A)}/${gRate}/download`, { headers: { Authorization: `Bearer ${tSupA}` } });
+  const rateBody = await rate.json().catch(() => ({})) as Json;
+  const otherOk = await realFetch(`${base}${listPath(A)}/${gRate}/download`, { headers: { Authorization: `Bearer ${tAdminA}` } });
+  await otherOk.arrayBuffer();
+  check("X9. Tope de costo: con 60 descargas en la última hora, la siguiente de esa persona responde 429 WALLET_DOWNLOAD_RATE_LIMIT (Retry-After 3600); otra persona sigue pudiendo",
+    rate.status === 429 && rateBody.error === "WALLET_DOWNLOAD_RATE_LIMIT" && rate.headers.get("retry-after") === "3600" && otherOk.status === 200, [rate.status, rateBody.error, otherOk.status]);
+  const maxBuf = (await import("../src/modules/caregiverWallet/walletStreamGuard.js")).GuardedStream.maxBufferedBytes;
+  check(`X8. Memoria acotada: el backend nunca retiene más de 1 MiB por transmisión (con clientes rápidos, detenidos y cortados), frente a 8 MiB por archivo — medido: ${Math.round(maxBuf / 1024)} KiB`,
+    maxBuf > 0 && maxBuf < 1024 * 1024, { maxBufferedKiB: Math.round(maxBuf / 1024) });
+  const slots = (await import("../src/modules/caregiverWallet/walletDownloadLimiter.js")).walletDownloadLimiter.stats();
+  check("X7. Todos los cupos se liberan al terminar, al cortarse o al negarse (0 transmisiones activas)", slots.active === 0 && slots.users === 0, slots);
 
   // ------------------------------------------------------------------------------- 9. Control negativo
   // Sabotaje: la función que decide quién mira devuelve SIEMPRE un rol. La matriz debe detectarlo.

@@ -89,3 +89,15 @@ export async function createPrivateDownloadUrl(
     ResponseContentDisposition: `${options.disposition ?? "inline"}; filename="${safeFilename}"`,
   }), { expiresIn: options.expiresInSeconds ?? 300 });
 }
+
+/**
+ * Lectura en streaming de un objeto privado (192): el backend transmite el archivo sin cargarlo entero en memoria y
+ * sin entregar una URL firmada. `signal` corta la descarga desde S3 si el cliente se va o si se revoca el acceso.
+ */
+export async function openPrivateObjectStream(storageKey: string, signal?: AbortSignal) {
+  const { s3, bucket } = client();
+  const out = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: storageKey }), { abortSignal: signal });
+  const body = out.Body as NodeJS.ReadableStream & { destroy?: (error?: Error) => void } | undefined;
+  if (!body) throw new Error("STORAGE_EMPTY_BODY");
+  return { body, contentLength: typeof out.ContentLength === "number" ? out.ContentLength : null };
+}
