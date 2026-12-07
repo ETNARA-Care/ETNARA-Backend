@@ -82,12 +82,12 @@ export async function getAccessLog(userId: string, limit: number) {
     await ownerWorker(trx);
     const r = await sql<{
       event: string; created_at: Date; organization_id: string | null; organization_name: string | null; actor_role: string | null;
-      credential_id: string | null; scope: string | null; reason: string | null;
-    }>`SELECT event, created_at, organization_id, organization_name, actor_role, credential_id, scope, reason
+      actor_name: string | null; credential_id: string | null; scope: string | null; reason: string | null;
+    }>`SELECT event, created_at, organization_id, organization_name, actor_role, actor_name, credential_id, scope, reason
          FROM public.app_wallet_access_log(${limit}::int)`.execute(trx);
     return r.rows.map((e) => ({
       action: e.event, at: iso(e.created_at), organizationId: e.organization_id, organizationName: e.organization_name,
-      actorRole: e.actor_role, credentialId: e.credential_id, scope: e.scope, reason: e.reason,
+      actorRole: e.actor_role, actorName: e.actor_name, credentialId: e.credential_id, scope: e.scope, reason: e.reason,
     }));
   });
 }
@@ -135,9 +135,10 @@ export async function sharedDownloadUrl(userId: string, organizationId: string, 
 export async function listOrgViewers(userId: string, organizationId: string) {
   return withTenantContext({ userId, organizationId }, async (trx) => {
     try {
-      const r = await sql<{ membership_id: string; user_id: string; email: string; role: string | null; granted_at: Date }>`
-        SELECT membership_id, user_id, email, role, granted_at FROM public.app_wallet_org_viewers()`.execute(trx);
-      return r.rows.map((v) => ({ membershipId: v.membership_id, userId: v.user_id, email: v.email, role: v.role, grantedAt: iso(v.granted_at) }));
+      const r = await sql<{ membership_id: string; user_id: string; email: string; professional_name: string; role: string | null; granted_at: Date }>`
+        SELECT membership_id, user_id, email, professional_name, role, granted_at FROM public.app_wallet_org_viewers()`.execute(trx);
+      return r.rows.map((v) => ({ membershipId: v.membership_id, userId: v.user_id, email: v.email, professionalName: v.professional_name,
+        role: v.role, grantedAt: iso(v.granted_at) }));
     } catch (error) { mapDbError(error); }
   });
 }
@@ -146,7 +147,7 @@ export async function setOrgViewer(userId: string, organizationId: string, input
   return withTenantContext({ userId, organizationId }, async (trx) => {
     try {
       const r = await sql<{ changed: boolean }>`
-        SELECT changed FROM public.app_wallet_set_org_viewer(${input.membershipId}::uuid, ${input.authorized})`.execute(trx);
+        SELECT changed FROM public.app_wallet_set_org_viewer(${input.membershipId}::uuid, ${input.authorized}, ${input.professionalName ?? null})`.execute(trx);
       return { membershipId: input.membershipId, authorized: input.authorized, changed: r.rows[0]?.changed === true };
     } catch (error) { mapDbError(error); }
   });

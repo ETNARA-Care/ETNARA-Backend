@@ -126,7 +126,7 @@ function summarizeType(notificationType: string, itemCount?: number | null, orgN
     case "WALLET_GRANT_REVOKED":
       return "Una cuidadora retiró el acceso a una credencial";
     case "WALLET_VIEWER_GRANTED":
-      return "Te autorizaron a ver credenciales compartidas por cuidadoras";
+      return "Te autorizaron a ver credenciales compartidas; cada cuidadora verá tu nombre profesional, rol y cada consulta";
     case "WALLET_VIEWER_REVOKED":
       return "Se retiró tu autorización para ver credenciales compartidas";
     case "SMARTMATCH_APPLICATION_SUBMITTED":

@@ -6,7 +6,8 @@
 --
 -- Principio: la cartera es del cuidador. Una organización solo ve una credencial mientras se cumplan A LA VEZ:
 --   1) la cartera está encendida (CAREGIVER_WALLET);
---   2) quien mira tiene membresía activa, cuenta activa y rol ORGANIZATION_ADMIN o SUPERVISOR en ESA organización;
+--   2) quien mira tiene membresía activa, cuenta activa y rol ORGANIZATION_ADMIN o SUPERVISOR en ESA organización,
+--      y la organización no está suspendida ni archivada;
 --   3) una administración lo autorizó expresamente (caregiver_wallet_org_viewers) y la autorización sigue vigente;
 --   4) el cuidador tiene relación laboral activa (organization_worker_memberships) con ESA organización;
 --   5) el cuidador concedió esa credencial a ESA organización y la concesión sigue activa;
@@ -26,8 +27,12 @@
 --     y el rol de quien actuó (además de actor_user_id).
 --   * Avisos internos WALLET_GRANT_CREATED / WALLET_GRANT_REVOKED a la administración activa y a las personas
 --     autorizadas (nunca con el tipo de credencial); WALLET_VIEWER_GRANTED / WALLET_VIEWER_REVOKED a la persona.
---   * Revocación automática al pedir el cierre de cuenta y al borrar la credencial. Si termina la relación laboral,
---     el acceso se suspende solo (no se revoca); vuelve únicamente si la concesión seguía activa.
+--   * Revocación automática al pedir el cierre de cuenta, al borrar la credencial y al TERMINAR LA RELACIÓN LABORAL
+--     (ajuste de Rafa, 6-dic 22:34): una reactivación posterior no devuelve nada; hace falta un consentimiento nuevo.
+--   * Organización suspendida o archivada: ningún acceso (ver, descargar, conceder, autorizar). Se bloquea, no se
+--     revoca: si la organización vuelve a estar activa, lo concedido y no revocado vuelve a verse.
+--   * Nombre profesional: la administración lo registra al autorizar a cada persona; cada vista y descarga guarda
+--     una copia (actor_name) y el cuidador ve nombre profesional, organización, rol, acción y fecha. Nunca el correo.
 -- No cambia ninguna política existente, ni credentials/documents/stored_files, ni membresías, turnos o elegibilidad.
 -- No redefine ninguna función existente. Reversión: ops/192_caregiver_wallet_sharing_consent.rollback.sql.
 
@@ -55,7 +60,8 @@ CREATE TABLE IF NOT EXISTS public.caregiver_wallet_grants (
   granted_at         timestamptz NOT NULL DEFAULT now(),
   revoked_at         timestamptz NULL,
   revoked_by_user_id uuid NULL,
-  revoke_reason      text NULL CHECK (revoke_reason IN ('CAREGIVER', 'SCOPE_CHANGED', 'ACCOUNT_CLOSURE', 'CREDENTIAL_DELETED')),
+  revoke_reason      text NULL CHECK (revoke_reason IN ('CAREGIVER', 'SCOPE_CHANGED', 'ACCOUNT_CLOSURE', 'CREDENTIAL_DELETED',
+                                                      'WORK_RELATIONSHIP_ENDED')),
   CONSTRAINT caregiver_wallet_grants_revocation_shape CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))
 );
 -- Como máximo una concesión activa por credencial y organización; las revocadas quedan como historial.
@@ -68,6 +74,10 @@ CREATE TABLE IF NOT EXISTS public.caregiver_wallet_org_viewers (
   id                         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id            uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
   organization_membership_id uuid NOT NULL REFERENCES public.organization_memberships(id) ON DELETE CASCADE,
+  -- Nombre profesional que verá el cuidador (lo registra la administración; nunca correo ni teléfono).
+  professional_name          text NOT NULL CHECK (char_length(professional_name) BETWEEN 2 AND 120
+                                                  AND professional_name !~ '[<>{}\[\]\\|`@]'
+                                                  AND professional_name !~* '(https?://|www\.)'),
   granted_by_user_id         uuid NOT NULL REFERENCES public.users(id),
   granted_at                 timestamptz NOT NULL DEFAULT now(),
   revoked_by_user_id         uuid NULL REFERENCES public.users(id),
@@ -81,6 +91,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS caregiver_wallet_org_viewers_active_unique
 -- Eventos nuevos en la auditoría propia de la cartera (sigue sin llaves foráneas).
 ALTER TABLE public.caregiver_wallet_events ADD COLUMN IF NOT EXISTS organization_id uuid NULL;
 ALTER TABLE public.caregiver_wallet_events ADD COLUMN IF NOT EXISTS actor_role text NULL;
+-- Copia del nombre profesional en el momento del acceso (evidencia: no cambia si luego se edita).
+ALTER TABLE public.caregiver_wallet_events ADD COLUMN IF NOT EXISTS actor_name text NULL;
 ALTER TABLE public.caregiver_wallet_events DROP CONSTRAINT IF EXISTS caregiver_wallet_events_actor_role_check;
 ALTER TABLE public.caregiver_wallet_events ADD CONSTRAINT caregiver_wallet_events_actor_role_check
   CHECK (actor_role IS NULL OR actor_role IN ('CAREGIVER', 'ORGANIZATION_ADMIN', 'SUPERVISOR', 'SYSTEM'));
@@ -122,6 +134,16 @@ GRANT SELECT ON public.caregiver_wallet_org_viewers TO app_runtime;
 -- ---------------------------------------------------------------------------------------------
 -- 4) Funciones internas (sin EXECUTE para app_runtime)
 -- ---------------------------------------------------------------------------------------------
+-- La organización está operativa (ni suspendida ni archivada).
+CREATE OR REPLACE FUNCTION public.app_wallet_org_operational(p_org uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
+AS $$
+  SELECT EXISTS (SELECT 1 FROM public.organizations o
+                  WHERE o.id = p_org AND o.status IN ('active', 'trial') AND o.archived_at IS NULL)
+$$;
+REVOKE ALL ON FUNCTION public.app_wallet_org_operational(uuid) FROM PUBLIC;
+
 -- Quién mira desde la organización activa: devuelve su rol de gestión solo si cumple las condiciones 2) y 3).
 CREATE OR REPLACE FUNCTION public.app_wallet_org_actor_role()
 RETURNS text
@@ -136,11 +158,27 @@ AS $$
      AND om.organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
      AND om.status = 'active'
      AND COALESCE(current_setting('app.is_superadmin', true), 'false') <> 'true'
+     AND public.app_wallet_org_operational(om.organization_id)
      AND EXISTS (SELECT 1 FROM public.caregiver_wallet_org_viewers v
                   WHERE v.organization_id = om.organization_id AND v.organization_membership_id = om.id AND v.revoked_at IS NULL)
   HAVING count(*) > 0
 $$;
 REVOKE ALL ON FUNCTION public.app_wallet_org_actor_role() FROM PUBLIC;
+
+-- Nombre profesional vigente de quien mira (de su autorización).
+CREATE OR REPLACE FUNCTION public.app_wallet_org_actor_name()
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
+AS $$
+  SELECT v.professional_name
+    FROM public.caregiver_wallet_org_viewers v
+    JOIN public.organization_memberships om ON om.id = v.organization_membership_id
+   WHERE om.user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid
+     AND v.organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
+     AND v.revoked_at IS NULL
+   LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION public.app_wallet_org_actor_name() FROM PUBLIC;
 
 -- Personas que reciben los avisos de una organización: administración activa y personas autorizadas vigentes.
 CREATE OR REPLACE FUNCTION public.app_wallet_org_notify_users(p_org uuid)
@@ -179,16 +217,16 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.app_wallet_grant_notify(uuid, text) FROM PUBLIC;
 
-CREATE OR REPLACE FUNCTION public.app_wallet_grant_log(p_grant uuid, p_event text, p_role text, p_detail jsonb)
+CREATE OR REPLACE FUNCTION public.app_wallet_grant_log(p_grant uuid, p_event text, p_role text, p_detail jsonb, p_actor_name text DEFAULT NULL)
 RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public
 AS $$
-  INSERT INTO public.caregiver_wallet_events (worker_id, actor_user_id, event, credential_id, organization_id, actor_role, detail)
+  INSERT INTO public.caregiver_wallet_events (worker_id, actor_user_id, event, credential_id, organization_id, actor_role, actor_name, detail)
   SELECT g.worker_id, NULLIF(current_setting('app.current_user_id', true), '')::uuid, p_event, g.credential_id,
-         g.organization_id, p_role, jsonb_build_object('grantId', g.id, 'scope', g.scope) || COALESCE(p_detail, '{}'::jsonb)
+         g.organization_id, p_role, p_actor_name, jsonb_build_object('grantId', g.id, 'scope', g.scope) || COALESCE(p_detail, '{}'::jsonb)
     FROM public.caregiver_wallet_grants g WHERE g.id = p_grant;
 $$;
-REVOKE ALL ON FUNCTION public.app_wallet_grant_log(uuid, text, text, jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.app_wallet_grant_log(uuid, text, text, jsonb, text) FROM PUBLIC;
 
 -- Revoca una concesión activa: efecto inmediato, aviso a la organización y evento. No toca membresías ni turnos.
 CREATE OR REPLACE FUNCTION public.app_wallet_revoke_grant_internal(p_grant uuid, p_reason text, p_role text)
@@ -239,6 +277,7 @@ AS $$
     FROM public.organization_worker_memberships owm
     JOIN public.organizations o ON o.id = owm.organization_id
    WHERE owm.worker_id = public.app_profile_owner_worker_id() AND owm.status = 'active'
+     AND public.app_wallet_org_operational(o.id)
    ORDER BY o.name
 $$;
 
@@ -276,6 +315,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.organization_worker_memberships owm
                   WHERE owm.worker_id = v_worker AND owm.organization_id = p_org AND owm.status = 'active') THEN
     RAISE EXCEPTION 'WALLET_GRANT_ORG_NOT_LINKED' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.app_wallet_org_operational(p_org) THEN
+    RAISE EXCEPTION 'WALLET_ORG_INACTIVE' USING ERRCODE = '42501';
   END IF;
 
   SELECT * INTO v_old FROM public.caregiver_wallet_grants g
@@ -351,10 +393,10 @@ $$;
 -- Registro de accesos para el cuidador: organización, rol de quien actuó, acción y fecha (nunca el nombre del usuario).
 CREATE OR REPLACE FUNCTION public.app_wallet_access_log(p_limit integer DEFAULT 100)
 RETURNS TABLE (event text, created_at timestamptz, organization_id uuid, organization_name text, actor_role text,
-               credential_id uuid, scope text, reason text)
+               actor_name text, credential_id uuid, scope text, reason text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
 AS $$
-  SELECT e.event, e.created_at, e.organization_id, o.name, e.actor_role, e.credential_id,
+  SELECT e.event, e.created_at, e.organization_id, o.name, e.actor_role, e.actor_name, e.credential_id,
          e.detail->>'scope', e.detail->>'reason'
     FROM public.caregiver_wallet_events e
     LEFT JOIN public.organizations o ON o.id = e.organization_id
@@ -379,15 +421,20 @@ AS $$
 DECLARE
   v_org uuid := NULLIF(current_setting('app.current_org_id', true), '')::uuid;
   v_role text;
+  v_name text;
   r record;
 BEGIN
   IF NOT public.app_platform_feature_enabled('CAREGIVER_WALLET') THEN
     RAISE EXCEPTION 'WALLET_NOT_AVAILABLE' USING ERRCODE = '42501';
   END IF;
+  IF v_org IS NULL OR NOT public.app_wallet_org_operational(v_org) THEN
+    RAISE EXCEPTION 'WALLET_ORG_INACTIVE' USING ERRCODE = '42501';
+  END IF;
   v_role := public.app_wallet_org_actor_role();
-  IF v_org IS NULL OR v_role IS NULL THEN
+  IF v_role IS NULL THEN
     RAISE EXCEPTION 'WALLET_ORG_VIEWER_REQUIRED' USING ERRCODE = '42501';
   END IF;
+  v_name := public.app_wallet_org_actor_name();
   FOR r IN
     SELECT g.id AS gid, c.id AS cid, t.code, t.name, t.wallet_sensitivity = 'restricted' AS restr, g.scope AS gscope,
            c.issuing_entity_name AS issuer, c.issued_at AS iss, c.expires_at AS exp,
@@ -407,7 +454,7 @@ BEGIN
        AND NOT EXISTS (SELECT 1 FROM public.caregiver_account_closures x WHERE x.worker_id = p_worker AND x.status = 'pending')
      ORDER BY t.name, c.id
   LOOP
-    PERFORM public.app_wallet_grant_log(r.gid, 'ORG_VIEWED', v_role, '{}'::jsonb);
+    PERFORM public.app_wallet_grant_log(r.gid, 'ORG_VIEWED', v_role, '{}'::jsonb, v_name);
     grant_id := r.gid; credential_id := r.cid; type_code := r.code; type_name := r.name; restricted := r.restr;
     scope := r.gscope; issuing_entity_name := r.issuer; issued_at := r.iss; expires_at := r.exp; status := r.st;
     granted_at := r.gat; file_id := r.fid; file_version := r.fver; content_type := r.fct; original_filename := r.fname;
@@ -426,16 +473,21 @@ AS $$
 DECLARE
   v_org uuid := NULLIF(current_setting('app.current_org_id', true), '')::uuid;
   v_role text;
+  v_name text;
   g record;
   f record;
 BEGIN
   IF NOT public.app_platform_feature_enabled('CAREGIVER_WALLET') THEN
     RAISE EXCEPTION 'WALLET_NOT_AVAILABLE' USING ERRCODE = '42501';
   END IF;
+  IF v_org IS NULL OR NOT public.app_wallet_org_operational(v_org) THEN
+    RAISE EXCEPTION 'WALLET_ORG_INACTIVE' USING ERRCODE = '42501';
+  END IF;
   v_role := public.app_wallet_org_actor_role();
-  IF v_org IS NULL OR v_role IS NULL THEN
+  IF v_role IS NULL THEN
     RAISE EXCEPTION 'WALLET_ORG_VIEWER_REQUIRED' USING ERRCODE = '42501';
   END IF;
+  v_name := public.app_wallet_org_actor_name();
   SELECT x.id, x.credential_id, x.scope INTO g FROM public.caregiver_wallet_grants x
    WHERE x.id = p_grant AND x.worker_id = p_worker AND x.organization_id = v_org AND x.revoked_at IS NULL
      FOR SHARE;
@@ -456,9 +508,9 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'WALLET_FILE_NOT_FOUND' USING ERRCODE = 'P0002';
   END IF;
-  INSERT INTO public.caregiver_wallet_events (worker_id, actor_user_id, event, credential_id, file_id, organization_id, actor_role, detail)
+  INSERT INTO public.caregiver_wallet_events (worker_id, actor_user_id, event, credential_id, file_id, organization_id, actor_role, actor_name, detail)
   VALUES (p_worker, NULLIF(current_setting('app.current_user_id', true), '')::uuid, 'ORG_DOWNLOADED', g.credential_id, f.id,
-          v_org, v_role, jsonb_build_object('grantId', p_grant, 'scope', g.scope));
+          v_org, v_role, v_name, jsonb_build_object('grantId', p_grant, 'scope', g.scope));
   RETURN QUERY SELECT f.storage_key, f.original_filename, f.content_type;
 END;
 $$;
@@ -466,15 +518,17 @@ $$;
 -- ---------------------------------------------------------------------------------------------
 -- 7) Personas autorizadas de la organización (solo ORGANIZATION_ADMIN autoriza)
 -- ---------------------------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.app_wallet_set_org_viewer(p_membership uuid, p_active boolean)
+CREATE OR REPLACE FUNCTION public.app_wallet_set_org_viewer(p_membership uuid, p_active boolean, p_professional_name text DEFAULT NULL)
 RETURNS TABLE (changed boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_user uuid := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
   v_org uuid := NULLIF(current_setting('app.current_org_id', true), '')::uuid;
+  v_name text := NULLIF(btrim(regexp_replace(COALESCE(p_professional_name, ''), '\s+', ' ', 'g')), '');
   v_target_user uuid;
   v_target_role text;
+  v_current public.caregiver_wallet_org_viewers%ROWTYPE;
   v_changed boolean := false;
 BEGIN
   IF v_user IS NULL OR v_org IS NULL OR COALESCE(current_setting('app.is_superadmin', true), 'false') = 'true' OR NOT EXISTS (
@@ -488,6 +542,12 @@ BEGIN
   END IF;
   IF p_active AND NOT public.app_platform_feature_enabled('CAREGIVER_WALLET') THEN
     RAISE EXCEPTION 'WALLET_NOT_AVAILABLE' USING ERRCODE = '42501';
+  END IF;
+  IF p_active AND NOT public.app_wallet_org_operational(v_org) THEN
+    RAISE EXCEPTION 'WALLET_ORG_INACTIVE' USING ERRCODE = '42501';
+  END IF;
+  IF p_active AND v_name IS NULL THEN
+    RAISE EXCEPTION 'WALLET_VIEWER_NAME_REQUIRED' USING ERRCODE = 'P0001';
   END IF;
   -- Solo administración o supervisión activa de la MISMA organización.
   SELECT om.user_id, CASE WHEN bool_or(r.code = 'ORGANIZATION_ADMIN') THEN 'ORGANIZATION_ADMIN' ELSE 'SUPERVISOR' END
@@ -503,31 +563,37 @@ BEGIN
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended('wallet-viewer:' || v_org::text || ':' || p_membership::text, 192));
+  SELECT * INTO v_current FROM public.caregiver_wallet_org_viewers v
+   WHERE v.organization_id = v_org AND v.organization_membership_id = p_membership AND v.revoked_at IS NULL;
   IF p_active THEN
-    IF NOT EXISTS (SELECT 1 FROM public.caregiver_wallet_org_viewers v
-                    WHERE v.organization_id = v_org AND v.organization_membership_id = p_membership AND v.revoked_at IS NULL) THEN
-      INSERT INTO public.caregiver_wallet_org_viewers (organization_id, organization_membership_id, granted_by_user_id)
-      VALUES (v_org, p_membership, v_user);
+    IF v_current.id IS NULL THEN
+      INSERT INTO public.caregiver_wallet_org_viewers (organization_id, organization_membership_id, professional_name, granted_by_user_id)
+      VALUES (v_org, p_membership, v_name, v_user);
       INSERT INTO public.audit_log (actor_user_id, organization_id, target_organization_id, action, entity_type, entity_id, new_value)
       VALUES (v_user, v_org, v_org, 'CAREGIVER_WALLET_VIEWER_GRANTED', 'organization_membership', p_membership,
-              jsonb_build_object('role', v_target_role));
+              jsonb_build_object('role', v_target_role, 'professionalName', v_name));
       INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
       VALUES (v_org, v_target_user, 'WALLET_VIEWER_GRANTED', 'organization_membership', p_membership, 'in_app', 'pending');
       v_changed := true;
-    END IF;
-  ELSE
-    UPDATE public.caregiver_wallet_org_viewers v
-       SET revoked_at = now(), revoked_by_user_id = v_user, revoke_reason = 'ADMIN'
-     WHERE v.organization_id = v_org AND v.organization_membership_id = p_membership AND v.revoked_at IS NULL;
-    IF FOUND THEN
-      INSERT INTO public.audit_log (actor_user_id, organization_id, target_organization_id, action, entity_type, entity_id, new_value)
-      VALUES (v_user, v_org, v_org, 'CAREGIVER_WALLET_VIEWER_REVOKED', 'organization_membership', p_membership,
-              jsonb_build_object('reason', 'ADMIN'));
-      INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
-      SELECT v_org, om.user_id, 'WALLET_VIEWER_REVOKED', 'organization_membership', p_membership, 'in_app', 'pending'
-        FROM public.organization_memberships om WHERE om.id = p_membership;
+    ELSIF v_current.professional_name IS DISTINCT FROM v_name THEN
+      -- Corregir el nombre: los accesos ya registrados conservan el nombre que tenían en su momento.
+      UPDATE public.caregiver_wallet_org_viewers SET professional_name = v_name WHERE id = v_current.id;
+      INSERT INTO public.audit_log (actor_user_id, organization_id, target_organization_id, action, entity_type, entity_id, previous_value, new_value)
+      VALUES (v_user, v_org, v_org, 'CAREGIVER_WALLET_VIEWER_RENAMED', 'organization_membership', p_membership,
+              jsonb_build_object('professionalName', v_current.professional_name), jsonb_build_object('professionalName', v_name));
       v_changed := true;
     END IF;
+  ELSIF v_current.id IS NOT NULL THEN
+    UPDATE public.caregiver_wallet_org_viewers v
+       SET revoked_at = now(), revoked_by_user_id = v_user, revoke_reason = 'ADMIN'
+     WHERE v.id = v_current.id;
+    INSERT INTO public.audit_log (actor_user_id, organization_id, target_organization_id, action, entity_type, entity_id, new_value)
+    VALUES (v_user, v_org, v_org, 'CAREGIVER_WALLET_VIEWER_REVOKED', 'organization_membership', p_membership,
+            jsonb_build_object('reason', 'ADMIN'));
+    INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
+    SELECT v_org, om.user_id, 'WALLET_VIEWER_REVOKED', 'organization_membership', p_membership, 'in_app', 'pending'
+      FROM public.organization_memberships om WHERE om.id = p_membership;
+    v_changed := true;
   END IF;
   RETURN QUERY SELECT v_changed;
 END;
@@ -535,7 +601,7 @@ $$;
 
 -- Lista de personas autorizadas vigentes (administración de la organización activa).
 CREATE OR REPLACE FUNCTION public.app_wallet_org_viewers()
-RETURNS TABLE (membership_id uuid, user_id uuid, email text, role text, granted_at timestamptz)
+RETURNS TABLE (membership_id uuid, user_id uuid, email text, professional_name text, role text, granted_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public
 AS $$
 DECLARE
@@ -552,7 +618,7 @@ BEGIN
     RAISE EXCEPTION 'WALLET_VIEWER_FORBIDDEN' USING ERRCODE = '42501';
   END IF;
   RETURN QUERY
-    SELECT v.organization_membership_id, om.user_id, u.email,
+    SELECT v.organization_membership_id, om.user_id, u.email, v.professional_name,
            (SELECT CASE WHEN bool_or(r.code = 'ORGANIZATION_ADMIN') THEN 'ORGANIZATION_ADMIN'
                         WHEN bool_or(r.code = 'SUPERVISOR') THEN 'SUPERVISOR' END
               FROM public.user_roles ur JOIN public.roles r ON r.id = ur.role_id
@@ -636,6 +702,36 @@ DROP TRIGGER IF EXISTS caregiver_wallet_credentials_revoke_grants ON public.care
 CREATE TRIGGER caregiver_wallet_credentials_revoke_grants
   BEFORE DELETE ON public.caregiver_wallet_credentials FOR EACH ROW EXECUTE FUNCTION public.app_wallet_revoke_grants_on_credential_delete();
 
+-- Terminar la relación laboral (dejar de estar activa o borrarse) revoca lo concedido a esa organización. Una
+-- reactivación posterior no devuelve nada: el cuidador tiene que volver a conceder con el consentimiento vigente.
+CREATE OR REPLACE FUNCTION public.app_wallet_revoke_grants_on_work_end()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  r record;
+BEGIN
+  IF TG_OP = 'UPDATE' AND (NEW.status = 'active' OR OLD.status IS DISTINCT FROM 'active') THEN
+    RETURN NULL;
+  END IF;
+  -- Si queda otra relación activa con la misma organización, no hay fin de relación.
+  IF EXISTS (SELECT 1 FROM public.organization_worker_memberships m
+              WHERE m.worker_id = OLD.worker_id AND m.organization_id = OLD.organization_id AND m.status = 'active') THEN
+    RETURN NULL;
+  END IF;
+  FOR r IN SELECT g.id FROM public.caregiver_wallet_grants g
+            WHERE g.worker_id = OLD.worker_id AND g.organization_id = OLD.organization_id AND g.revoked_at IS NULL LOOP
+    PERFORM public.app_wallet_revoke_grant_internal(r.id, 'WORK_RELATIONSHIP_ENDED', 'SYSTEM');
+  END LOOP;
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.app_wallet_revoke_grants_on_work_end() FROM PUBLIC;
+DROP TRIGGER IF EXISTS organization_worker_memberships_revoke_wallet_grants ON public.organization_worker_memberships;
+CREATE TRIGGER organization_worker_memberships_revoke_wallet_grants
+  AFTER UPDATE OF status OR DELETE ON public.organization_worker_memberships
+  FOR EACH ROW EXECUTE FUNCTION public.app_wallet_revoke_grants_on_work_end();
+
 -- Pedir el cierre de cuenta revoca todas las concesiones activas.
 CREATE OR REPLACE FUNCTION public.app_wallet_revoke_grants_on_closure()
 RETURNS trigger
@@ -674,7 +770,7 @@ BEGIN
     'public.app_wallet_my_grants(integer)',
     'public.app_wallet_org_shared_credentials(uuid)',
     'public.app_wallet_org_issue_download(uuid, uuid)',
-    'public.app_wallet_set_org_viewer(uuid, boolean)',
+    'public.app_wallet_set_org_viewer(uuid, boolean, text)',
     'public.app_wallet_org_viewers()'
   ] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
@@ -701,7 +797,10 @@ BEGIN
      OR has_function_privilege('app_runtime', 'public.app_wallet_org_actor_role()', 'EXECUTE')
      OR has_function_privilege('app_runtime', 'public.app_wallet_revoke_grant_internal(uuid, text, text)', 'EXECUTE')
      OR has_function_privilege('app_runtime', 'public.app_wallet_grant_notify(uuid, text)', 'EXECUTE')
-     OR has_function_privilege('app_runtime', 'public.app_wallet_grant_log(uuid, text, text, jsonb)', 'EXECUTE')
+     OR has_function_privilege('app_runtime', 'public.app_wallet_grant_log(uuid, text, text, jsonb, text)', 'EXECUTE')
+     OR has_function_privilege('app_runtime', 'public.app_wallet_org_operational(uuid)', 'EXECUTE')
+     OR has_function_privilege('app_runtime', 'public.app_wallet_org_actor_name()', 'EXECUTE')
+     OR has_column_privilege('app_runtime', 'public.caregiver_wallet_events', 'actor_name', 'SELECT')
      OR has_function_privilege('app_runtime', 'public.app_wallet_owner_locked()', 'EXECUTE')
      OR has_function_privilege('app_runtime', 'public.app_wallet_org_notify_users(uuid)', 'EXECUTE')
      OR has_function_privilege('public', 'public.app_wallet_org_issue_download(uuid, uuid)', 'EXECUTE')

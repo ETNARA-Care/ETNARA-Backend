@@ -51,7 +51,14 @@ export const walletGrantCreateSchema = z.object({
   scope: z.enum(WALLET_GRANT_SCOPES),
   consentVersion: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/),
 }).strict();
-export const walletViewerSchema = z.object({ membershipId: z.string().uuid(), authorized: z.boolean() }).strict();
+/** Nombre profesional que verá el cuidador en su registro de accesos: texto corto, sin marcado, enlaces ni correo. */
+export const professionalName = z.string().trim().min(2).max(120)
+  .refine((v) => !/[<>{}[\]\\|`@]/.test(v) && !/\b(https?:\/\/|www\.)/i.test(v), "UNSAFE_TEXT");
+export const walletViewerSchema = z.object({
+  membershipId: z.string().uuid(),
+  authorized: z.boolean(),
+  professionalName: professionalName.optional(),
+}).strict().refine((v) => !v.authorized || v.professionalName !== undefined, "PROFESSIONAL_NAME_REQUIRED");
 export const accessLogLimit = z.coerce.number().int().min(1).max(500).default(100);
 
 /** Aviso que acompaña a Ley 300 y antecedentes si algún día se habilitan (hoy siguen apagados en el catálogo). */

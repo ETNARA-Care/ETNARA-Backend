@@ -89,6 +89,33 @@ describe("192: cada condición de acceso la comprueba la base", () => {
   });
 });
 
+describe("192: ajustes de Rafa (6-dic, 22:34)", () => {
+  it("organización suspendida o archivada: bloqueo en ver, descargar, conceder y autorizar", () => {
+    expect(fnBody("app_wallet_org_operational")).toContain("o.status IN ('active', 'trial') AND o.archived_at IS NULL");
+    expect(fnBody("app_wallet_org_actor_role")).toContain("app_wallet_org_operational(om.organization_id)");
+    for (const name of ["app_wallet_org_shared_credentials", "app_wallet_org_issue_download", "app_wallet_grant", "app_wallet_set_org_viewer"]) {
+      expect(fnBody(name)).toContain("WALLET_ORG_INACTIVE");
+    }
+  });
+  it("terminar la relación laboral revoca (no suspende): una reactivación no devuelve nada", () => {
+    expect(m192).toMatch(/AFTER UPDATE OF status OR DELETE ON public\.organization_worker_memberships/);
+    expect(fnBody("app_wallet_revoke_grants_on_work_end")).toContain("'WORK_RELATIONSHIP_ENDED'");
+    expect(m192).not.toMatch(/AFTER (INSERT|UPDATE)[^;]*organization_worker_memberships[^;]*restore/i);
+  });
+  it("nombre profesional obligatorio al autorizar, copiado en cada vista y descarga y visible para el cuidador; nunca el correo", () => {
+    expect(fnBody("app_wallet_set_org_viewer")).toContain("WALLET_VIEWER_NAME_REQUIRED");
+    expect(fnBody("app_wallet_org_issue_download")).toContain("actor_name");
+    expect(fnBody("app_wallet_access_log")).toContain("e.actor_name");
+    expect(fnBody("app_wallet_access_log")).not.toMatch(/email|actor_user_id/);
+    const ok = { membershipId: crypto.randomUUID(), authorized: true, professionalName: "Lcda. María Rivera" };
+    expect(walletViewerSchema.safeParse(ok).success).toBe(true);
+    expect(walletViewerSchema.safeParse({ ...ok, professionalName: undefined }).success).toBe(false);
+    expect(walletViewerSchema.safeParse({ ...ok, professionalName: "maria@ejemplo.com" }).success).toBe(false);
+    expect(walletViewerSchema.safeParse({ ...ok, professionalName: "<b>x</b>" }).success).toBe(false);
+    expect(walletViewerSchema.safeParse({ membershipId: ok.membershipId, authorized: false }).success).toBe(true);
+  });
+});
+
 describe("192: rutas y servicio", () => {
   it("rutas registradas; conceder, ver y descargar pasan por el interruptor; consultar y revocar no", () => {
     expect(app).toContain("app.use(walletSharingRoutes)");
@@ -119,7 +146,7 @@ describe("192: rutas y servicio", () => {
     expect(walletGrantCreateSchema.safeParse({ ...ok, scope: "ALL" }).success).toBe(false);
     expect(walletGrantCreateSchema.safeParse({ ...ok, consentVersion: "v1; DROP TABLE" }).success).toBe(false);
     expect(walletGrantCreateSchema.safeParse({ ...ok, extra: 1 }).success).toBe(false);
-    expect(walletViewerSchema.safeParse({ membershipId: crypto.randomUUID(), authorized: true }).success).toBe(true);
+    expect(walletViewerSchema.safeParse({ membershipId: crypto.randomUUID(), authorized: true, professionalName: "Sup. Ficticia" }).success).toBe(true);
     expect(walletViewerSchema.safeParse({ membershipId: "x", authorized: true }).success).toBe(false);
     expect(RESTRICTED_NOTICE).toMatch(/fuente oficial/);
   });

@@ -22,16 +22,18 @@ BEGIN
   END IF;
 END $$;
 
+DROP TRIGGER IF EXISTS organization_worker_memberships_revoke_wallet_grants ON public.organization_worker_memberships;
 DROP TRIGGER IF EXISTS caregiver_account_closures_revoke_grants ON public.caregiver_account_closures;
 DROP TRIGGER IF EXISTS caregiver_wallet_credentials_revoke_grants ON public.caregiver_wallet_credentials;
 DROP TRIGGER IF EXISTS organization_memberships_revoke_wallet_viewer ON public.organization_memberships;
 DROP TRIGGER IF EXISTS user_roles_revoke_wallet_viewer ON public.user_roles;
 
+DROP FUNCTION IF EXISTS public.app_wallet_revoke_grants_on_work_end();
 DROP FUNCTION IF EXISTS public.app_wallet_revoke_grants_on_closure();
 DROP FUNCTION IF EXISTS public.app_wallet_revoke_grants_on_credential_delete();
 DROP FUNCTION IF EXISTS public.app_wallet_revoke_org_viewer_on_loss();
 DROP FUNCTION IF EXISTS public.app_wallet_org_viewers();
-DROP FUNCTION IF EXISTS public.app_wallet_set_org_viewer(uuid, boolean);
+DROP FUNCTION IF EXISTS public.app_wallet_set_org_viewer(uuid, boolean, text);
 DROP FUNCTION IF EXISTS public.app_wallet_org_issue_download(uuid, uuid);
 DROP FUNCTION IF EXISTS public.app_wallet_org_shared_credentials(uuid);
 DROP FUNCTION IF EXISTS public.app_wallet_access_log(integer);
@@ -42,10 +44,12 @@ DROP FUNCTION IF EXISTS public.app_wallet_grant(uuid, uuid, text, text);
 DROP FUNCTION IF EXISTS public.app_wallet_sharing_organizations();
 DROP FUNCTION IF EXISTS public.app_wallet_owner_locked();
 DROP FUNCTION IF EXISTS public.app_wallet_revoke_grant_internal(uuid, text, text);
-DROP FUNCTION IF EXISTS public.app_wallet_grant_log(uuid, text, text, jsonb);
+DROP FUNCTION IF EXISTS public.app_wallet_grant_log(uuid, text, text, jsonb, text);
 DROP FUNCTION IF EXISTS public.app_wallet_grant_notify(uuid, text);
 DROP FUNCTION IF EXISTS public.app_wallet_org_notify_users(uuid);
+DROP FUNCTION IF EXISTS public.app_wallet_org_actor_name();
 DROP FUNCTION IF EXISTS public.app_wallet_org_actor_role();
+DROP FUNCTION IF EXISTS public.app_wallet_org_operational(uuid);
 
 DROP TABLE IF EXISTS public.caregiver_wallet_org_viewers;
 DROP TABLE IF EXISTS public.caregiver_wallet_grants;
@@ -58,6 +62,7 @@ ALTER TABLE public.caregiver_wallet_events ADD CONSTRAINT caregiver_wallet_event
   'UPLOAD_STARTED', 'DOCUMENT_UPLOADED', 'UPLOAD_ABORTED', 'DOCUMENT_DOWNLOADED', 'DOCUMENT_DELETED',
   'VERSION_PRUNED', 'ALERT_CREATED', 'CLOSURE_REQUESTED', 'CLOSURE_CANCELLED', 'CLOSURE_COMPLETED'));
 ALTER TABLE public.caregiver_wallet_events DROP CONSTRAINT IF EXISTS caregiver_wallet_events_actor_role_check;
+ALTER TABLE public.caregiver_wallet_events DROP COLUMN IF EXISTS actor_name;
 ALTER TABLE public.caregiver_wallet_events DROP COLUMN IF EXISTS actor_role;
 ALTER TABLE public.caregiver_wallet_events DROP COLUMN IF EXISTS organization_id;
 

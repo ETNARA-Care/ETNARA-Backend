@@ -12,7 +12,8 @@
  * descarga de 60 s en modo attachment; trazabilidad (organización, persona y rol en cada vista y descarga; registro
  * para el cuidador sin datos de la persona); avisos al conceder y al revocar sin tipo de credencial; revocación
  * inmediata sin tocar membresías ni turnos; historial; restablecer con la versión vigente; cambio de alcance; revocar
- * todo; suspensión al terminar la relación laboral y vuelta al reactivarla; pérdida del rol o de la membresía;
+ * todo; revocación al terminar la relación laboral (reactivarla no devuelve nada); organización suspendida o archivada; nombre
+ * profesional de quien mira en el registro; pérdida del rol o de la membresía;
  * borrado de la credencial; cierre de cuenta; tipos restringidos; concurrencia; ningún 500; control negativo.
  *
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db> npx tsx scripts/verifyCaregiverWalletSharing192.ts
@@ -165,6 +166,8 @@ async function main() {
     await asUserErr(adminA.id, `SELECT public.app_wallet_org_actor_role()`, [], A), await asUserErr(ana.id, `SELECT public.app_wallet_revoke_grant_internal($1,'CAREGIVER','CAREGIVER')`, [randomUUID()]),
     await asUserErr(ana.id, `SELECT public.app_wallet_grant_notify($1,'WALLET_GRANT_CREATED')`, [randomUUID()]), await asUserErr(ana.id, `SELECT public.app_wallet_owner_locked()`),
     await asUserErr(ana.id, `SELECT * FROM public.app_wallet_org_notify_users($1)`, [A]),
+    await asUserErr(ana.id, `SELECT actor_name FROM caregiver_wallet_events`), await asUserErr(ana.id, `SELECT public.app_wallet_org_operational($1)`, [A]),
+    await asUserErr(adminA.id, `SELECT public.app_wallet_org_actor_name()`, [], A),
     await asUserErr(ana.id, `UPDATE caregiver_legal_document_versions SET legal_approved = true`),
   ];
   check("D2. app_runtime no escribe concesiones ni autorizaciones, no ve dueño ni autor de una concesión, ni organización/rol del evento, ni funciones internas, ni puede aprobar el texto legal",
@@ -175,9 +178,10 @@ async function main() {
        AND p.proname IN ('app_wallet_org_actor_role','app_wallet_org_notify_users','app_wallet_grant_notify','app_wallet_grant_log','app_wallet_revoke_grant_internal',
                          'app_wallet_owner_locked','app_wallet_sharing_organizations','app_wallet_grant','app_wallet_revoke_grant','app_wallet_revoke_organization',
                          'app_wallet_access_log','app_wallet_my_grants','app_wallet_org_shared_credentials','app_wallet_org_issue_download','app_wallet_set_org_viewer',
-                         'app_wallet_org_viewers','app_wallet_revoke_org_viewer_on_loss','app_wallet_revoke_grants_on_credential_delete','app_wallet_revoke_grants_on_closure')`)).rows;
-  check("D3. Las 19 funciones nuevas: SECURITY DEFINER, search_path fijo y sin EXECUTE para PUBLIC",
-    fnSec.length === 19 && fnSec.every((f) => f.definer && (f.cfg ?? "").includes("search_path=pg_catalog, public") && !f.pub), fnSec.filter((f) => !f.definer || f.pub));
+                         'app_wallet_org_viewers','app_wallet_revoke_org_viewer_on_loss','app_wallet_revoke_grants_on_credential_delete','app_wallet_revoke_grants_on_closure',
+                         'app_wallet_org_operational','app_wallet_org_actor_name','app_wallet_revoke_grants_on_work_end')`)).rows;
+  check("D3. Las 22 funciones nuevas: SECURITY DEFINER, search_path fijo y sin EXECUTE para PUBLIC",
+    fnSec.length === 22 && fnSec.every((f) => f.definer && (f.cfg ?? "").includes("search_path=pg_catalog, public") && !f.pub), fnSec.filter((f) => !f.definer || f.pub));
   const rls = (await q<{ relname: string; f: boolean }>(`SELECT relname, relforcerowsecurity f FROM pg_class WHERE relname IN ('caregiver_wallet_grants','caregiver_wallet_org_viewers')`)).rows;
   const pols = (await q<{ t: string; p: string }>(`SELECT polrelid::regclass::text t, polname || ':' || coalesce(pg_get_expr(polqual, polrelid),'') p FROM pg_policy WHERE polrelid::regclass::text IN ('caregiver_wallet_grants','caregiver_wallet_org_viewers','caregiver_wallet_credentials','caregiver_wallet_files')`)).rows;
   const walletPols = pols.filter((p) => p.t !== "caregiver_wallet_org_viewers");
@@ -193,7 +197,7 @@ async function main() {
     await call("POST", "/me/wallet/grants", tAna, { credentialId: randomUUID(), organizationId: A, scope: "DOCUMENT", consentVersion: "2026-12-borrador" }),
     await call("GET", `/organizations/${A}/workers/${anaW}/shared-credentials`, tAdminA),
     await call("GET", `/organizations/${A}/workers/${anaW}/shared-credentials/${fakeGrant}/download-url`, tAdminA),
-    await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true }),
+    await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio" }),
   ];
   const offDb = [await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_shared_credentials($1)`, [anaW], A),
     await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_issue_download($1,$2)`, [anaW, fakeGrant], A),
@@ -215,15 +219,18 @@ async function main() {
   const beaCred = (await call("POST", "/me/wallet/credentials", tBea, { credentialTypeCode: "CPR" })).body.id as string;
   check("S2. Preparación: Ana tiene CPR con 2 versiones y BLS; Bea tiene su CPR", !!cred1 && !!cred2 && !!f1 && !!f2 && !!beaCred, { cred1, cred2, f1, f2, beaCred });
 
-  const vSup2 = await call("POST", `/organizations/${A}/wallet-viewers`, tSupA2, { membershipId: supA2.id, authorized: true });
-  const vSupA = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true });
-  const vSupAagain = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true });
-  const vSelf = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: adminAm, authorized: true });
-  const vWrk = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: wrkAm, authorized: true });
-  const vOther = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: adminBm, authorized: true });
-  const vB = await call("POST", `/organizations/${B}/wallet-viewers`, tAdminB, { membershipId: adminBm, authorized: true });
-  await call("POST", `/organizations/${C}/wallet-viewers`, tAdminC, { membershipId: adminCm, authorized: true });
-  const vPlat = await asUserErr(platform.id, `SELECT * FROM public.app_wallet_set_org_viewer($1, true)`, [supAm], A, true);
+  const vSup2 = await call("POST", `/organizations/${A}/wallet-viewers`, tSupA2, { membershipId: supA2.id, authorized: true, professionalName: "Sup Dos Ficticia" });
+  const vSupA = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio" });
+  const vSupAagain = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio" });
+  const vSelf = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: adminAm, authorized: true, professionalName: "Lcda. Ana Admin Ficticia" });
+  const vWrk = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: wrkAm, authorized: true, professionalName: "Trabajadora Ficticia" });
+  const vOther = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: adminBm, authorized: true, professionalName: "Admin B Ficticia" });
+  const vB = await call("POST", `/organizations/${B}/wallet-viewers`, tAdminB, { membershipId: adminBm, authorized: true, professionalName: "Admin B Ficticia" });
+  await call("POST", `/organizations/${C}/wallet-viewers`, tAdminC, { membershipId: adminCm, authorized: true, professionalName: "Admin C Ficticia" });
+  const vPlat = await asUserErr(platform.id, `SELECT * FROM public.app_wallet_set_org_viewer($1, true, 'Plataforma')`, [supAm], A, true);
+  const vNoName = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supA2.id, authorized: true });
+  const vBadName = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: adminAm, authorized: true, professionalName: "correo@ejemplo.com" });
+  const vNoNameDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_set_org_viewer($1, true, '  ')`, [adminAm], A);
   const listA = await call("GET", `/organizations/${A}/wallet-viewers`, tAdminA);
   const listSup = await call("GET", `/organizations/${A}/wallet-viewers`, tSupA);
   const auditV = (await q<{ n: string }>(`SELECT count(*) n FROM audit_log WHERE action='CAREGIVER_WALLET_VIEWER_GRANTED' AND organization_id=$1`, [A])).rows[0].n;
@@ -231,8 +238,10 @@ async function main() {
     vSup2.status === 403 && vSupA.status === 200 && vSupA.body.changed === true && vSupAagain.body.changed === false && vSelf.body.changed === true
       && vWrk.status === 404 && vWrk.body.error === "WALLET_VIEWER_NOT_MANAGER" && vOther.status === 404 && vB.body.changed === true && /WALLET_VIEWER_FORBIDDEN/.test(vPlat),
     [vSup2.status, vSupA.status, vSupAagain.body.changed, vSelf.body.changed, vWrk.status, vOther.status, vB.status, vPlat]);
-  check("V2. Lista de personas autorizadas solo para administración (2 en A); autorización auditada y avisada a la persona",
-    listA.status === 200 && (listA.body.items ?? []).length === 2 && listSup.status === 403 && auditV === "2" && (await notes(supA.id, "WALLET_VIEWER_GRANTED")) === "1",
+  check("V0. Autorizar exige un nombre profesional seguro (sin correo, enlaces ni marcado): API 400 y base WALLET_VIEWER_NAME_REQUIRED",
+    vNoName.status === 400 && vBadName.status === 400 && vNoNameDb === "WALLET_VIEWER_NAME_REQUIRED", [vNoName.status, vBadName.status, vNoNameDb]);
+  check("V2. Lista de personas autorizadas solo para administración (2 en A, con su nombre profesional); autorización auditada y avisada a la persona",
+    listA.status === 200 && (listA.body.items ?? []).length === 2 && (listA.body.items as Json[]).some((v) => v.professionalName === "Sup. Pedro Ficticio") && listSup.status === 403 && auditV === "2" && (await notes(supA.id, "WALLET_VIEWER_GRANTED")) === "1",
     { list: listA.body.items?.length, sup: listSup.status, auditV });
 
   // ------------------------------------------------------------------------------- 4. Consentimiento y aprobación legal
@@ -331,22 +340,29 @@ async function main() {
     [dl.status, dlMeta.status, dlB.status, dlCross.status, dlUnauth.status, dlWrongWorker.status]);
 
   // ------------------------------------------------------------------------------- 6. Trazabilidad
-  const ev = (await q<{ event: string; actor_user_id: string; organization_id: string; actor_role: string; credential_id: string; file_id: string | null }>(
-    `SELECT event, actor_user_id, organization_id, actor_role, credential_id, file_id FROM caregiver_wallet_events WHERE worker_id=$1 AND event IN ('ORG_VIEWED','ORG_DOWNLOADED')`, [anaW])).rows;
+  const ev = (await q<{ event: string; actor_user_id: string; organization_id: string; actor_role: string; actor_name: string; credential_id: string; file_id: string | null }>(
+    `SELECT event, actor_user_id, organization_id, actor_role, actor_name, credential_id, file_id FROM caregiver_wallet_events WHERE worker_id=$1 AND event IN ('ORG_VIEWED','ORG_DOWNLOADED')`, [anaW])).rows;
   const viewedA = ev.filter((e) => e.event === "ORG_VIEWED" && e.organization_id === A);
   const downloads = ev.filter((e) => e.event === "ORG_DOWNLOADED");
   check("T1. Cada vista queda registrada por credencial con organización, persona y rol; nada se registra para quien fue rechazado",
-    viewedA.filter((e) => e.actor_user_id === adminA.id && e.actor_role === "ORGANIZATION_ADMIN").length === 2
-      && viewedA.filter((e) => e.actor_user_id === supA.id && e.actor_role === "SUPERVISOR").length === 2
+    viewedA.filter((e) => e.actor_user_id === adminA.id && e.actor_role === "ORGANIZATION_ADMIN" && e.actor_name === "Lcda. Ana Admin Ficticia").length === 2
+      && viewedA.filter((e) => e.actor_user_id === supA.id && e.actor_role === "SUPERVISOR" && e.actor_name === "Sup. Pedro Ficticio").length === 2
       && !ev.some((e) => [adminA2.id, supA2.id, wrkA.id, fam.id, ana.id, bea.id, platform.id].includes(e.actor_user_id)), { viewedA: viewedA.length });
   check("T2. Cada descarga queda registrada con el archivo exacto (v2), organización, persona y rol",
-    downloads.length === 1 && downloads[0].file_id === f2 && downloads[0].actor_user_id === adminA.id && downloads[0].organization_id === A && downloads[0].actor_role === "ORGANIZATION_ADMIN", downloads);
+    downloads.length === 1 && downloads[0].file_id === f2 && downloads[0].actor_user_id === adminA.id && downloads[0].organization_id === A && downloads[0].actor_role === "ORGANIZATION_ADMIN" && downloads[0].actor_name === "Lcda. Ana Admin Ficticia", downloads);
   const log1 = await call("GET", "/me/wallet/access-log", tAna);
   const logItems = (log1.body.items ?? []) as Json[];
-  check("T3. Registro para la cuidadora: organización, rol, acción y fecha de cada concesión, vista y descarga; sin correo ni identificador de la persona",
-    log1.status === 200 && logItems.some((e) => e.action === "ORG_DOWNLOADED" && e.organizationName?.includes("Agencia Ficticia A") && e.actorRole === "ORGANIZATION_ADMIN")
-      && logItems.some((e) => e.action === "ORG_VIEWED" && e.actorRole === "SUPERVISOR") && logItems.filter((e) => e.action === "GRANT_CREATED").length === 3
+  check("T3. Registro para la cuidadora: nombre profesional, organización, rol, acción y fecha de cada vista y descarga; sin correo ni identificador de la persona",
+    log1.status === 200 && logItems.some((e) => e.action === "ORG_DOWNLOADED" && e.organizationName?.includes("Agencia Ficticia A") && e.actorRole === "ORGANIZATION_ADMIN" && e.actorName === "Lcda. Ana Admin Ficticia")
+      && logItems.some((e) => e.action === "ORG_VIEWED" && e.actorRole === "SUPERVISOR" && e.actorName === "Sup. Pedro Ficticio") && logItems.filter((e) => e.action === "GRANT_CREATED").length === 3
       && !JSON.stringify(log1.body).includes(adminA.id) && !JSON.stringify(log1.body).includes(adminA.email), { n: logItems.length });
+
+  const ren = await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio Rivera" });
+  await call("GET", listPath(A), tSupA);
+  const names = (await q<{ actor_name: string }>(`SELECT DISTINCT actor_name FROM caregiver_wallet_events WHERE actor_user_id=$1 AND event='ORG_VIEWED'`, [supA.id])).rows.map((r) => r.actor_name).sort();
+  const renAudit = (await q(`SELECT 1 FROM audit_log WHERE action='CAREGIVER_WALLET_VIEWER_RENAMED' AND entity_id=$1`, [supAm])).rowCount;
+  check("T4. Corregir el nombre profesional queda auditado; los accesos anteriores conservan el nombre que tenían (evidencia), los nuevos usan el corregido",
+    ren.body.changed === true && renAudit === 1 && JSON.stringify(names) === JSON.stringify(["Sup. Pedro Ficticio", "Sup. Pedro Ficticio Rivera"]), { names, renAudit });
 
   // ------------------------------------------------------------------------------- 7. Revocación
   const revokedBefore = (await allNotes("WALLET_GRANT_REVOKED")).length;
@@ -395,18 +411,54 @@ async function main() {
   check("R7. Revocar todo lo de A: 2 concesiones; A ya no ve nada y B conserva lo suyo",
     all.status === 200 && all.body.revoked === 2 && (allList.body.items ?? []).length === 0 && (stillB.body.items ?? []).length === 1, [all.body, allList.body.items?.length, stillB.body.items?.length]);
 
-  // Suspensión: termina la relación laboral con A → no se ve; se reactiva → vuelve (la concesión seguía activa).
-  const gS = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" });
+  // Fin de la relación laboral con A: revoca (no suspende). Reactivarla no devuelve nada: hace falta conceder de nuevo.
+  const revBeforeEnd = (await allNotes("WALLET_GRANT_REVOKED")).length;
+  const gS0 = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" });
   await q(`UPDATE organization_worker_memberships SET status='inactive' WHERE id=$1`, [anaOwmA]);
-  const susList = await call("GET", listPath(A), tAdminA);
-  const susDl = await call("GET", `${listPath(A)}/${gS.body.id}/download-url`, tAdminA);
-  const susGrant = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred2, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
-  const stillActive = (await q(`SELECT 1 FROM caregiver_wallet_grants WHERE id=$1 AND revoked_at IS NULL`, [gS.body.id])).rowCount;
+  const endRow = (await q<{ revoke_reason: string; revoked_at: Date | null }>(`SELECT revoke_reason, revoked_at FROM caregiver_wallet_grants WHERE id=$1`, [gS0.body.id])).rows[0];
+  const endList = await call("GET", listPath(A), tAdminA);
+  const endDl = await call("GET", `${listPath(A)}/${gS0.body.id}/download-url`, tAdminA);
+  const endGrant = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred2, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
+  const endNotes = (await allNotes("WALLET_GRANT_REVOKED")).slice(revBeforeEnd).filter((n) => n.related_entity_id === gS0.body.id).length;
   await q(`UPDATE organization_worker_memberships SET status='active' WHERE id=$1`, [anaOwmA]);
-  const backList = await call("GET", listPath(A), tAdminA);
-  check("R8. Relación laboral terminada: acceso suspendido (vista vacía, descarga 404, no se puede conceder) sin revocar; al reactivarla vuelve solo lo que seguía concedido",
-    gS.status === 201 && (susList.body.items ?? []).length === 0 && susDl.status === 404 && susGrant.status === 404 && stillActive === 1 && (backList.body.items ?? []).length === 1,
-    [susList.body.items?.length, susDl.status, susGrant.status, stillActive, backList.body.items?.length]);
+  const reactList = await call("GET", listPath(A), tAdminA);
+  const reactDl = await call("GET", `${listPath(A)}/${gS0.body.id}/download-url`, tAdminA);
+  const gS = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" });
+  const newList = await call("GET", listPath(A), tAdminA);
+  const endEvent = (await q<{ actor_role: string }>(`SELECT actor_role FROM caregiver_wallet_events WHERE event='GRANT_REVOKED' AND detail->>'grantId'=$1`, [gS0.body.id])).rows[0];
+  check("R8. Fin de la relación laboral: la concesión se REVOCA (WORK_RELATIONSHIP_ENDED, SYSTEM, avisada); sin acceso ni nuevas concesiones mientras no esté activa",
+    gS0.status === 201 && endRow?.revoke_reason === "WORK_RELATIONSHIP_ENDED" && endRow.revoked_at !== null && endEvent?.actor_role === "SYSTEM" && endNotes === 3
+      && (endList.body.items ?? []).length === 0 && endDl.status === 404 && endGrant.status === 404, [endRow, endEvent, endNotes, endList.body.items?.length, endDl.status, endGrant.status]);
+  check("R8b. Reactivar la relación NO restablece el acceso; solo un consentimiento nuevo del cuidador lo vuelve a abrir (fila nueva)",
+    (reactList.body.items ?? []).length === 0 && reactDl.status === 404 && gS.status === 201 && gS.body.id !== gS0.body.id && (newList.body.items ?? []).length === 1,
+    [reactList.body.items?.length, reactDl.status, gS.status, newList.body.items?.length]);
+  const beaGrant = await call("POST", "/me/wallet/grants", tBea, { credentialId: beaCred, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
+  await q(`DELETE FROM organization_worker_memberships WHERE worker_id=$1 AND organization_id=$2`, [beaW, A]);
+  const beaRow = (await q<{ revoke_reason: string }>(`SELECT revoke_reason FROM caregiver_wallet_grants WHERE id=$1`, [beaGrant.body.id])).rows[0];
+  check("R8c. Borrar la relación laboral también revoca (WORK_RELATIONSHIP_ENDED)", beaGrant.status === 201 && beaRow?.revoke_reason === "WORK_RELATIONSHIP_ENDED", [beaGrant.status, beaRow]);
+
+  // Organización suspendida o archivada: bloqueo total sin revocar; al reactivarla vuelve lo concedido.
+  const gSusp = gS.body.id as string;
+  await q(`UPDATE organizations SET status='suspended' WHERE id=$1`, [A]);
+  const suspList = await call("GET", listPath(A), tAdminA);
+  const suspListDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_shared_credentials($1)`, [anaW], A);
+  const suspDlDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_issue_download($1,$2)`, [anaW, gSusp], A);
+  const suspDl = await call("GET", `${listPath(A)}/${gSusp}/download-url`, tAdminA);
+  const suspGrantDb = await asUserErr(ana.id, `SELECT * FROM public.app_wallet_grant($1,$2,'METADATA','2027-01-v2')`, [cred2, A]);
+  const suspViewerDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_set_org_viewer($1, true, 'Otra Persona')`, [supAm], A);
+  const suspOrgs = await call("GET", "/me/wallet/grants", tAna);
+  const suspStill = (await q(`SELECT 1 FROM caregiver_wallet_grants WHERE id=$1 AND revoked_at IS NULL`, [gSusp])).rowCount;
+  await q(`UPDATE organizations SET status='active' WHERE id=$1`, [A]);
+  await q(`UPDATE organizations SET archived_at=now() WHERE id=$1`, [A]);
+  const archDb = await asUserErr(adminA.id, `SELECT * FROM public.app_wallet_org_shared_credentials($1)`, [anaW], A);
+  await q(`UPDATE organizations SET archived_at=NULL WHERE id=$1`, [A]);
+  const backOrg = await call("GET", listPath(A), tAdminA);
+  check("O1. Organización suspendida: no ve, no descarga, no recibe concesiones ni autoriza personas (WALLET_ORG_INACTIVE en la base; 403 por la API) y desaparece de la lista del cuidador",
+    suspList.status === 403 && suspDl.status === 403 && suspListDb === "WALLET_ORG_INACTIVE" && suspDlDb === "WALLET_ORG_INACTIVE" && suspGrantDb === "WALLET_ORG_INACTIVE"
+      && suspViewerDb === "WALLET_ORG_INACTIVE" && !(suspOrgs.body.organizations ?? []).some((o: Json) => o.id === A),
+    [suspList.status, suspDl.status, suspListDb, suspDlDb, suspGrantDb, suspViewerDb]);
+  check("O2. Organización archivada: mismo bloqueo; la suspensión no revoca (vuelve a verse al reactivarla)",
+    archDb === "WALLET_ORG_INACTIVE" && suspStill === 1 && backOrg.status === 200 && (backOrg.body.items ?? []).length === 1, [archDb, suspStill, backOrg.status, backOrg.body.items?.length]);
 
   // Pérdida del rol / de la membresía de quien mira.
   await q(`DELETE FROM user_roles WHERE organization_membership_id=$1`, [supAm]);
@@ -414,7 +466,7 @@ async function main() {
   const vRow = (await q<{ revoke_reason: string }>(`SELECT revoke_reason FROM caregiver_wallet_org_viewers WHERE organization_membership_id=$1 ORDER BY granted_at DESC LIMIT 1`, [supAm])).rows[0];
   await q(`INSERT INTO user_roles (organization_membership_id,organization_id,role_id) SELECT $1,$2,id FROM roles WHERE code='SUPERVISOR'`, [supAm, A]);
   const roleBack = await call("GET", listPath(A), tSupA);
-  await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true });
+  await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio" });
   await q(`UPDATE organization_memberships SET status='revoked' WHERE id=$1`, [supAm]);
   const vRow2 = (await q<{ revoke_reason: string }>(`SELECT revoke_reason FROM caregiver_wallet_org_viewers WHERE organization_membership_id=$1 ORDER BY granted_at DESC LIMIT 1`, [supAm])).rows[0];
   const lostMemb = await call("GET", listPath(A), tSupA);
@@ -428,7 +480,7 @@ async function main() {
   const selfAfter = await call("GET", listPath(A), tAdminA);
   check("R10. La administración puede retirar autorizaciones (incluida la suya): deja de ver al instante y recibe el aviso",
     adminRevoke.body.changed === true && selfAfter.status === 403 && (await notes(adminA.id, "WALLET_VIEWER_REVOKED")) === "1", [adminRevoke.body, selfAfter.status]);
-  await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: adminAm, authorized: true });
+  await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: adminAm, authorized: true, professionalName: "Lcda. Ana Admin Ficticia" });
 
   // Borrar la credencial revoca sus concesiones (la evidencia queda).
   const gDel = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred2, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
@@ -446,7 +498,15 @@ async function main() {
   await q(`UPDATE organization_worker_memberships SET status='inactive' WHERE id=$1`, [doraOwm]);
   const closure = await call("POST", "/me/account-closure", tDora, { password });
   const doraRow = (await q<{ revoke_reason: string }>(`SELECT revoke_reason FROM caregiver_wallet_grants WHERE id=$1`, [gDora.body.id])).rows[0];
-  check("R12. Pedir el cierre de cuenta revoca todas las concesiones activas (ACCOUNT_CLOSURE)", gDora.status === 201 && closure.status === 202 && doraRow?.revoke_reason === "ACCOUNT_CLOSURE", [gDora.status, closure.status, doraRow]);
+  const eva = await user("eva"); const evaW = await worker(eva, "Eva Ficticia"); await owm(evaW, A);
+  const tEva = await login(eva.email);
+  const evaCred = (await call("POST", "/me/wallet/credentials", tEva, { credentialTypeCode: "CPR" })).body.id as string;
+  const gEva = await call("POST", "/me/wallet/grants", tEva, { credentialId: evaCred, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
+  await q(`INSERT INTO caregiver_account_closures (worker_id, user_id, status, purge_after) VALUES ($1,$2,'pending', now() + interval '30 days')`, [evaW, eva.id]);
+  const evaRow = (await q<{ revoke_reason: string }>(`SELECT revoke_reason FROM caregiver_wallet_grants WHERE id=$1`, [gEva.body.id])).rows[0];
+  check("R12. Cierre de cuenta: terminar la relación ya revoca (WORK_RELATIONSHIP_ENDED) y el cierre procede; si quedara una concesión activa, el cierre la revoca (ACCOUNT_CLOSURE)",
+    gDora.status === 201 && closure.status === 202 && doraRow?.revoke_reason === "WORK_RELATIONSHIP_ENDED" && gEva.status === 201 && evaRow?.revoke_reason === "ACCOUNT_CLOSURE",
+    [gDora.status, closure.status, doraRow, gEva.status, evaRow]);
 
   // Tipo restringido: una concesión heredada sobre Ley 300 (insertada directamente) no se ve ni se descarga.
   const leyGrant = (await q<{ id: string }>(`INSERT INTO caregiver_wallet_grants (worker_id, credential_id, organization_id, scope, consent_version, granted_by_user_id) VALUES ($1,$2,$3,'DOCUMENT','2027-01-v2',$4) RETURNING id`, [anaW, leyCred, A, ana.id])).rows[0].id;
@@ -472,6 +532,21 @@ async function main() {
   }));
   const activeAfter = (await q<{ n: string }>(`SELECT count(*) n FROM caregiver_wallet_grants WHERE credential_id=$1 AND organization_id=$2 AND revoked_at IS NULL`, [cred1, A])).rows[0].n;
   check("X1. 10 concesiones simultáneas de la misma credencial: exactamente 1 activa, sin errores", par.every((x) => x === "OK") && activeAfter === "1", { par, activeAfter });
+
+  // Carrera revocación ↔ descarga: ninguna descarga puede quedar emitida DESPUÉS de una revocación confirmada.
+  const races: Json[] = [];
+  for (let i = 0; i < 12; i++) {
+    const g = (await asUser<{ grant_id: string }>(ana.id, `SELECT grant_id FROM public.app_wallet_grant($1,$2,'DOCUMENT','2027-01-v2')`, [cred1, A])).rows[0].grant_id;
+    const [dlR, rvR] = await Promise.all([
+      (async () => { const c = await rtPool.connect(); try { await asCtx(c, adminA.id, `SELECT * FROM public.app_wallet_org_issue_download($1,$2)`, [anaW, g], A); return "OK"; } catch (e) { return (e as Error).message; } finally { c.release(); } })(),
+      (async () => { const c = await rtPool.connect(); try { await asCtx(c, ana.id, `SELECT public.app_wallet_revoke_grant($1)`, [g]); return "OK"; } catch (e) { return (e as Error).message; } finally { c.release(); } })(),
+    ]);
+    const t = (await q<{ dl: Date | null; rv: Date | null }>(`SELECT (SELECT max(created_at) FROM caregiver_wallet_events WHERE event='ORG_DOWNLOADED' AND detail->>'grantId'=$1::text) dl,
+        (SELECT revoked_at FROM caregiver_wallet_grants WHERE id=$1::uuid) rv`, [g])).rows[0];
+    races.push({ dlR, rvR, ok: rvR === "OK" && t.rv !== null && (dlR !== "OK" || (t.dl !== null && t.dl <= t.rv)) && (dlR === "OK" || dlR === "WALLET_GRANT_NOT_FOUND") });
+  }
+  check("X2. 12 carreras revocación ↔ descarga: toda descarga emitida es anterior a la revocación; después solo WALLET_GRANT_NOT_FOUND; sin errores",
+    races.every((r) => r.ok), races.filter((r) => !r.ok));
 
   // ------------------------------------------------------------------------------- 9. Control negativo
   // Sabotaje: la función que decide quién mira devuelve SIEMPRE un rol. La matriz debe detectarlo.
