@@ -120,6 +120,15 @@ function summarizeType(notificationType: string, itemCount?: number | null, orgN
       return "Credencial aprobada";
     case "CREDENTIAL_REVIEW_REJECTED":
       return "Credencial rechazada";
+    // 192: sin tipo de credencial ni datos del documento.
+    case "WALLET_GRANT_CREATED":
+      return "Una cuidadora compartió una credencial con la organización";
+    case "WALLET_GRANT_REVOKED":
+      return "Una cuidadora retiró el acceso a una credencial";
+    case "WALLET_VIEWER_GRANTED":
+      return "Te autorizaron a ver credenciales compartidas; cada cuidadora verá tu nombre profesional, rol y cada consulta";
+    case "WALLET_VIEWER_REVOKED":
+      return "Se retiró tu autorización para ver credenciales compartidas";
     case "SMARTMATCH_APPLICATION_SUBMITTED":
       return "Nueva solicitud en SmartMatch";
     case "SMARTMATCH_APPLICATION_APPROVED":

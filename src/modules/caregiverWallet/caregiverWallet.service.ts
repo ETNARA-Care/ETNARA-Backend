@@ -31,6 +31,19 @@ const ERROR_STATUS: Record<string, number> = {
   CLOSURE_NOT_PENDING: 409,
   INVALID_PASSWORD: 403,
   STORAGE_UNAVAILABLE: 503,
+  // 192 · consentimiento y acceso de la organización
+  WALLET_CONSENT_NOT_APPROVED: 409,
+  WALLET_CONSENT_VERSION_MISMATCH: 409,
+  WALLET_GRANT_SCOPE_INVALID: 400,
+  WALLET_GRANT_ORG_NOT_LINKED: 404,
+  WALLET_GRANT_NOT_FOUND: 404,
+  WALLET_GRANT_SCOPE_METADATA: 403,
+  WALLET_ORG_VIEWER_REQUIRED: 403,
+  WALLET_VIEWER_FORBIDDEN: 403,
+  WALLET_VIEWER_NOT_MANAGER: 404,
+  WALLET_VIEWER_NAME_REQUIRED: 400,
+  WALLET_ORG_INACTIVE: 403,
+  WALLET_DOWNLOAD_RATE_LIMIT: 429,
 };
 
 export class WalletError extends Error {
@@ -38,14 +51,14 @@ export class WalletError extends Error {
 }
 
 /** Traduce un error de la base a un código de la cartera; cualquier otro error sigue su curso (500 genérico). */
-function mapDbError(error: unknown): never {
+export function mapDbError(error: unknown): never {
   const message = (error as { message?: string })?.message ?? "";
   if (Object.prototype.hasOwnProperty.call(ERROR_STATUS, message)) throw new WalletError(message, ERROR_STATUS[message]);
   throw error;
 }
 
-const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
-const isoDay = (d: Date | string | null) => {
+export const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOString());
+export const isoDay = (d: Date | string | null) => {
   if (d === null) return null;
   if (typeof d === "string") return d.slice(0, 10);
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
