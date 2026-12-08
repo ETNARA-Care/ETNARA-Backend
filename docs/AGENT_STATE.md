@@ -1,5 +1,12 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Retirar una asignación con evidencia de servicio → 409 (rama claude/seguridad-retiro-asignacion-historica; PR aparte, sin merge)
+
+- Hallado por el barrido IDOR V4 (#325): retirar la asignación de un turno completado con hoja de horas → 500 (FK timesheets_assignment_id_fkey). Con historial de reasignación → 500. Con visita cerrada sin hoja → 200 y se borraba la asignación de un servicio ya prestado.
+- Regla (autorizada por Rafa): retirar es planificación. Con turno completado, hoja de horas, historial de reasignación, o de esa persona en ese turno ponches, marcas de asistencia, actividades o informe → 409 ASSIGNMENT_HAS_SERVICE_RECORD; no se escribe auditoría de retiro ni se borra nada. Visita abierta sigue en 409 ASSIGNMENT_HAS_ACTIVE_VISIT. Sin migración (app_runtime ya tenía SELECT; el manifiesto solo registra assignment_history).
+- Pruebas: scripts/verifyAssignmentRemovalHistory.ts 11/11 (control negativo con el código anterior: 6/11, con 500 y 200 indebido) en el CI; tests/assignmentRemovalServiceRecord.test.ts; suite 1034/1034.
+- Pendiente fuera de alcance: el frontend muestra un mensaje genérico para ASSIGNMENT_HAS_SERVICE_RECORD. assignment_wallet_basis tiene ON DELETE CASCADE (cartera apagada; se informa, no se cambia).
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.

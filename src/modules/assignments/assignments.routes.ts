@@ -27,6 +27,7 @@ import {
   removeAssignmentAudited,
   AssignmentRemovalReasonRequiredError,
   AssignmentHasActiveVisitError,
+  AssignmentHasServiceRecordError,
 } from "./auditableRemoval.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import {
@@ -111,6 +112,10 @@ function handleError(err: unknown, res: Response): boolean {
   }
   if (err instanceof AssignmentHasActiveVisitError) {
     res.status(409).json({ error: "ASSIGNMENT_HAS_ACTIVE_VISIT" });
+    return true;
+  }
+  if (err instanceof AssignmentHasServiceRecordError) {
+    res.status(409).json({ error: "ASSIGNMENT_HAS_SERVICE_RECORD" });
     return true;
   }
   return false;
