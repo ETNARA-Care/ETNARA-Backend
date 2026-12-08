@@ -30,8 +30,10 @@
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=… DATABASE_URL=<app_runtime> DEMO_PASSWORD=… \
  *     npx tsx scripts/verifyCrossTenantRouteSweep.ts
  */
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import pg from "pg";
 
 for (const name of ["DATABASE_URL", "MIGRATIONS_DATABASE_URL", "DEMO_PASSWORD"] as const) if (!process.env[name]) throw new Error(`${name} is required.`);
@@ -54,6 +56,21 @@ async function main() {
   const admin = new pg.Client({ connectionString: process.env.MIGRATIONS_DATABASE_URL });
   await admin.connect();
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => admin.query<T>(s, p);
+
+  // S3 local y privado (moto, nunca un servicio alojado) ANTES de cargar la app: las subidas legítimas del control V4
+  // llegan al almacenamiento de verdad. Ninguna respuesta 5xx se acepta como válida.
+  const s3Port = Number(process.env.SWEEP_TEST_S3_PORT ?? 4573);
+  const moto: ChildProcess = spawn(process.env.PHOTO_TEST_PYTHON ?? "python3", ["-m", "moto.server", "-H", "127.0.0.1", "-p", String(s3Port)], { stdio: "ignore" });
+  const s3Endpoint = `http://127.0.0.1:${s3Port}`;
+  let s3Up = false;
+  for (let i = 0; i < 360; i++) { try { await fetch(s3Endpoint); s3Up = true; break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
+  if (!s3Up) { moto.kill(); throw new Error("Local S3 (moto) did not start"); }
+  const s3Bucket = `etnara-sweep-${randomBytes(4).toString("hex")}`;
+  await new S3Client({ endpoint: s3Endpoint, region: "us-east-1", forcePathStyle: true, credentials: { accessKeyId: "test", secretAccessKey: "test" } }).send(new CreateBucketCommand({ Bucket: s3Bucket }));
+  Object.assign(process.env, {
+    STORAGE_ENDPOINT: s3Endpoint, STORAGE_REGION: "us-east-1", STORAGE_BUCKET: s3Bucket,
+    STORAGE_ACCESS_KEY_ID: "test", STORAGE_SECRET_ACCESS_KEY: "test", STORAGE_FORCE_PATH_STYLE: "true",
+  });
 
   const { hashPassword } = await import("../src/security/password.js");
   const { createApp } = await import("../src/app.js");
@@ -431,10 +448,7 @@ async function main() {
     const url = key === CONTENT && startedFileId ? fillV4(path.replace(":fileId", startedFileId)) : fillV4(path);
     const res = await http(method, url, actorToken(VALID[key].actor), VALID[key].body);
     v4Oracle.push({ key, status: res.status });
-    // Única excepción: sin almacenamiento S3 en la base desechable, la subida real responde 503 STORAGE_NOT_CONFIGURED/UNAVAILABLE
-    // DESPUÉS de validar y autorizar (respuesta controlada del servicio, no un fallo).
-    const storageDown = res.status === 503 && /"STORAGE_(UNAVAILABLE|NOT_CONFIGURED)"/.test(res.text) && key === CONTENT;
-    if (res.status >= 500 && !storageDown) findings.push({ variant: "V4-control", who: VALID[key].actor, method, route: path, status: res.status, reason: `5xx ${res.text.replace(/[^\x20-\x7e]/g, "").slice(0, 80)}` });
+    if (res.status >= 500) findings.push({ variant: "V4-control", who: VALID[key].actor, method, route: path, status: res.status, reason: `5xx ${res.text.replace(/[^\x20-\x7e]/g, "").slice(0, 80)}` });
   }
 
   // ---------------------------------------------------------------- resultados
@@ -457,6 +471,7 @@ async function main() {
   check("Cobertura", stats.requests > 1000, { ...stats, rutasConOrganizacion: orgScoped.length, parametrosConIdReal: [...aIds.keys()] });
 
   server.close();
+  moto.kill();
   await pool.end();
   await admin.end();
   console.log("\n| Comprobación | Resultado | Detalle |\n|---|---|---|");

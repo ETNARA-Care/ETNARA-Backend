@@ -44,7 +44,7 @@ respuesta, ningún 5xx, y la huella de las 115 tablas con organization_id de la 
 | Mutaciones de atacantes no cambiaron ninguna fila de A (huella de todas las tablas con organization_id) | PASS | {"tablas":115,"cambiadas":[]} |
 | V4 · cada escritura que respondía 400/422 con cuerpo vacío tiene un cuerpo válido en el catálogo | PASS | {"pendientes":48,"sinCuerpo":[]} |
 | V4 · con cuerpo VÁLIDO, todos los atacantes reciben 401/403/404 (nunca 2xx, 400/422 ni 409) | PASS | {"solicitudes":476,"noDenegadas":[]} |
-| V4 · control: el actor legítimo de A pasa la validación con el mismo cuerpo (no 400/422) | PASS | {"rutas":48,"cuerpoInvalido":[],"estados":{"200":8,"201":10,"403":7,"404":15,"409":7,"503":1}} |
+| V4 · control: el actor legítimo de A pasa la validación con el mismo cuerpo (no 400/422) | PASS | {"rutas":48,"cuerpoInvalido":[],"estados":{"200":9,"201":11,"403":7,"404":15,"409":6}} |
 | V4 · sin efectos secundarios en A: auditoría, eventos, avisos e intentos sin filas nuevas tras los atacantes | PASS | {"tablas":26,"cambiadas":[]} |
 | Escrituras con autorización COMPROBADA (403/404 con la organización ajena; V1 con cuerpo vacío o V4 con cuerpo válido) | PASS | 201 de 201 (V4: 48) |
 | Escrituras NO verificadas (400/422 antes de la autorización y sin cuerpo válido comprobado) | PASS | 0 de 201 |
@@ -52,7 +52,7 @@ respuesta, ningún 5xx, y la huella de las 115 tablas con organization_id de la 
 
 CROSS_TENANT_SWEEP 13/13 PASS
 
-Nota: en la base desechable no hay almacenamiento S3, así que el control legítimo de la subida binaria de credenciales recibe 503 STORAGE_NOT_CONFIGURED después de validar y autorizar; es la única respuesta 5xx aceptada y solo en el control, nunca en un atacante. Tres corridas seguidas: 13/13.
+El barrido levanta su propio S3 local (moto, sin servicios externos): la subida legítima del control termina en 200. Ninguna respuesta 5xx se acepta como válida, ni en atacantes ni en el control. Error encontrado por el control V4 (500 al retirar una asignación con hoja de horas): se corrige en un PR aparte (backend, rama claude/seguridad-retiro-asignacion-historica).
 
 ### V4 por ruta (estados de los atacantes → estado del actor legítimo de control):
 - PATCH /organizations/:organizationId/care-recipients/:recipientId · atacantes 403 · control admin 200
@@ -86,14 +86,14 @@ Nota: en la base desechable no hay almacenamiento S3, así que el control legít
 - POST /organizations/:organizationId/practice/documents · atacantes 403 · control admin 403
 - POST /organizations/:organizationId/shift-closures/:closureId/rectify · atacantes 403 · control admin 404
 - POST /organizations/:organizationId/shifts · atacantes 403 · control admin 201
-- POST /organizations/:organizationId/shifts/:shiftId/assignments · atacantes 403 · control admin 409
+- POST /organizations/:organizationId/shifts/:shiftId/assignments · atacantes 403 · control admin 201
 - POST /organizations/:organizationId/shifts/:shiftId/care-events · atacantes 403/404 · control admin 403
 - POST /organizations/:organizationId/shifts/:shiftId/check-in · atacantes 403/404 · control worker 404
 - POST /organizations/:organizationId/shifts/:shiftId/close-without-service · atacantes 403 · control admin 409
 - POST /organizations/:organizationId/shifts/:shiftId/verification/omitted-visit-correction · atacantes 403 · control admin 409
 - POST /organizations/:organizationId/shifts/:shiftId/verification/supervisor-override · atacantes 403 · control admin 201
 - POST /organizations/:organizationId/workers/:workerId/credentials · atacantes 403/404 · control admin 201
-- POST /organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/:fileId/content · atacantes 403 · control admin 503
+- POST /organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/:fileId/content · atacantes 403 · control admin 200
 - POST /organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/upload-url · atacantes 403 · control admin 201
 - POST /platform/organizations/:organizationId/admin-invitations · atacantes 403 · control central 201
 - POST /platform/organizations/:organizationId/billing-manager · atacantes 403 · control central 409
