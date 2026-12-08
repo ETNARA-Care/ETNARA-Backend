@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-07 (19:19–) — 194 · PR 4 registro y perfil profesional: desarrollo autorizado (rama claude/194-perfil-profesional-interfaz)
+
+- Rafa fusionó #316 y autorizó el desarrollo del PR 4 con P1–P6. Todo apagado; sin merge, despliegue ni activación; sin costos ni infraestructura.
+- 194: interruptor CAREGIVER_PROFILE_EXISTING (apagado, independiente de CAREGIVER_PROFILE_SIGNUP); origen EXISTING_ACCOUNT; `contact_phone` privado, opcional, no único (separado de users.phone); preferencias P3 (care_settings, employment_types, availability_periods, emergency_shifts, open_to_opportunities) privadas y sin lectores fuera de la exportación (comprobación final); funciones app_caregiver_profile_create_existing, app_caregiver_export_my_data (formato etnara-caregiver-export/1, audit CAREGIVER_DATA_EXPORTED), app_caregiver_signup_purge.
+- Rutas: GET /me/professional-profile/status, GET …/legal-versions, POST /me/professional-profile, GET …/export (5/h por persona). Purga con CAREGIVER_SIGNUP_PURGE_JOB=off por defecto.
+- Pruebas: verifier 194 29/29 dos veces; rollback 194 4/4; unitarias 16 (suite 1056). Réplica completa del CI, secuencial en base limpia: 136 pasos, 132 OK. Fallos corregidos: guardia de exportaciones (lista revisada de exportaciones personales: requireAuth + withUserContext + app_caregiver_export_my_data; control negativo falla), G2 de la 193 (admite solo la exportación propia). Fallos previos ajenos al PR: X4/U7 de la 193 usaban la fecha UTC y fallan de 20:00 a 24:00 hora de PR también en main → ahora usan app_wallet_today(); 63/63. 191: carrera al borrar su base (pasa 46/46 al repetir, también en main). «HTTP and RLS (seeded demo)»: falla solo en local, conocido.
+- Auditoría: docs/security/caregiver-profile-194-security-audit.md.
+- Frontend: ETNARAMVP rama claude/pr4-registro-perfil-profesional.
+
 ## 2026-12-07 (15:38–) — Cierre del PR 3b aprobado; plan del PR 4 en revisión
 
 - Rafa aprobó el cierre del PR 3b y autorizó el merge del PR #316 si es solo documentación, sin conflictos y con CI en verde. Solo documentación y sin conflictos: confirmado. CI: GitHub Actions en «Major Outage» desde ~19:30 UTC; ninguna ejecución nueva (ni el push de main 056e35b ni el PR #316). No se fusiona hasta que el CI pase.

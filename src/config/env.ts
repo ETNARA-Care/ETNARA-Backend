@@ -111,6 +111,8 @@ const envSchema = z.object({
   // Cartera del cuidador (191): tarea de avisos de vencimiento, cola de borrado y cierres de cuenta. Apagada por
   // defecto; encender la cartera (CAREGIVER_WALLET) exige encender también esta tarea.
   CAREGIVER_WALLET_JOB: z.enum(["off", "on"]).default("off"),
+  // 194: purga de solicitudes de alta de cuidadores vencidas. Apagada por defecto.
+  CAREGIVER_SIGNUP_PURGE_JOB: z.enum(["off", "on"]).default("off"),
   CAREGIVER_WALLET_JOB_INTERVAL_MINUTES: z
     .string()
     .default("30")

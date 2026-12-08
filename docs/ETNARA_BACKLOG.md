@@ -4,10 +4,11 @@
 
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
-- Status: **Plan en revisión** (7-dic-2026). Implementación NO autorizada. Plan técnico y visual en Claude Docs: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
-- Alcance propuesto: frontend en ETNARAMVP (registro público `/cuidadores/*`, portal `/profesional/*` para cuentas sin organización, tarjeta para cuidadores existentes) + migración 194 pequeña (origen `EXISTING_ACCOUNT`, alta desde cuenta existente, preferencias laborales, purga de solicitudes vencidas). Sin infraestructura nueva; CAREGIVER_PROFILE_SIGNUP sigue apagado.
-- Decisiones pendientes de Rafa (P1–P6 del plan): mismo interruptor para existentes; página «Únete» en la app; lista de preferencias; teléfono opcional; exportar datos en este PR; estilo visual.
-- Todos los pendientes legales, técnicos y de seguridad de los PR 1–3b siguen vigentes como bloqueantes de activación.
+- Status: **En desarrollo, PR en borrador** (7-dic-2026). Plan y P1–P6 aprobados; todo APAGADO. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
+- Backend: migración 194 (CAREGIVER_PROFILE_EXISTING apagado, alta desde cuenta existente, teléfono privado, preferencias P3, exportación, purga). Frontend: `/cuidadores/*`, `/profesional/*`, tarjeta en «Mi perfil», cuentas sin organización → `/profesional`.
+- Auditoría: docs/security/caregiver-profile-194-security-audit.md.
+- BLOQUEANTES DE ACTIVACIÓN: textos legales aprobados y publicados; Turnstile (clave pública en GitHub `TURNSTILE_SITE_KEY`, secreta en Railway) con autorización; `CAREGIVER_SIGNUP_PURGE_JOB` con autorización; respaldo cifrado previo; pendientes de los PR 1–3b (antivirus, legales).
+- NO autorizado: merge, despliegue, activación.
 
 ### PERFIL-PRO-193 — ETNARA Perfil Profesional · PR 3b: verificación documental por la organización y elegibilidad
 
