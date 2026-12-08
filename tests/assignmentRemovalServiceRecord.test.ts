@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
 
 // 8-dic-2026 · retirar una asignación con evidencia de servicio → 409, nunca 500 ni borrado de historia.
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -62,5 +64,37 @@ describe("assignment removal with a service record", () => {
     const manifest = JSON.parse(read("src/config/runtimePrivileges.generated.json")) as { tables: Record<string, string[]> };
     expect(manifest.tables.assignment_history).toEqual(["SELECT"]);
     expect(service + read("src/modules/assignments/shiftEvidenceLock.ts")).not.toMatch(/\bGRANT\b|SECURITY DEFINER|SET ROLE/i);
+  });
+  it("every evidence writer in the whole app takes the shift lock before writing (new writers included)", () => {
+    const { readdirSync, statSync } = require("node:fs") as typeof import("node:fs");
+    const { join } = require("node:path") as typeof import("node:path");
+    const root = new URL("../src", import.meta.url).pathname;
+    const files: string[] = [];
+    const walk = (d: string) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (p.endsWith(".ts")) files.push(p); } };
+    walk(root);
+    const writer = /INSERT INTO (public\.)?(verification_events|care_events|attendance_punches|timesheets)\b|recordTimesheetFromCheckout\(trx/g;
+    const offenders: string[] = [];
+    let writers = 0;
+    for (const file of files) {
+      const src = readFileSync(file, "utf8");
+      for (const m of src.matchAll(writer)) {
+        writers++;
+        const at = m.index ?? 0;
+        const fnStart = Math.max(src.lastIndexOf("\nexport async function", at), src.lastIndexOf("\nasync function", at), src.lastIndexOf("\nexport function", at), src.lastIndexOf("\nfunction ", at));
+        if (src.lastIndexOf("lockShiftEvidence(", at) < fnStart) offenders.push(`${file.slice(root.length)}:${src.slice(0, at).split("\n").length}`);
+      }
+    }
+    expect(writers).toBeGreaterThanOrEqual(10);
+    expect(offenders).toEqual([]);
+  });
+
+  it("no migration writes service evidence outside the known functions (timesheets from checkout; reports only after a check-out)", () => {
+    const { readdirSync } = require("node:fs") as typeof import("node:fs");
+    const dir = new URL("../migrations", import.meta.url).pathname;
+    const hits = readdirSync(dir).filter((f) => f.endsWith(".sql") && !f.includes("rollback"))
+      .filter((f) => /INSERT INTO (public\.)?(verification_events|care_events|attendance_punches)\b/.test(readFileSync(`${dir}/${f}`, "utf8")));
+    expect(hits).toEqual([]);
+    const ci = read(".github/workflows/etnara-ci.yml");
+    expect(ci).toContain("bash scripts/ci/assignmentLockMutationControl.sh");
   });
 });
