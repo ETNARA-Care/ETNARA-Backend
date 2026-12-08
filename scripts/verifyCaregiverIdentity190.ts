@@ -345,7 +345,9 @@ async function main() {
 
   // ---------------------------------------------------------------------------------- 10. Preferencias y disponibilidad
   const hh = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
-  const slots = (n: number, offset = 0) => Array.from({ length: n }, (_, i) => { const h = (i < 7 ? 6 : 14) + offset; return { weekday: i % 7, start: hh(h), end: hh(h + 8) }; });
+  // Límite de franjas: 14 en la 190, 21 desde la 195 (mañana, tarde y noche × 7 días).
+  const SLOT_LIMIT = 21;
+  const slots = (n: number, offset = 0) => Array.from({ length: n }, (_, i) => { const h = [6, 14, 22, 3][Math.floor(i / 7)] + offset; return { weekday: i % 7, start: hh(h), end: hh(h + 8) }; });
   const prefBody = (extra: Json = {}) => ({ preferredMunicipalities: ["Mayagüez", "Cabo Rojo", "Añasco"], opportunityAlerts: true, marketingOptIn: false, marketingConsentVersion: null, availability: slots(3), ...extra });
   const p1 = await call("PUT", "/me/preferences", tAna, prefBody({ availability: [...slots(2), { weekday: 5, start: "19:00", end: "07:00" }] }));
   check("D1. Guardar municipios preferidos, avisos y disponibilidad (incluye un turno de noche que cruza la medianoche)",
@@ -355,16 +357,16 @@ async function main() {
     call("PUT", "/me/preferences", tAna, prefBody({ preferredMunicipalities: tooMany })),
     call("PUT", "/me/preferences", tAna, prefBody({ preferredMunicipalities: ["Ponce", "Ponce"] })),
     call("PUT", "/me/preferences", tAna, prefBody({ preferredMunicipalities: ["Tampa"] })),
-    call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(15) })),
+    call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(SLOT_LIMIT + 1) })),
     call("PUT", "/me/preferences", tAna, prefBody({ availability: [{ weekday: 1, start: "08:00", end: "08:00" }] })),
   ]);
-  check("D2. Se rechazan 11 municipios, municipios repetidos o inválidos, 15 franjas y franjas vacías", prefBad.every((r) => r.status === 400), prefBad.map((r) => r.status));
+  check(`D2. Se rechazan 11 municipios, municipios repetidos o inválidos, ${SLOT_LIMIT + 1} franjas y franjas vacías`, prefBad.every((r) => r.status === 400), prefBad.map((r) => r.status));
   const directMun = await asUserErr(anaUser.id, `UPDATE caregiver_preferences SET preferred_municipalities = $2::text[] WHERE worker_id = $1`, [anaWorker.id, tooMany]);
   check("D3. La base rechaza más de 10 municipios aunque se salte el backend (CHECK de una sola columna, atómico)", /violates check constraint/.test(directMun), directMun);
-  const parallel = await Promise.all([call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(14) })), call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(14, 1) })), call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(14) }))]);
+  const parallel = await Promise.all([call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(SLOT_LIMIT) })), call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(SLOT_LIMIT, 1) })), call("PUT", "/me/preferences", tAna, prefBody({ availability: slots(SLOT_LIMIT) }))]);
   const slotCount = Number((await q(`SELECT count(*) c FROM caregiver_availability_slots WHERE worker_id=$1`, [anaWorker.id])).rows[0].c);
-  check("D4. Tres reemplazos simultáneos de 14 franjas: se aplican uno tras otro y quedan exactamente 14 (nunca más)",
-    parallel.every((r) => r.status === 200) && slotCount === 14, { statuses: parallel.map((r) => r.status), slotCount });
+  check(`D4. Tres reemplazos simultáneos de ${SLOT_LIMIT} franjas: se aplican uno tras otro y quedan exactamente ${SLOT_LIMIT} (nunca más)`,
+    parallel.every((r) => r.status === 200) && slotCount === SLOT_LIMIT, { statuses: parallel.map((r) => r.status), slotCount });
   const sc = await Promise.all(Array.from({ length: 3 }, () => rtClient()));
   const slotOut = await Promise.all(sc.map(async (c, i) => {
     try {
@@ -375,8 +377,8 @@ async function main() {
     } catch (e) { await c.query("ROLLBACK").catch(() => undefined); return (e as Error).message; }
   }));
   await Promise.all(sc.map((c) => c.end()));
-  check("D5. Con 14 franjas, inserciones directas simultáneas como app_runtime: todas rechazadas por el disparador",
-    slotOut.every((o) => /PROFILE_LIMIT_REACHED/.test(o)) && Number((await q(`SELECT count(*) c FROM caregiver_availability_slots WHERE worker_id=$1`, [anaWorker.id])).rows[0].c) === 14, slotOut);
+  check(`D5. Con ${SLOT_LIMIT} franjas, inserciones directas simultáneas como app_runtime: todas rechazadas por el disparador`,
+    slotOut.every((o) => /PROFILE_LIMIT_REACHED/.test(o)) && Number((await q(`SELECT count(*) c FROM caregiver_availability_slots WHERE worker_id=$1`, [anaWorker.id])).rows[0].c) === SLOT_LIMIT, slotOut);
 
   // ---------------------------------------------------------------------------------- 11. Consentimiento comercial
   const mBad = await call("PUT", "/me/preferences", tAna, prefBody({ marketingOptIn: true, marketingConsentVersion: "otra-version" }));

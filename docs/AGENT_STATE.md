@@ -1,5 +1,11 @@
 # ETNARA Agent State
 
+## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
+
+- Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.
+- Pruebas: verificador 190 58/58 (D2/D4/D5 con 21, HTTP y disparador directo); rollback 195 4/4 (vuelve a 14; se niega si alguien tiene >14 salvo confirmación); 194 29/29; unitarias 1056; manifiesto sin cambios.
+- Nadie fuera del dueño lee la disponibilidad: no afecta SmartMatch, Hogares, Independientes ni agencias. Debe desplegarse ANTES del frontend #324 (que ya permite 21).
+
 ## 2026-12-07 (19:19–) — 194 · PR 4 registro y perfil profesional: desarrollo autorizado (rama claude/194-perfil-profesional-interfaz)
 
 - Rafa fusionó #316 y autorizó el desarrollo del PR 4 con P1–P6. Todo apagado; sin merge, despliegue ni activación; sin costos ni infraestructura.
