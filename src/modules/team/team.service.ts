@@ -19,7 +19,7 @@ export class TeamForbiddenError extends Error {
 }
 
 export class TeamInvitationError extends Error {
-  constructor(public readonly code: "ALREADY_A_MEMBER" | "INVITATION_NOT_FOUND" | "MEMBER_NOT_FOUND" | "NO_ACCOUNT_YET" | "CANNOT_REMOVE_OWN_ADMIN" | "LAST_ADMIN" | "NOT_A_SUPERVISOR") {
+  constructor(public readonly code: "ALREADY_A_MEMBER" | "INVITATION_NOT_FOUND" | "MEMBER_NOT_FOUND" | "NO_ACCOUNT_YET" | "CANNOT_REMOVE_OWN_ADMIN" | "LAST_ADMIN" | "NOT_A_SUPERVISOR" | "ROLE_NOT_AVAILABLE") {
     super(code);
     this.name = "TeamInvitationError";
   }
@@ -57,7 +57,7 @@ export interface TeamInvitation {
 }
 
 export async function listTeam(userId: string, organizationId: string): Promise<{ members: TeamMember[]; invitations: TeamInvitation[] }> {
-  return withTenantContext({ userId, organizationId }, async (trx) => {
+  return withTenantContext({ userId, organizationId, product: "ANY" }, async (trx) => {
     await assertOrgAdmin(trx);
     const members = await sql<{ membership_id: string; email: string; user_id: string; roles: string[]; worker_membership_id: string | null; message_handler: boolean }>`
       SELECT om.id AS membership_id, u.email, u.id AS user_id,
@@ -106,8 +106,13 @@ export async function listTeam(userId: string, organizationId: string): Promise<
 }
 
 export async function inviteTeamMember(userId: string, organizationId: string, input: InviteTeamMemberInput) {
-  return withTenantContext({ userId, organizationId }, async (trx) => {
+  return withTenantContext({ userId, organizationId, product: "ANY" }, async (trx) => {
     await assertOrgAdmin(trx);
+    // 197: una organización sin Care (solo Network) solo invita administración; la base lo repite en user_roles.
+    if (input.role !== "ORGANIZATION_ADMIN") {
+      const care = await sql<{ care: boolean | null }>`SELECT app_org_has_product(${organizationId}::uuid, 'CARE') AS care`.execute(trx);
+      if (care.rows[0]?.care !== true) throw new TeamInvitationError("ROLE_NOT_AVAILABLE");
+    }
     const existing = await sql<{ id: string }>`
       SELECT om.id FROM organization_memberships om JOIN users u ON u.id = om.user_id
       WHERE om.organization_id = ${organizationId} AND lower(u.email) = ${input.email} AND om.status = 'active'
@@ -153,7 +158,7 @@ export async function inviteTeamMember(userId: string, organizationId: string, i
 }
 
 export async function revokeTeamInvitation(userId: string, organizationId: string, invitationId: string) {
-  return withTenantContext({ userId, organizationId }, async (trx) => {
+  return withTenantContext({ userId, organizationId, product: "ANY" }, async (trx) => {
     await assertOrgAdmin(trx);
     const result = await sql<{ id: string }>`
       UPDATE access_invitations SET status = 'revoked', revoked_at = now(), updated_at = now()
