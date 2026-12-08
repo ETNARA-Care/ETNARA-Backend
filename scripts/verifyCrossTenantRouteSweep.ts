@@ -140,7 +140,7 @@ async function main() {
     const res = await fetch(base + path, {
       method,
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(raw ? { "Content-Type": raw.type } : body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: raw ? raw.bytes : body === undefined ? undefined : JSON.stringify(body),
+      body: raw ? new Uint8Array(raw.bytes) : body === undefined ? undefined : JSON.stringify(body),
       redirect: "manual",
     });
     const text = await res.text();
@@ -311,10 +311,13 @@ async function main() {
   const aAdminMembership = await one(`SELECT id::text FROM organization_memberships WHERE user_id=$1 AND organization_id=$2`, [aAdmin.userId, orgA]);
   const aWorkerMembership = await one(`SELECT id::text FROM organization_worker_memberships WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]);
   const ctype = (await q<{ code: string }>(`SELECT code FROM credential_types ORDER BY code LIMIT 1`).catch(() => ({ rows: [] as { code: string }[] }))).rows[0]?.code ?? "CPR";
+  const credPair = (await q<{ credential_id: string; worker_id: string }>(`SELECT c.id::text AS credential_id, c.worker_id::text AS worker_id FROM credentials c JOIN organization_worker_memberships m ON m.worker_id=c.worker_id AND m.organization_id=$1 ORDER BY c.created_at, c.id LIMIT 1`, [orgA])).rows[0];
   const v4Ids: Record<string, string> = {
     incidentId: await one(`SELECT id::text FROM incidents WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
     observationId: await one(`SELECT id::text FROM observations WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
-    credentialId: await one(`SELECT c.id::text FROM credentials c JOIN organization_worker_memberships m ON m.worker_id=c.worker_id WHERE m.organization_id=$1 ORDER BY c.id LIMIT 1`, [orgA]),
+    // Pareja fija cuidador–credencial de A (si no coinciden, la ruta respondería 404 por la pareja y no por la identidad).
+    credentialId: credPair?.credential_id ?? randomUUID(),
+    ...(credPair ? { workerId: credPair.worker_id } : {}),
     fileId: await one(`SELECT id::text FROM stored_files WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
     closureId: await one(`SELECT id::text FROM shift_closures WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
     requestId: await one(`SELECT id::text FROM location_change_requests WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
@@ -428,7 +431,10 @@ async function main() {
     const url = key === CONTENT && startedFileId ? fillV4(path.replace(":fileId", startedFileId)) : fillV4(path);
     const res = await http(method, url, actorToken(VALID[key].actor), VALID[key].body);
     v4Oracle.push({ key, status: res.status });
-    if (res.status >= 500) findings.push({ variant: "V4-control", who: VALID[key].actor, method, route: path, status: res.status, reason: "5xx" });
+    // Única excepción: sin almacenamiento S3 en la base desechable, la subida real responde 503 STORAGE_NOT_CONFIGURED/UNAVAILABLE
+    // DESPUÉS de validar y autorizar (respuesta controlada del servicio, no un fallo).
+    const storageDown = res.status === 503 && /"STORAGE_(UNAVAILABLE|NOT_CONFIGURED)"/.test(res.text) && key === CONTENT;
+    if (res.status >= 500 && !storageDown) findings.push({ variant: "V4-control", who: VALID[key].actor, method, route: path, status: res.status, reason: `5xx ${res.text.replace(/[^\x20-\x7e]/g, "").slice(0, 80)}` });
   }
 
   // ---------------------------------------------------------------- resultados
