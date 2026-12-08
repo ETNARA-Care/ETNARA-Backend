@@ -9,6 +9,10 @@ on:
 jobs:
   validate-backend:
     runs-on: ubuntu-latest
+    # Auditoría 8-dic-2026: la app bajo prueba nunca corre con un rol que se salte RLS (src/config/db.ts). Los pasos que
+    # comparan a propósito con superusuario lo apagan explícitamente en su propio env.
+    env:
+      ETNARA_ASSERT_APP_RUNTIME: "true"
 
     services:
       postgres:
@@ -69,6 +73,7 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
           AUTHZ_DB_MODE: superuser
+          ETNARA_ASSERT_APP_RUNTIME: "false" # comparación deliberada con superusuario (par con app_runtime)
         run: npx tsx scripts/verifyRoleAuthorizationMatrix.ts
 
       - name: Role authorization matrix, app connected as app_runtime (RLS applies)
@@ -83,6 +88,7 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
           AUTHZ_DB_MODE: superuser
+          ETNARA_ASSERT_APP_RUNTIME: "false" # comparación deliberada con superusuario (par con app_runtime)
         run: npx tsx scripts/verifyNonMemberAccess.ts
 
       - name: Non-member access guard, app as app_runtime
@@ -103,6 +109,7 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
           AUTHZ_DB_MODE: superuser
+          ETNARA_ASSERT_APP_RUNTIME: "false" # comparación deliberada con superusuario (par con app_runtime)
         run: npx tsx scripts/verifyCaregiverAccessWindow.ts
 
       - name: Caregiver access window, app as app_runtime
@@ -800,17 +807,17 @@ jobs:
           npx tsx scripts/verifyOfflineCheckInOut.ts
           npx tsx scripts/verifyAssignmentMessagingSync.ts
           # Direct agency/caregiver messaging (136): app as superuser (production today) and as app_runtime (RLS).
-          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCaregiverDirectMessages.ts
+          ETNARA_ASSERT_APP_RUNTIME=false DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCaregiverDirectMessages.ts
           npx tsx scripts/verifyCaregiverDirectMessages.ts
           # Conversation resident names inside the 24 h window (both modes).
-          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyConversationResidentNames.ts
+          ETNARA_ASSERT_APP_RUNTIME=false DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyConversationResidentNames.ts
           npx tsx scripts/verifyConversationResidentNames.ts
           # Overdue shifts (B5): no start after the scheduled end; agency review alert (both modes).
-          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyOverdueShifts.ts
+          ETNARA_ASSERT_APP_RUNTIME=false DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyOverdueShifts.ts
           npx tsx scripts/verifyOverdueShifts.ts
           # 154: legitimate resolution of «Requiere atención» (closures without service, evidence of
           # service, audited omitted check-in correction, incidents, roles, isolation; both modes).
-          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyOperationalPendingResolution.ts
+          ETNARA_ASSERT_APP_RUNTIME=false DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyOperationalPendingResolution.ts
           npx tsx scripts/verifyOperationalPendingResolution.ts
           npx tsx scripts/verifyCareEventIdempotency.ts
           npx tsx scripts/verifyRecipientLocationAccess.ts
@@ -818,34 +825,34 @@ jobs:
           npx tsx scripts/verifyStaffRolesAndExistingAccounts.ts
           # Etapa 0 (9-nov): Central never receives the agency administrator's activation link; list, resend with
           # token rotation, revoke, audit without secrets, limits. In-memory email provider (nothing is sent). Both modes.
-          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts
+          ETNARA_ASSERT_APP_RUNTIME=false DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts
           npx tsx scripts/verifyCentralAdminInvitations.ts
           # Supervisor vs admin on personnel, credentials, compliance and team (B4), and deactivating /
           # reactivating a caregiver (paso 1B). Both modes since 137 closed RLS gap G4 (managers read an
           # inactive caregiver of their agency).
-          AUTHZ_DB_MODE=superuser npx tsx scripts/verifySupervisorStaffPermissions.ts
+          ETNARA_ASSERT_APP_RUNTIME=false AUTHZ_DB_MODE=superuser npx tsx scripts/verifySupervisorStaffPermissions.ts
           AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifySupervisorStaffPermissions.ts
-          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyCaregiverDeactivation.ts
+          ETNARA_ASSERT_APP_RUNTIME=false AUTHZ_DB_MODE=superuser npx tsx scripts/verifyCaregiverDeactivation.ts
           AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyCaregiverDeactivation.ts
           # G4 at the database: who reads / writes an inactive caregiver's profile, credentials, documents.
           npx tsx scripts/verifyRlsInactiveCaregiverReads.ts
           # G1b: offline check-in made in time and synced after the end, under app_runtime (131).
           npx tsx scripts/verifyRlsLateOfflineCheckIn.ts
           # Renaming a caregiver whose membership is inactive: explicit 409, never a silent save.
-          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyInactiveCaregiverRename.ts
+          ETNARA_ASSERT_APP_RUNTIME=false AUTHZ_DB_MODE=superuser npx tsx scripts/verifyInactiveCaregiverRename.ts
           AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyInactiveCaregiverRename.ts
           # A new agency without a credential policy: clear 409, never a 500 (auditoría integral 30-oct).
-          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyNoRequirementSet.ts
+          ETNARA_ASSERT_APP_RUNTIME=false AUTHZ_DB_MODE=superuser npx tsx scripts/verifyNoRequirementSet.ts
           AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyNoRequirementSet.ts
           # C1/C2 (auditoría 31-oct): establishment administrators cannot pull residents or caregivers from
           # elsewhere nor change role/status/name; RLS refuses the same changes in SQL (138). Both modes.
-          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyEstablishmentAgencyChanges.ts
+          ETNARA_ASSERT_APP_RUNTIME=false AUTHZ_DB_MODE=superuser npx tsx scripts/verifyEstablishmentAgencyChanges.ts
           AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyEstablishmentAgencyChanges.ts
           # 139: app_runtime no escribe en las tablas administrativas sin RLS (prueba directa en SQL + guardia).
           npx tsx scripts/verifyRuntimeAdminTables.ts
           # 148 (validación de agencias fundadoras, 4-nov): toda agencia nueva nace con los 8 tipos de registro
           # de cuidado de Casa Demo; relleno solo de agencias sin configuración; ciclo completo por HTTP. Ambos modos.
-          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDefaultCareEventTypes.ts
+          ETNARA_ASSERT_APP_RUNTIME=false DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDefaultCareEventTypes.ts
           npx tsx scripts/verifyDefaultCareEventTypes.ts
 
       - name: PostgreSQL 190 Perfil Profesional PR 1 (switch and legal versions validated by the database, uniform answer, Turnstile and honeypot, request limits, sign-up without organization, membership or role, single-use token and races, one account per e-mail, access kept with the switch off, owner-only profile, limits under concurrency, marketing consent, isolation from agencies, homes and sensitive tables, later invitation joins the same profile)
