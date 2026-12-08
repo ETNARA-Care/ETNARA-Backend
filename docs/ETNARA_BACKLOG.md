@@ -4,7 +4,7 @@
 
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
-- Status: **En desarrollo, PR en borrador** (7-dic-2026). Plan y P1–P6 aprobados; todo APAGADO. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
+- Status: **Backend en producción (194, PR #317, 8-dic-2026), todo APAGADO; frontend #324 pendiente de autorización.** Plan y P1–P6 aprobados. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
 - Backend: migración 194 (CAREGIVER_PROFILE_EXISTING apagado, alta desde cuenta existente, teléfono privado, preferencias P3, exportación, purga). Frontend: `/cuidadores/*`, `/profesional/*`, tarjeta en «Mi perfil», cuentas sin organización → `/profesional`.
 - Auditoría: docs/security/caregiver-profile-194-security-audit.md.
 - BLOQUEANTES DE ACTIVACIÓN: textos legales aprobados y publicados; Turnstile (clave pública en GitHub `TURNSTILE_SITE_KEY`, secreta en Railway) con autorización; `CAREGIVER_SIGNUP_PURGE_JOB` con autorización; respaldo cifrado previo; pendientes de los PR 1–3b (antivirus, legales).
