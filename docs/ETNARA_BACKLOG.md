@@ -2,6 +2,10 @@
 
 ## In Progress
 
+### SEC-AUDIT-1208-D — Auditoría de 14 puntos · barrido de IDOR por HTTP (fase 2, punto 11)
+
+- Status: **PR en borrador** (8-dic-2026). NO autorizado: merge.
+
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
 - Status: **Backend en producción (194, PR #317, 8-dic-2026), todo APAGADO; frontend #324 pendiente de autorización.** Plan y P1–P6 aprobados. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
