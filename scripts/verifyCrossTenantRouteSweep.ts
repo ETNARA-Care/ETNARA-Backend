@@ -221,6 +221,8 @@ async function main() {
   type Finding = { variant: string; who: string; method: string; route: string; status: number; reason: string };
   const findings: Finding[] = [];
   const stats = { requests: 0, withRealIds: 0, v1: 0, v2: 0, v3: 0, centralPlatformByDesign: 0, status: {} as Record<string, number> };
+  // Una escritura que responde 400 se rechazó por validación ANTES de comprobar la autorización: no cuenta como verificada.
+  const writeRoutes = new Set<string>(); const rejectedBy400 = new Set<string>(); const writeAuthDenied = new Set<string>();
   // Para ETNARA Central el id de la ORGANIZACIÓN A no es un dato de A (lista y gestiona organizaciones por diseño);
   // cualquier otro id (residentes, turnos, registros…) sí lo es.
   const leak = (text: string, url: string, who?: P) => {
@@ -231,6 +233,11 @@ async function main() {
   const record = (variant: string, who: P, r: Route, url: string, res: { status: number; text: string }, real: number) => {
     stats.requests++; if (real > 0) stats.withRealIds++;
     stats.status[String(res.status)] = (stats.status[String(res.status)] ?? 0) + 1;
+    if (variant === "V1" && r.method !== "GET") {
+      const key = `${r.method} ${r.path}`; writeRoutes.add(key);
+      if (res.status === 400 || res.status === 422) rejectedBy400.add(key);
+      else if (res.status === 401 || res.status === 403 || res.status === 404) writeAuthDenied.add(key);
+    }
     const ok2xx = res.status >= 200 && res.status < 300;
     const leaked = ok2xx || res.status >= 300 ? leak(res.text, url, who) : null;
     if (res.status >= 500) findings.push({ variant, who: who.label, method: r.method, route: r.path, status: res.status, reason: "5xx" });
@@ -291,6 +298,10 @@ async function main() {
     findings.filter((f) => /^(id de A|apellido|datos de un residente)/.test(f.reason)).slice(0, 15));
   check("Ninguna respuesta 5xx en todo el barrido", by("5xx").length === 0, by("5xx").slice(0, 25));
   check("Mutaciones de atacantes no cambiaron ninguna fila de A (huella de todas las tablas con organization_id)", changed.length === 0, { tablas: fingerprintTables.length, cambiadas: changed });
+  const unverified = [...rejectedBy400].filter((k) => !writeAuthDenied.has(k)).sort();
+  // Informativo: no hace fallar el barrido, pero se informa explícitamente y no se cuenta como verificado.
+  results.push({ check: "Escrituras con autorización COMPROBADA (403/404 con la organización ajena)", pass: true, detail: `${[...writeAuthDenied].filter((k) => !rejectedBy400.has(k) || true).length} de ${writeRoutes.size}` });
+  results.push({ check: "Escrituras NO verificadas: respondieron 400/422 por validación antes de la autorización (pendiente: cuerpos válidos)", pass: true, detail: `${unverified.length} de ${writeRoutes.size}: ${unverified.slice(0, 40).join(", ")}${unverified.length > 40 ? " …" : ""}` });
   check("Cobertura", stats.requests > 1000, { ...stats, rutasConOrganizacion: orgScoped.length, parametrosConIdReal: [...aIds.keys()] });
 
   server.close();
