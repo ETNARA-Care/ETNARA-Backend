@@ -4,8 +4,10 @@
 
 ### NETWORK-OFERTAS — ETNARA Network · Ofertas de trabajo (SHIFT_BOARD)
 - Status: **Plan y maquetas presentados (8-dic-2026); implementación NO autorizada.** Plan: https://claude.ai/artifact/TUq8xeJKatXRTMjQNSWmso
-- 4 PR: N1 backend (migración 197: ofertas, solicitudes, límites configurables, identidad verificada de la organización, elección con bloqueo, avisos), N2 cuidadora, N3 portal administrativo, N4 ETNARA Central. Unas 7 jornadas. Sin infraestructura nueva.
-- Bloqueantes de activación: consulta legal (Ley 417-1947) y textos de ETNARA Network publicados; registro de cuidadoras encendido; respaldo cifrado previo; pruebas de seguridad; al menos una organización verificada.
+- 4 PR: N1 backend (migración 197: ofertas, solicitudes, límites configurables, identidad verificada de la organización, elección con bloqueo, avisos), N2 cuidadora, N3 portal administrativo, N4 ETNARA Central. Unas 9 jornadas. Sin infraestructura nueva.
+- Ajustes del 8-dic (17:25) incorporados al plan: verificación de organizaciones con evidencias y revocación, Wallet intacta (referencias con lectura acotada y consentimiento propio), selección ≠ contratación confirmada, dirección tras la incorporación, reportes, aviso de remuneración. 9 jornadas.
+- Fase 2 (solo documentada): ETNARA Plus, suscripciones integradas, pagos o nómina externos, prevención de impagos, evaluación legal y financiera. No implementar.
+- Bloqueantes de activación: consulta legal (Ley 417-1947), consentimiento para solicitudes, y textos de ETNARA Network publicados; registro de cuidadoras encendido; respaldo cifrado previo; pruebas de seguridad; al menos una organización verificada.
 
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
