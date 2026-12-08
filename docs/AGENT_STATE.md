@@ -1,5 +1,12 @@
 # ETNARA Agent State
 
+## 2026-12-08 — 194 desplegada (PR #317, `d90e33f`, despliegue `c0a213bb`): auditoría posterior PASS
+
+- preDeploy aplicó solo la 194 (comprobación final falla-cerrada OK); app_runtime restringido; readiness 336 tablas / 226 funciones; salud 200; 0 5xx; p95 ≤ 26 ms.
+- Interruptores apagados (legal-versions 404; rutas nuevas 401 sin sesión; purga sin definir = off). PITR activo; 11 respaldos de volumen; 5 respaldos cifrados intactos.
+- Detalle: docs/operations/backup-recovery-rollforward.md §8.10. Frontend #324 pendiente de autorización (su merge despliega GitHub Pages).
+- Pendientes de activación sin cambios: legales, Turnstile, purga, antivirus, pendientes PR 1–3b.
+
 ## 2026-12-07 (19:19–) — 194 · PR 4 registro y perfil profesional: desarrollo autorizado (rama claude/194-perfil-profesional-interfaz)
 
 - Rafa fusionó #316 y autorizó el desarrollo del PR 4 con P1–P6. Todo apagado; sin merge, despliegue ni activación; sin costos ni infraestructura.
