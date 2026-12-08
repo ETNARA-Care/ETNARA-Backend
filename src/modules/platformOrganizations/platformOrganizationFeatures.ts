@@ -156,9 +156,13 @@ export async function listOrganizationProducts(userId: string, organizationId: s
       SELECT e.product, e.enabled, e.reason, e.occurred_at, u.email AS actor_email
       FROM organization_product_events e LEFT JOIN users u ON u.id = e.actor_user_id
       WHERE e.organization_id = ${organizationId} ORDER BY e.occurred_at DESC LIMIT 50`.execute(trx);
+    const pending = org.rows[0].care_enabled
+      ? (await sql<{ p: Record<string, number> }>`SELECT app_org_care_pending_operations(${organizationId}::uuid) AS p`.execute(trx)).rows[0]?.p ?? null
+      : null;
     return {
       care: org.rows[0].care_enabled, network: org.rows[0].network_enabled,
       networkAvailable: org.rows[0].organization_type !== "INDEPENDENT_PROVIDER",
+      carePendingOperations: pending,
       history: history.rows.map((h) => ({ product: h.product, enabled: h.enabled, reason: h.reason, occurredAt: h.occurred_at, actorEmail: h.actor_email })),
     };
   });
@@ -178,6 +182,12 @@ const KNOWN_DB_CODES: Record<string, number> = {
 };
 
 function handle(error: unknown, res: Response) {
+  // 197: apagar Care con operaciones vivas → 409 con los conteos (nunca datos) para que Central sepa qué cerrar.
+  if (error instanceof Error && error.message.includes("CARE_HAS_ACTIVE_OPERATIONS")) {
+    let pending: unknown = null;
+    try { pending = JSON.parse(String((error as { detail?: unknown }).detail ?? "null")); } catch { pending = null; }
+    res.status(409).json({ error: "CARE_HAS_ACTIVE_OPERATIONS", pending }); return;
+  }
   if (error instanceof UnauthorizedPlatformAccessError) { res.status(403).json({ error: "PLATFORM_ADMIN_REQUIRED" }); return; }
   if (error instanceof Error && (error.message === "ORGANIZATION_NOT_FOUND" || error.message.startsWith("ORGANIZATION_NOT_FOUND"))) { res.status(404).json({ error: "ORGANIZATION_NOT_FOUND" }); return; }
   const known = error instanceof Error ? Object.keys(KNOWN_DB_CODES).find((k) => error.message.includes(k)) : undefined;

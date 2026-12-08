@@ -161,10 +161,20 @@ export async function validateOrganizationSelection(userId: string, organization
 
   try {
     return await withTenantContext({ userId, organizationId, product: "ANY" }, async (trx) => {
-      const result = await sql<{ id: string; name: string; organization_type: string }>`
-        SELECT id, name, organization_type FROM organizations WHERE id = ${organizationId} LIMIT 1
+      const result = await sql<{ id: string; name: string; organization_type: string; care_enabled: boolean }>`
+        SELECT id, name, organization_type, care_enabled FROM organizations WHERE id = ${organizationId} LIMIT 1
       `.execute(trx);
-      return result.rows[0];
+      const row = result.rows[0];
+      // 197: igual que /me — sin Care, solo la administración puede elegir la organización (sesiones existentes incluidas).
+      if (row && !row.care_enabled) {
+        const admin = await sql<{ ok: boolean }>`
+          SELECT EXISTS (SELECT 1 FROM organization_memberships om JOIN user_roles ur ON ur.organization_membership_id = om.id
+            JOIN roles r ON r.id = ur.role_id
+            WHERE om.user_id = ${userId} AND om.organization_id = ${organizationId} AND om.status = 'active' AND r.code = 'ORGANIZATION_ADMIN') AS ok
+        `.execute(trx);
+        if (!admin.rows[0]?.ok) throw new OrganizationAccessDeniedError();
+      }
+      return row ? { id: row.id, name: row.name, organization_type: row.organization_type } : row;
     });
   } catch (err) {
     if (err instanceof MembershipNotActiveError) throw new OrganizationAccessDeniedError();

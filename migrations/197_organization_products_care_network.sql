@@ -153,6 +153,41 @@ GRANT EXECUTE ON FUNCTION public.app_org_has_product(uuid, text) TO app_runtime;
 
 -- 6. Cambio de productos por ETNARA Central ----------------------------------------------------------------------
 -- Devuelve cuántos productos cambiaron (0 si ya estaban así). Exige Central, motivo y al menos un producto.
+-- 6a. Apagar Care no deja operaciones a medias (en silencio) ---------------------------------------------------------
+-- Cuenta lo que seguiría vivo en Care: turnos en curso o por venir, campañas de cobertura abiertas, oportunidades de
+-- SmartMatch publicadas, hojas de horas sin revisar, horarios de hogar por venir y ponches activos (HOGAR_PONCHES).
+-- Con alguno pendiente, apagar Care se rechaza (CARE_HAS_ACTIVE_OPERATIONS) y Central ve qué cerrar primero.
+-- Así ningún trabajo programado (cobertura, llegadas tarde, informes, asistencia) sigue corriendo para una
+-- organización que ya no puede ver ni atender lo que produce. Solo Central; devuelve conteos, nunca datos.
+CREATE OR REPLACE FUNCTION public.app_org_care_pending_operations(p_organization_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  v_shifts integer; v_campaigns integer; v_smartmatch integer; v_timesheets integer; v_home integer; v_punches integer;
+BEGIN
+  IF NOT public.app_is_superadmin() THEN
+    RAISE EXCEPTION 'PLATFORM_ADMIN_REQUIRED' USING ERRCODE = '42501';
+  END IF;
+  SELECT count(*) INTO v_shifts FROM public.shifts s
+   WHERE s.organization_id = p_organization_id
+     AND (s.status = 'in_progress' OR (s.status IN ('unassigned', 'confirmed') AND s.scheduled_end > now()));
+  SELECT count(*) INTO v_campaigns FROM public.coverage_campaigns c WHERE c.organization_id = p_organization_id AND c.status = 'open';
+  SELECT count(*) INTO v_smartmatch FROM public.smartmatch_opportunities o WHERE o.organization_id = p_organization_id AND o.status = 'PUBLISHED';
+  SELECT count(*) INTO v_timesheets FROM public.timesheets t WHERE t.organization_id = p_organization_id AND t.status IN ('pending', 'disputed');
+  SELECT count(*) INTO v_home FROM public.schedule_week_shifts w WHERE w.organization_id = p_organization_id AND w.removed_at IS NULL AND w.ends_at > now();
+  v_punches := CASE WHEN public.app_org_feature_enabled(p_organization_id, 'HOGAR_PONCHES') THEN 1 ELSE 0 END;
+  RETURN jsonb_build_object('shifts', v_shifts, 'coverageCampaigns', v_campaigns, 'smartmatchOpportunities', v_smartmatch,
+    'timesheets', v_timesheets, 'homeSchedules', v_home, 'attendanceEnabled', v_punches,
+    'total', v_shifts + v_campaigns + v_smartmatch + v_timesheets + v_home + v_punches);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.app_org_care_pending_operations(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.app_org_care_pending_operations(uuid) TO app_runtime;
+
 CREATE OR REPLACE FUNCTION public.app_platform_set_organization_products(
   p_organization_id uuid, p_care boolean, p_network boolean, p_reason text)
 RETURNS integer
@@ -164,6 +199,7 @@ DECLARE
   v_actor uuid := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
   v_old record;
   v_changed integer := 0;
+  v_pending jsonb;
 BEGIN
   IF NOT public.app_is_superadmin() OR v_actor IS NULL THEN
     RAISE EXCEPTION 'PLATFORM_ADMIN_REQUIRED' USING ERRCODE = '42501';
@@ -180,6 +216,12 @@ BEGIN
   END IF;
   IF v_old.care_enabled = p_care AND v_old.network_enabled = p_network THEN
     RETURN 0;
+  END IF;
+  IF v_old.care_enabled AND NOT p_care THEN
+    v_pending := public.app_org_care_pending_operations(p_organization_id);
+    IF (v_pending->>'total')::integer > 0 THEN
+      RAISE EXCEPTION 'CARE_HAS_ACTIVE_OPERATIONS' USING ERRCODE = 'P0001', DETAIL = v_pending::text;
+    END IF;
   END IF;
   PERFORM set_config('etnara.organization_product_change', 'platform-function', true);
   UPDATE public.organizations SET care_enabled = p_care, network_enabled = p_network, updated_at = now()
@@ -214,7 +256,8 @@ BEGIN
     RAISE EXCEPTION '197 final check: app_runtime has unexpected privileges';
   END IF;
   IF NOT has_function_privilege('app_runtime', 'public.app_org_has_product(uuid, text)', 'EXECUTE')
-     OR NOT has_function_privilege('app_runtime', 'public.app_platform_set_organization_products(uuid, boolean, boolean, text)', 'EXECUTE') THEN
+     OR NOT has_function_privilege('app_runtime', 'public.app_platform_set_organization_products(uuid, boolean, boolean, text)', 'EXECUTE')
+     OR NOT has_function_privilege('app_runtime', 'public.app_org_care_pending_operations(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION '197 final check: app_runtime is missing required functions';
   END IF;
   IF (SELECT count(*) FROM pg_trigger WHERE tgname IN ('organizations_products_guard', 'user_roles_network_only_guard', 'organization_product_events_append_only') AND NOT tgisinternal) <> 3 THEN

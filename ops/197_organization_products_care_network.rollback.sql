@@ -13,6 +13,7 @@ END $$;
 DROP TRIGGER IF EXISTS user_roles_network_only_guard ON public.user_roles;
 DROP TRIGGER IF EXISTS organizations_products_guard ON public.organizations;
 DROP FUNCTION IF EXISTS public.app_platform_set_organization_products(uuid, boolean, boolean, text);
+DROP FUNCTION IF EXISTS public.app_org_care_pending_operations(uuid);
 DROP FUNCTION IF EXISTS public.app_org_has_product(uuid, text);
 DROP FUNCTION IF EXISTS public.app_network_only_roles_guard();
 DROP FUNCTION IF EXISTS public.app_organization_products_guard();

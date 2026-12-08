@@ -103,6 +103,9 @@ describe("197: migración y reversión", () => {
     expect(mig).toMatch(/ADD COLUMN IF NOT EXISTS care_enabled boolean NOT NULL DEFAULT true;/);
     expect(mig).toMatch(/ADD COLUMN IF NOT EXISTS network_enabled boolean NOT NULL DEFAULT false;/);
     expect(mig).toMatch(/CHECK \(care_enabled OR network_enabled\)/);
+    // Apagar Care con operaciones vivas se rechaza (turnos, cobertura, SmartMatch, hojas de horas, hogar, ponches).
+    expect(mig).toMatch(/RAISE EXCEPTION 'CARE_HAS_ACTIVE_OPERATIONS'/);
+    for (const t of ["public.shifts", "public.coverage_campaigns", "public.smartmatch_opportunities", "public.timesheets", "public.schedule_week_shifts", "'HOGAR_PONCHES'"]) expect(mig).toContain(t);
     expect(mig).not.toMatch(/UPDATE public\.organizations SET care_enabled = (true|false)/);
     expect(mig).toMatch(/existing organizations must keep Care and no Network/);
   });
@@ -118,6 +121,7 @@ describe("197: migración y reversión", () => {
   });
   it("la reversión se niega si Central ya separó productos, salvo confirmación explícita", () => {
     expect(rollback).toMatch(/etnara\.rollback_197_confirm/);
+    expect(rollback).toMatch(/DROP FUNCTION IF EXISTS public\.app_org_care_pending_operations\(uuid\);/);
     expect(rollback).toMatch(/DROP COLUMN IF EXISTS care_enabled;/);
     expect(rollback).toMatch(/DELETE FROM public\.schema_migrations WHERE filename = '197_organization_products_care_network\.sql';/);
   });

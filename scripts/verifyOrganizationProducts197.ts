@@ -135,6 +135,21 @@ async function main() {
       && (await err(() => asUser(central.id, `SELECT app_platform_set_organization_products($1,false,true,'Prueba independiente')`, [I], "", true))).includes("PRODUCT_NOT_AVAILABLE_FOR_MODALITY"));
   const putNo = await call("PUT", `/platform/organizations/${A}/products`, tA, { care: false, network: true, reason: "Hogar solo Network de prueba" });
   const putBad = await call("PUT", `/platform/organizations/${A}/products`, tCentral, { care: false, network: false, reason: "Ninguno de prueba" });
+  // Apagar Care con operaciones vivas: se rechaza con los conteos; al cerrarlas, procede (nada se interrumpe en silencio).
+  const liveShift = (await q<{ id: string }>(`INSERT INTO shifts (organization_id,care_recipient_id,scheduled_start,scheduled_end,status) VALUES ($1,$2,now()+interval '1 day',now()+interval '1 day 4 hours','confirmed') RETURNING id`, [A, recA])).rows[0].id;
+  await q(`INSERT INTO coverage_campaigns (organization_id,shift_id,scheduled_start,scheduled_end,expires_at,created_by_user_id,status) SELECT organization_id,id,scheduled_start,scheduled_end,scheduled_start,$2,'open' FROM shifts WHERE id = $1`, [liveShift, adminA.id]);
+  const putLive = await call("PUT", `/platform/organizations/${A}/products`, tCentral, { care: false, network: true, reason: "Hogar solo Network de prueba" });
+  const getLive = await call("GET", `/platform/organizations/${A}/products`, tCentral);
+  const stillCare = (await q<{ care_enabled: boolean }>(`SELECT care_enabled FROM organizations WHERE id = $1`, [A])).rows[0].care_enabled;
+  const directLive = await err(() => asUser(central.id, `SELECT app_platform_set_organization_products($1,false,true,'Motivo suficiente')`, [A], "", true));
+  const pendingByAdmin = await err(() => asUser(adminA.id, `SELECT app_org_care_pending_operations($1)`, [A], A));
+  await q(`UPDATE coverage_campaigns SET status = 'cancelled' WHERE shift_id = $1`, [liveShift]);
+  await q(`UPDATE shifts SET status = 'cancelled' WHERE id = $1`, [liveShift]);
+  check("P7. Apagar Care con turnos o campañas vivas se rechaza (409 con conteos, sin datos); la base también lo impide; solo Central ve los conteos",
+    putLive.status === 409 && putLive.body.error === "CARE_HAS_ACTIVE_OPERATIONS" && putLive.body.pending?.shifts === 1 && putLive.body.pending?.coverageCampaigns === 1
+      && putLive.body.pending?.total === 2 && getLive.body.carePendingOperations?.total === 2 && stillCare === true
+      && directLive.includes("CARE_HAS_ACTIVE_OPERATIONS") && pendingByAdmin.includes("PLATFORM_ADMIN_REQUIRED"),
+    [putLive.status, putLive.body, getLive.body.carePendingOperations, stillCare, directLive, pendingByAdmin]);
   const putOk = await call("PUT", `/platform/organizations/${A}/products`, tCentral, { care: false, network: true, reason: "Hogar solo Network de prueba" });
   const putAgain = await call("PUT", `/platform/organizations/${A}/products`, tCentral, { care: false, network: true, reason: "Hogar solo Network de prueba" });
   const putC = await call("PUT", `/platform/organizations/${C}/products`, tCentral, { care: true, network: true, reason: "Agencia con Care y Network" });
@@ -219,6 +234,10 @@ async function main() {
   check("H8. /me: la administración ve la organización con sus productos; personal y familia ya no la ven",
     orgA?.products?.join(",") === "NETWORK" && !(meFam.body.organizations ?? []).some((o: Json) => o.id === A) && !(meWrk.body.organizations ?? []).some((o: Json) => o.id === A),
     [orgA?.products, meFam.body.organizations?.length, meWrk.body.organizations?.length]);
+  const selWrk = await call("POST", "/me/active-organization", tWrkA, { organizationId: A });
+  const selAdm = await call("POST", "/me/active-organization", tA, { organizationId: A });
+  check("H8b. Sesión ya abierta: personal no puede elegir la organización sin Care; la administración sí",
+    selWrk.status === 403 && selAdm.status === 200, [selWrk.status, selWrk.body.error, selAdm.status]);
   check("H9. La familia deja de ver a su familiar de esa organización (los datos siguen en la base, sin acceso)",
     famRec.status === 200 && !(famRec.body.careRecipients ?? famRec.body.items ?? famRec.body ?? []).toString().includes(recA)
       && JSON.stringify(famRec.body).indexOf(recA) === -1 && famRecOne.status !== 200
@@ -254,6 +273,21 @@ async function main() {
   const plan = (await q<{ "QUERY PLAN": string }>(`EXPLAIN (ANALYZE, BUFFERS) SELECT care_enabled FROM organizations WHERE id = $1`, [B])).rows.map((r) => r["QUERY PLAN"]).join(" | ");
   check(`R1. Coste de la guarda para una organización con Care: una consulta por clave primaria (${perCall.toFixed(3)} ms de media en ${N} llamadas, ida y vuelta incluida)`,
     perCall < 5 && /Index Scan|Seq Scan/.test(plan), plan.slice(0, 160));
+
+  // --- Independientes: su práctica no publica en Network, pero la persona sigue siendo profesional -------------------
+  const indep = await user("indep"); const indepM = await member(indep, I, ["ORGANIZATION_ADMIN"]);
+  await q(`INSERT INTO user_roles (organization_membership_id,organization_id,role_id) SELECT $1,$2,id FROM roles WHERE code = 'WORKER'`, [indepM, I]);
+  await q(`INSERT INTO workers (user_id, display_name) VALUES ($1,'Profesional Ficticia')`, [indep.id]);
+  const tIndep = await login(indep.email);
+  const indepProfile = await call("GET", "/me/professional-profile/status", tIndep);
+  const indepWallet = await call("GET", "/me/wallet", tIndep);
+  const indepOrg = await call("GET", `/organizations/${I}/team`, tIndep);
+  const indepProducts = (await q<{ care_enabled: boolean; network_enabled: boolean }>(`SELECT care_enabled, network_enabled FROM organizations WHERE id = $1`, [I])).rows[0];
+  check("H13. Independiente: su práctica sigue solo con Care (no publica en Network) y la persona usa su perfil profesional sin bloqueo de producto (Wallet y equipo responden como antes)",
+    // La Wallet responde 404 NOT_AVAILABLE porque su interruptor sigue apagado (comportamiento previo, no de 197).
+    indepProducts.care_enabled && !indepProducts.network_enabled && indepProfile.status === 200
+      && ![indepProfile, indepWallet, indepOrg].some((r) => r.body.error === "PRODUCT_NOT_AVAILABLE" || r.status >= 500),
+    [indepProfile.status, indepProfile.body.error, indepWallet.status, indepWallet.body.error, indepOrg.status]);
 
   check("Z1. Ningún 500 en todo el recorrido", errors500.length === 0, errors500.slice(0, 10));
   check("Z2. Ninguna contraseña ni token en los registros", !logged.some((l) => l.includes(password) || (tA && l.includes(tA))));
