@@ -3,8 +3,13 @@ name: ETNARA CI
 on:
   push:
     branches: [main, 'security/170-platform-phi-boundary']
+  # 8-dic-2026: también en PR apilados (base distinta de main). Evento normal de PR (nunca la variante «target»):
+  # token de solo lectura y sin secretos. La regla de main (revisión + CI en verde) no cambia.
   pull_request:
-    branches: [main]
+
+# Mínimo privilegio para el token del CI.
+permissions:
+  contents: read
 
 jobs:
   validate-backend:
