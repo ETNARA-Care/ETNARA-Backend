@@ -160,12 +160,14 @@ describe("190: validación en el servidor", () => {
     expect(experienceSchema.safeParse({ ...ok, startYear: new Date().getUTCFullYear() + 1, endYear: null }).success).toBe(false);
     expect(experienceSchema.safeParse({ ...ok, selfDeclared: false }).success).toBe(false);
   });
-  it("preferencias: máximo 10 municipios distintos, 14 franjas sin repetir inicio y franjas no vacías", () => {
+  it("preferencias: máximo 10 municipios distintos, 21 franjas (desde la 195) sin repetir inicio y franjas no vacías", () => {
     const ok = { preferredMunicipalities: ["Ponce"], opportunityAlerts: false, marketingOptIn: false, marketingConsentVersion: null, availability: [{ weekday: 1, start: "19:00", end: "07:00" }] };
     expect(preferencesUpdateSchema.safeParse(ok).success).toBe(true);
     expect(preferencesUpdateSchema.safeParse({ ...ok, preferredMunicipalities: PUERTO_RICO_MUNICIPALITIES.slice(0, 11) }).success).toBe(false);
     expect(preferencesUpdateSchema.safeParse({ ...ok, preferredMunicipalities: ["Ponce", "Ponce"] }).success).toBe(false);
-    expect(preferencesUpdateSchema.safeParse({ ...ok, availability: Array.from({ length: 15 }, (_, i) => ({ weekday: i % 7, start: `${String(i).padStart(2, "0")}:00`, end: "23:00" })) }).success).toBe(false);
+    const slots = (n: number) => Array.from({ length: n }, (_, i) => ({ weekday: i % 7, start: `${String(i).padStart(2, "0")}:00`, end: "23:30" }));
+    expect(preferencesUpdateSchema.safeParse({ ...ok, availability: slots(21) }).success).toBe(true);
+    expect(preferencesUpdateSchema.safeParse({ ...ok, availability: slots(22) }).success).toBe(false);
     expect(preferencesUpdateSchema.safeParse({ ...ok, availability: [{ weekday: 1, start: "08:00", end: "09:00" }, { weekday: 1, start: "08:00", end: "10:00" }] }).success).toBe(false);
     expect(availabilitySlotSchema.safeParse({ weekday: 1, start: "08:00", end: "08:00" }).success).toBe(false);
   });

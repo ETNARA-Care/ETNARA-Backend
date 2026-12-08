@@ -8,7 +8,7 @@ import { SMARTMATCH_ROLE_OPTIONS, isPuertoRicoMunicipality, isSafeRoleLabel } fr
  */
 
 export const MAX_EXPERIENCE_ENTRIES = 20;
-export const MAX_AVAILABILITY_SLOTS = 14;
+export const MAX_AVAILABILITY_SLOTS = 21;
 export const MAX_PREFERRED_MUNICIPALITIES = 10;
 
 export const EXPERIENCE_BANDS = ["MENOS_DE_1", "1_A_3", "3_A_5", "5_A_10", "MAS_DE_10"] as const;

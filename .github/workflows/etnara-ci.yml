@@ -908,6 +908,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 194 platform_feature_switches
 
+      - name: PostgreSQL 195 rollback (availability limit back to 14, schema identical to 194, every row unchanged, re-apply, idempotent; the 190 verifier above covers the 21-slot limit by HTTP and directly in the database)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 195 caregiver_availability_slots
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci

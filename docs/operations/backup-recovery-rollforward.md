@@ -377,6 +377,21 @@ Autorizada por el propietario (presupuesto máximo $1; servicio aislado, tempora
 | Producción | `etnara-care-staging-db` sin reinicios (despliegue `d245e251` del 23-oct), volumen `3cbca1a3-f78f-4226-bb73-e77e40ae2de2` intacto, 11 respaldos de volumen sin cambios, buckets `Postgres-PITR` (solo lectura) y `etnara-prod-backups` sin tocar |
 | Limpieza | Servicios temporales y volumen restaurado eliminados con aprobación del propietario (el volumen guardaba una copia de los datos y el servicio, credenciales del archivo PITR) |
 
+### 8.12 Despliegue de la migración 195 (PR #319), riesgo bajo
+
+| Paso | Resultado |
+|---|---|
+| Requisitos del nivel bajo | PITR activo; punto recuperable comprobado con la restauración de prueba de §8.11 (15:23:45 UTC, sin cambios de datos posteriores); rollback 195 probado en CI |
+| Merge | `e7c64ea`, 8-dic-2026 17:00 UTC, por el propietario. Árbol `6d2e6a96…` idéntico al de `7071306`, cuyo CI pasó entero |
+| Despliegue | `809690cc-90df-45c2-a481-ec1e6fef72ca`, SUCCESS. Anterior para revertir: `c1ab2539` |
+| `preDeploy` | `OK: 195_caregiver_availability_21_slots.sql`, el resto omitidas; su comprobación final (falla cerrada) confirmó límites 21/20, `SECURITY DEFINER` sin EXECUTE para PUBLIC ni app_runtime, los 2 disparadores y todos los interruptores apagados |
+| Arranque | `app_runtime` sin superusuario ni `BYPASSRLS`, 0 tablas propias; 192 tablas, 185 con RLS; readiness `ready:true` (336 permisos de tabla, 226 funciones, ninguno faltante); fotos PASS |
+| Salud e interruptores | `/health/db` 200 `{"status":"ok"}`; `GET /caregiver-signup/legal-versions` → 404; `/me/professional-profile/status` sin sesión → 401 |
+| Datos | `schema_migrations` 191 filas (+1); tamaño de la base sin cambios (27.047.615 bytes); 0 bloqueos, 0 deadlocks; la 195 no toca filas |
+| Respaldos | PITR activo; 11 respaldos de volumen y 5 cifrados sin cambios; nada pendiente en Railway |
+
+**Volver atrás si hiciera falta:** *Redeploy* de `c1ab2539` y, solo si se decide, `ops/195_caregiver_availability_21_slots.rollback.sql` (vuelve a 14; se niega si alguien tiene más de 14 franjas salvo confirmación).
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
