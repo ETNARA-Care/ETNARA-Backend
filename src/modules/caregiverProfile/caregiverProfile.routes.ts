@@ -4,15 +4,18 @@ import { respondInternalError } from "../../observability/internalError.js";
 import { checkLimit, recordAttempt } from "../auth/auth.rateLimit.js";
 import { hashToken } from "../../security/sessionToken.js";
 import {
-  experienceSchema, preferencesUpdateSchema, profileUpdateSchema, signupCompleteSchema, signupRequestSchema, uuidParam,
+  existingProfileCreateSchema, experienceSchema, preferencesUpdateSchema, profileUpdateSchema, signupCompleteSchema,
+  signupRequestSchema, uuidParam,
 } from "./caregiverProfile.validation.js";
 import {
   AccountExistsError, InvalidSignupDataError, InvalidSignupTokenError, LegalVersionMismatchError, SignupDisabledError,
   completeSignup, currentLegalVersions, isSignupEnabled, processSignupRequest, signupConfigured,
 } from "./caregiverSignup.service.js";
 import {
-  ExperienceNotFoundError, MarketingVersionMismatchError, ProfessionalProfileNotFoundError, ProfileLimitReachedError,
-  createOwnExperience, deleteOwnExperience, getOwnPreferences, getOwnProfile, listOwnExperience, updateOwnExperience,
+  AccountClosurePendingError, ExistingProfileDisabledError, ExperienceNotFoundError, InvalidProfileDataError,
+  MarketingVersionMismatchError, NotACaregiverError, ProfessionalProfileNotFoundError, ProfileExistsError,
+  ProfileLimitReachedError, createOwnExperience, createProfileFromAccount, deleteOwnExperience, existingProfileLegalVersions,
+  exportOwnData, getOwnPreferences, getOwnProfile, getOwnProfileStatus, listOwnExperience, updateOwnExperience,
   updateOwnPreferences, updateOwnProfile,
 } from "./caregiverProfile.service.js";
 
@@ -85,9 +88,54 @@ const profileRoute = (scope: string, handler: Handler) => async (req: Authentica
     if (err instanceof ExperienceNotFoundError) return void res.status(404).json({ error: "EXPERIENCE_NOT_FOUND" });
     if (err instanceof ProfileLimitReachedError) return void res.status(409).json({ error: "PROFILE_LIMIT_REACHED" });
     if (err instanceof MarketingVersionMismatchError) return void res.status(409).json({ error: "LEGAL_VERSION_MISMATCH" });
+    // 194: alta desde una cuenta existente (interruptor apagado = misma respuesta que una ruta inexistente).
+    if (err instanceof ExistingProfileDisabledError) return void res.status(404).json({ error: "NOT_AVAILABLE" });
+    if (err instanceof NotACaregiverError) return void res.status(403).json({ error: "NOT_A_CAREGIVER" });
+    if (err instanceof ProfileExistsError) return void res.status(409).json({ error: "PROFILE_EXISTS" });
+    if (err instanceof AccountClosurePendingError) return void res.status(409).json({ error: "ACCOUNT_CLOSURE_PENDING" });
+    if (err instanceof InvalidProfileDataError) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
     respondInternalError(res, scope, err, req);
   }
 };
+
+// 194: estado para la interfaz (sin perfil también responde: decide la entrada y la tarjeta para existentes).
+router.get("/me/professional-profile/status", requireAuth, profileRoute("caregiver-profile-status", async (req, res) => {
+  res.status(200).json(await getOwnProfileStatus(req.auth!.userId));
+}));
+
+// 194 · P1: versiones legales y alta desde una cuenta de cuidadora existente (CAREGIVER_PROFILE_EXISTING).
+router.get("/me/professional-profile/legal-versions", requireAuth, profileRoute("caregiver-profile-legal", async (req, res) => {
+  res.status(200).json(await existingProfileLegalVersions(req.auth!.userId));
+}));
+
+router.post("/me/professional-profile", requireAuth, profileRoute("caregiver-profile-create-existing", async (req, res) => {
+  const parsed = existingProfileCreateSchema.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  res.status(201).json(await createProfileFromAccount(req.auth!.userId, parsed.data));
+}));
+
+// 194 · P5: exportación de los datos propios. Descarga sin caché; límite de intentos por persona.
+// Limitador propio (no comparte el cupo de inicio de sesión de la IP): 5 exportaciones por hora y persona.
+const EXPORT_LIMIT = 5, EXPORT_WINDOW_MS = 3_600_000;
+const exportAttempts = new Map<string, number[]>();
+function allowExport(userId: string): boolean {
+  const now = Date.now();
+  const recent = (exportAttempts.get(userId) ?? []).filter((t) => now - t < EXPORT_WINDOW_MS);
+  if (recent.length >= EXPORT_LIMIT) { exportAttempts.set(userId, recent); return false; }
+  recent.push(now);
+  exportAttempts.set(userId, recent);
+  if (exportAttempts.size > 10_000) for (const [k, v] of exportAttempts) if (v.every((t) => now - t >= EXPORT_WINDOW_MS)) exportAttempts.delete(k);
+  return true;
+}
+
+router.get("/me/professional-profile/export", requireAuth, profileRoute("caregiver-profile-export", async (req, res) => {
+  if (!allowExport(req.auth!.userId)) return void res.status(429).json({ error: "TOO_MANY_EXPORTS" });
+  const data = await exportOwnData(req.auth!.userId);
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="etnara-mis-datos.json"');
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.status(200).send(JSON.stringify(data, null, 2));
+}));
 
 router.get("/me/professional-profile", requireAuth, profileRoute("caregiver-profile-get", async (req, res) => {
   res.status(200).json(await getOwnProfile(req.auth!.userId));

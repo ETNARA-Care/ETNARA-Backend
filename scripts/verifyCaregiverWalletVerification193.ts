@@ -233,7 +233,9 @@ async function main() {
      AND (qual ~ 'caregiver_wallet_org_verifications|assignment_wallet_basis' OR with_check ~ 'caregiver_wallet_org_verifications|assignment_wallet_basis')
      AND tablename NOT IN ('caregiver_wallet_org_verifications','assignment_wallet_basis')`)).rows;
   check("G2. Solo funciones de la cartera (app_wallet_*) leen las tablas de la 193; ninguna vista ni política de otra tabla las toca",
-    readers.length > 0 && readers.every((x) => x.startsWith("app_wallet")) && views.length === 0 && foreignPolicies.length === 0, { readers: readers.filter((x) => !x.startsWith("app_wallet")), views, foreignPolicies });
+    // 194 (revisada): la exportación de los datos propios de la persona (sin notas internas ni nombres de quien revisó).
+    readers.length > 0 && readers.every((x) => x.startsWith("app_wallet") || x === "app_caregiver_export_my_data") && views.length === 0 && foreignPolicies.length === 0,
+    { readers: readers.filter((x) => !x.startsWith("app_wallet") && x !== "app_caregiver_export_my_data"), views, foreignPolicies });
 
   // ------------------------------------------------------------------------------- 2. Línea base (todo apagado)
   const base = { anaA: await evalElig(tAdminA, A, anaA), beaA: await evalElig(tAdminA, A, beaA), anaH: await evalElig(tAdminH, H, anaH), anaB: await evalElig(tAdminB, B, anaB) };
@@ -382,8 +384,8 @@ async function main() {
   await download(tAdminA, A, gA);
   const vA4 = (await verify(tAdminA, A, gA, { decision: "approved" })).body.id as string;
   const s6 = await newShift(); await assign(s6); await accept(s6);
-  await q(`UPDATE caregiver_wallet_org_verifications SET snap_expires_at = current_date - 1 WHERE id=$1`, [vA4]);
-  await q(`UPDATE caregiver_wallet_credentials SET expires_at = current_date - 1 WHERE id=$1`, [cred]);
+  await q(`UPDATE caregiver_wallet_org_verifications SET snap_expires_at = public.app_wallet_today() - 1 WHERE id=$1`, [vA4]);
+  await q(`UPDATE caregiver_wallet_credentials SET expires_at = public.app_wallet_today() - 1 WHERE id=$1`, [cred]);
   const ci6 = await checkIn(s6);
   const v4Row = (await q<{ invalidation_reason: string }>(`SELECT invalidation_reason FROM caregiver_wallet_org_verifications WHERE id=$1`, [vA4])).rows[0];
   check("X4. Vencimiento: con la credencial vencida, ni la verificación ni la base guardada valen (inicio 409)", ci6.status === 409 && v4Row.invalidation_reason === "CREDENTIAL_CHANGED", [ci6.status, v4Row]);
@@ -598,8 +600,8 @@ async function main() {
   // e) vencimiento.
   const ce = await caregiverWithVerification("sub-e");
   const se = await homeShift(); await substituteIn(se, ce);
-  await q(`UPDATE caregiver_wallet_org_verifications SET snap_expires_at = current_date - 1 WHERE id=$1`, [ce.v]);
-  await q(`UPDATE caregiver_wallet_credentials SET expires_at = current_date - 1 WHERE id=$1`, [ce.cred]);
+  await q(`UPDATE caregiver_wallet_org_verifications SET snap_expires_at = public.app_wallet_today() - 1 WHERE id=$1`, [ce.v]);
+  await q(`UPDATE caregiver_wallet_credentials SET expires_at = public.app_wallet_today() - 1 WHERE id=$1`, [ce.cred]);
   const punchE = await punchIn(ce, se);
   const blocksE = await previewBlocks(ce);
   check("U7. Vencimiento: la suplente ya asignada no puede entrar y no recibe sustituciones nuevas", punchE.status === 409 && blocksE.preview.includes("not_eligible") && blocksE.live === 409, [punchE.status, blocksE]);

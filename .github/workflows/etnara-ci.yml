@@ -896,6 +896,18 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 193 platform_feature_switches
 
+      - name: PostgreSQL 194 caregiver professional profile PR 4 (two independent switches off; profile from an existing caregiver account without creating organizations, memberships, roles, users or caregivers; single identity and concurrency; closure pending; non-caregivers refused; private work preferences with closed lists also enforced by the database, compatible with PR 1 and without effect on eligibility; private non-unique phone; own-data export without third-party data, internal notes, keys or hashes, audited and rate limited; signup request purge; negative control; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverProfile194.ts
+
+      - name: PostgreSQL 194 rollback (schema identical to 193, every row unchanged, switch catalogue restored, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 194 platform_feature_switches
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci

@@ -313,6 +313,37 @@ si se decide retirar el esquema, `ops/193_caregiver_wallet_org_verification.roll
 verificaciones, bases, opciones o eventos, salvo confirmación expresa). Último recurso: PITR o el respaldo
 `pg_dump/20261207T174906Z/`.
 
+### 8.9 Respaldo cifrado previo al merge del PR #317 (migración 194) (8-dic-2026, 11:16 UTC, PASS)
+
+Autorizado por el propietario el 7-dic-2026 (21:11 hora de Puerto Rico). Mismo procedimiento que §8.5 y §8.7: servicio vacío
+`etnara-tmp-pgdump-respaldo` (`e37ecffc`, sin dominio, reinicio NEVER, 2 vCPU / 2 GB), variables por referencia y los dos
+scripts comprimidos en base64 con verificación de su SHA-256 al arrancar. El propietario selló `BACKUP_GPG_PASSPHRASE` y
+aplicó el cambio (8-dic-2026, 07:15); después se conectó `postgres:18` (despliegue `5211fc4a`). Duración: 81 s.
+
+| Paso | Resultado |
+|---|---|
+| Hashes de los scripts | verificados (`fe2ebf54…84a5` y `f20456e2…b0b`) |
+| Respaldos previos, antes | PASS, 4 intactos con los mismos SHA-256 |
+| Fuente | PostgreSQL 18 (180006), sesión de solo lectura; snapshot REPEATABLE READ; pg_dump 18.7 |
+| Huella | 192 tablas (185 con RLS, 62 forzadas), 189 migraciones (**última 193**), 1.941 columnas, 2.639 restricciones, 474 índices, 526 políticas, 486 funciones (387 `SECURITY DEFINER`), 195 triggers, 353 permisos de columna; `app_runtime` sin superusuario ni `BYPASSRLS` |
+| Cifrado, subida y descarga | OK; SHA-256 cifrados y sin cifrar coinciden |
+| Restauración aislada | `pg_restore` sin errores; **PASS**: esquema, permisos, roles y 192/192 tablas idénticas, 3.183 filas |
+| Respaldos previos, después | PASS, 5 intactos (los 4 anteriores con los mismos hashes, más el nuevo) |
+| Limpieza | temporales borrados; la máquina se detuvo al terminar |
+
+| Objeto en `etnara-prod-backups/pg_dump/20261208T111628Z/` | SHA-256 |
+|---|---|
+| `db.dump.gpg` | `cd15c3219e5c652d8f0a5c3a8086a5dfa589260ed95fb67c1f91f3f2596d0ab6` |
+| `globals.sql.gpg` | `eec7734361510d5b9f23c171b8c75987b69143324abc019c3e5c2519c325a9b3` |
+| `db.dump` (sin cifrar) | `6b356716fc469742757abd6b5c88a816a9e9b6b9e1640c12a1f8730e58247253` |
+| `globals.sql` (sin cifrar) | `7c6304cdeb1a36453a7f064d7e465fb5d33c65aac08617315ff2a9901579c308` |
+
+Respaldos lógicos cifrados intactos (SHA-256 del `db.dump.gpg`): `20261206T170749Z` `a526d7fc…3193d8`,
+`20261207T003041Z` `80371177…ff542c22`, `20261207T112909Z` `61fd93c3…bd6bcd5`, `20261207T174906Z` `36a4f736…853b13`,
+`20261208T111628Z` `cd15c321…f2596d0ab6` (este).
+
+**Limpieza pendiente:** eliminar el servicio temporal `etnara-tmp-pgdump-respaldo` con aprobación del propietario.
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
