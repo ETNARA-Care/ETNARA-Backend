@@ -252,7 +252,7 @@ async function main() {
     g0.status === 409 && g0.body.error === "WALLET_CONSENT_NOT_APPROVED" && g0db === "WALLET_CONSENT_NOT_APPROVED" && mine0.body.sharingAvailable === false && mine0.body.consentVersion === null,
     { g0: g0.status, g0db, mine0: mine0.body.sharingAvailable });
   // Solo en esta base desechable: se simula la aprobación legal para poder probar el resto.
-  await q(`UPDATE caregiver_legal_document_versions SET legal_approved = true, approved_by = 'Prueba automatizada', approved_at = now() WHERE document_kind='WALLET_SHARING'`);
+  await q(`UPDATE caregiver_legal_document_versions SET published_url = 'https://legal.example.invalid/wallet', legal_approved = true, approved_by = 'Prueba automatizada', approved_at = now() WHERE document_kind='WALLET_SHARING'`);
   const mine1 = await call("GET", "/me/wallet/grants", tAna);
   const gMismatch = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "otra-version" });
   const gScope = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "TODO", consentVersion: "2026-12-borrador" });
@@ -398,7 +398,7 @@ async function main() {
 
   // Restablecer: nueva fila; si cambia el texto vigente, exige la nueva versión.
   await q(`UPDATE caregiver_legal_document_versions SET is_current = false WHERE document_kind='WALLET_SHARING'`);
-  await q(`INSERT INTO caregiver_legal_document_versions (document_kind, version, is_current, legal_approved, approved_by, approved_at) VALUES ('WALLET_SHARING','2027-01-v2', true, true, 'Prueba automatizada', now())`);
+  await q(`INSERT INTO caregiver_legal_document_versions (document_kind, version, is_current, legal_approved, approved_by, approved_at, published_url) VALUES ('WALLET_SHARING','2027-01-v2', true, true, 'Prueba automatizada', now(), 'https://legal.example.invalid/wallet-v2')`);
   const reOld = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "2026-12-borrador" });
   const reNew = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "DOCUMENT", consentVersion: "2027-01-v2" });
   const hist = (await q<{ n: string }>(`SELECT count(*) n FROM caregiver_wallet_grants WHERE credential_id=$1 AND organization_id=$2`, [cred1, A])).rows[0].n;

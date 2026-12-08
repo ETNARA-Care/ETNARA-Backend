@@ -1,5 +1,11 @@
 # ETNARA Agent State
 
+## 2026-12-08 — 196 · ningún consentimiento sin documento publicado (rama claude/196-legales-publicados, sobre la 195)
+
+- Pedido por Rafa: no completar el registro ni aceptar consentimientos si el documento legal no está publicado. 196 añade published_url (https) a caregiver_legal_document_versions y el CHECK «aprobada ⇒ publicada»; como TODA aceptación exige la versión vigente aprobada, ninguna puede aceptarse sin documento publicado (registro, alta desde cuenta, novedades, cartera). app_caregiver_approved_legal_url(kind) da la dirección; las rutas legal-versions la devuelven (termsUrl, privacyUrl, marketingUrl).
+- Falla cerrada si ya hubiera versiones aprobadas (hoy ninguna). Pruebas: 190 59/59, 194 30/30, 192 60/60, 193 63/63, rollback 196 y 195 4/4, unitarias 1056, manifiesto +1 función, guardia de exportaciones OK.
+- Foto de perfil: documentada en el backlog como mejora futura (PERFIL-PRO-FOTO), sin implementar.
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.
