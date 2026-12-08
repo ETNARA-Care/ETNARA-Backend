@@ -5,6 +5,7 @@ import { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError } from "../../context/errors.js";
 import { AssignmentNotFoundError } from "./assignments.service.js";
+import { lockShiftEvidence } from "./shiftEvidenceLock.js";
 
 export class AssignmentRemovalReasonRequiredError extends Error {
   constructor() {
@@ -17,6 +18,18 @@ export class AssignmentHasActiveVisitError extends Error {
   constructor() {
     super("ASSIGNMENT_HAS_ACTIVE_VISIT");
     this.name = "AssignmentHasActiveVisitError";
+  }
+}
+
+/**
+ * 8-dic-2026: retirar una asignación es una acción de PLANIFICACIÓN. En cuanto existe evidencia de servicio o un
+ * registro histórico ligado a ella, deja de ser planificación y no se puede retirar (antes, el DELETE chocaba con la
+ * clave foránea de timesheets y la ruta respondía 500). Nada se escribe ni se borra: ni la auditoría de retiro.
+ */
+export class AssignmentHasServiceRecordError extends Error {
+  constructor() {
+    super("ASSIGNMENT_HAS_SERVICE_RECORD");
+    this.name = "AssignmentHasServiceRecordError";
   }
 }
 
@@ -63,6 +76,8 @@ export async function removeAssignmentAudited(
   }
 
   return withTenantContext({ userId, organizationId }, async (trx) => {
+    // Primero el cerrojo de evidencia del turno: validar y borrar es atómico frente a ponches, actividades y marcas.
+    await lockShiftEvidence(trx, organizationId, shiftId);
     // Agency managers, or the administrator of the establishment of that shift's person.
     if (!(await canManageShift(trx, shiftId))) throw new OrganizationAccessDeniedError();
     const existing = await sql<RemovalSnapshot>`
@@ -101,6 +116,26 @@ export async function removeAssignmentAudited(
     `.execute(trx);
 
     if (activeVisit.rows[0]) throw new AssignmentHasActiveVisitError();
+
+    // Evidencia de servicio o historia: turno completado, hoja de horas, historial de reasignación, o de ESA persona en
+    // ESE turno ponches, marcas de asistencia, actividades o informe. Se comprueba antes de auditar o borrar.
+    const serviceRecord = await sql<{ found: boolean }>`
+      SELECT (
+           EXISTS (SELECT 1 FROM shifts s WHERE s.id = ${shiftId} AND s.organization_id = ${organizationId} AND s.status = 'completed')
+        OR EXISTS (SELECT 1 FROM timesheets t WHERE t.assignment_id = ${assignment.id} AND t.organization_id = ${organizationId})
+        OR EXISTS (SELECT 1 FROM assignment_history h WHERE h.assignment_id = ${assignment.id} AND h.organization_id = ${organizationId})
+        OR EXISTS (SELECT 1 FROM verification_events v WHERE v.organization_id = ${organizationId} AND v.shift_id = ${shiftId}
+                     AND v.organization_worker_membership_id = ${assignment.organization_worker_membership_id})
+        OR EXISTS (SELECT 1 FROM attendance_punches p WHERE p.organization_id = ${organizationId} AND p.shift_id = ${shiftId}
+                     AND p.organization_worker_membership_id = ${assignment.organization_worker_membership_id})
+        OR EXISTS (SELECT 1 FROM care_events c WHERE c.organization_id = ${organizationId} AND c.shift_id = ${shiftId}
+                     AND c.organization_worker_membership_id = ${assignment.organization_worker_membership_id})
+        OR EXISTS (SELECT 1 FROM shift_reports r WHERE r.organization_id = ${organizationId} AND r.shift_id = ${shiftId}
+                     AND r.organization_worker_membership_id = ${assignment.organization_worker_membership_id})
+      ) AS found
+    `.execute(trx);
+
+    if (serviceRecord.rows[0]?.found) throw new AssignmentHasServiceRecordError();
 
     await sql`
       INSERT INTO assignment_removal_audit (

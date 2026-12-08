@@ -536,3 +536,5 @@ Status: Complete — TypeScript, build, 9 tests, authorization review, leak regr
 - Update AGENT_STATE after each task.
 - Mark items complete only after validation.
 - If a session ends early, preserve the exact next step.
+
+- [ ] Retiro de asignaciones con evidencia de servicio → 409 (rama claude/seguridad-retiro-asignacion-historica). Pendiente de revisión; sin merge ni despliegue sin aprobación.

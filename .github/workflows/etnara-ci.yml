@@ -805,6 +805,11 @@ jobs:
           # Conversation resident names inside the 24 h window (both modes).
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyConversationResidentNames.ts
           npx tsx scripts/verifyConversationResidentNames.ts
+          # 8-dic-2026: retirar una asignación con evidencia de servicio (hoja de horas, ponches, historial…) → 409 y nada
+          # se borra; antes respondía 500 (hallado por el barrido IDOR V4). Asignaciones limpias se siguen retirando.
+          npx tsx scripts/verifyAssignmentRemovalHistory.ts
+          # Controles negativos permanentes: sin el cerrojo de evidencia, la prueba de atomicidad DEBE fallar.
+          bash scripts/ci/assignmentLockMutationControl.sh
           # Overdue shifts (B5): no start after the scheduled end; agency review alert (both modes).
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyOverdueShifts.ts
           npx tsx scripts/verifyOverdueShifts.ts
