@@ -12,6 +12,13 @@
 - Pruebas: verificador 190 58/58 (D2/D4/D5 con 21, HTTP y disparador directo); rollback 195 4/4 (vuelve a 14; se niega si alguien tiene >14 salvo confirmación); 194 29/29; unitarias 1056; manifiesto sin cambios.
 - Nadie fuera del dueño lee la disponibilidad: no afecta SmartMatch, Hogares, Independientes ni agencias. Debe desplegarse ANTES del frontend #324 (que ya permite 21).
 
+## 2026-12-08 — 194 desplegada (PR #317, `d90e33f`, despliegue `c0a213bb`): auditoría posterior PASS
+
+- preDeploy aplicó solo la 194 (comprobación final falla-cerrada OK); app_runtime restringido; readiness 336 tablas / 226 funciones; salud 200; 0 5xx; p95 ≤ 26 ms.
+- Interruptores apagados (legal-versions 404; rutas nuevas 401 sin sesión; purga sin definir = off). PITR activo; 11 respaldos de volumen; 5 respaldos cifrados intactos.
+- Detalle: docs/operations/backup-recovery-rollforward.md §8.10. Frontend #324 pendiente de autorización (su merge despliega GitHub Pages).
+- Pendientes de activación sin cambios: legales, Turnstile, purga, antivirus, pendientes PR 1–3b.
+
 ## 2026-12-07 (19:19–) — 194 · PR 4 registro y perfil profesional: desarrollo autorizado (rama claude/194-perfil-profesional-interfaz)
 
 - Rafa fusionó #316 y autorizó el desarrollo del PR 4 con P1–P6. Todo apagado; sin merge, despliegue ni activación; sin costos ni infraestructura.
@@ -297,7 +304,6 @@
 - **Pruebas:** `verifyDefaultCareEventTypes` 26/26 en ambos modos; `verifyDefaultCareEventTypesRollback` 19/19 (esquema idéntico a 147 tras R1 y R2); unitarias 684/684; batería de CI completa en local.
 - **Despliegue y reversión:** `ops/148_default_care_event_types_despliegue.md`. No fusionar ni desplegar sin autorización de Rafa.
 - **Siguiente paso exacto:** con autorización, D1 (consulta de solo lectura) y D2 (fusionar).
-
 
 ## 2026-11-03 — Fotos v2: endurecimiento tras la auditoría (migración 145) — solo local
 - **Solo local, rama `claude/activity-photos-v2-hardening`** (sobre #250 `442811c`, sin publicar). Producción sin cambios. `PHOTO_RETENTION_JOB` sigue en `off`; política de 30 días `PROVISIONAL`.
@@ -1372,7 +1378,6 @@ Verify actual deployment configuration before changing deployment behavior.
 - Exact next step: deploy this diagnostic hotfix, reproduce the read-only
   caregiver shifts request, and use the resulting Railway error to implement
   the smallest corrective migration or query fix.
-
 
 ### 2026-09-09 — Railway migration startup hotfix
 

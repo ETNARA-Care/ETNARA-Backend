@@ -344,6 +344,26 @@ Respaldos lógicos cifrados intactos (SHA-256 del `db.dump.gpg`): `20261206T1707
 
 **Limpieza pendiente:** eliminar el servicio temporal `etnara-tmp-pgdump-respaldo` con aprobación del propietario.
 
+### 8.10 Despliegue de la migración 194 (PR #317)
+
+| Paso | Resultado |
+|---|---|
+| Merge | `d90e33f`, 8-dic-2026 14:15 UTC, aprobado y fusionado por el propietario. Árbol `27946b98…` idéntico al de `b95a5cd`, cuyo CI pasó entero (`validate-backend`, `tenant-isolation`, `migration-prefix-gate`) |
+| Despliegue | `c0a213bb-440c-4677-a9e5-e16689d813fb`, SUCCESS. Anterior disponible para revertir: `ce623b8e` |
+| `preDeploy` | `OK: 194_caregiver_profile_existing_preferences.sql`; 001–193 omitidas por estar registradas; advisory lock liberado. Su comprobación final (falla cerrada) confirmó al aplicarse: todos los interruptores apagados (incluido el nuevo `CAREGIVER_PROFILE_EXISTING`), privilegios esperados y ninguna función salvo la exportación lee las preferencias nuevas |
+| Arranque | `DB_RUNTIME_ROLE`: `app_runtime`, sin superusuario ni `BYPASSRLS`, 0 tablas propias, `requireRestricted:true`; 192 tablas públicas, 185 con RLS (sin tablas nuevas: la 194 solo añade columnas) |
+| Readiness | `ready:true`: 336 permisos de tabla y 226 funciones (+3 de la 194), ninguno faltante |
+| Salud | `/health` y `/health/db` 200 `{"status":"ok"}`; almacenamiento de fotos PASS |
+| Interruptores | todos apagados; `GET /caregiver-signup/legal-versions` → 404; rutas nuevas sin sesión → 401 (`/me/professional-profile/status`, `/me/professional-profile/export`); `CAREGIVER_SIGNUP_PURGE_JOB` sin definir (por defecto `off`) |
+| Tráfico (2 h) | 0 respuestas 5xx de 963; los 4xx son la sesión caducada que consulta periódicamente, igual que antes; p95 máximo 26 ms; CPU ~0,002 vCPU, memoria ~0,23 GB |
+| Base | 2/500 conexiones, 0 bloqueos, 0 deadlocks, caché 100 %, disco 21 %; PITR activo; 11 respaldos de volumen intactos; nada pendiente en Railway |
+| Respaldos cifrados | verificación de solo lectura posterior al despliegue (servicio temporal `etnara-tmp-verificar-respaldos`, sin frase de paso): PASS, 5 intactos con los mismos SHA-256 |
+
+**Volver atrás si hiciera falta:** *Redeploy* de `ce623b8e` (el código anterior no usa los objetos de la 194) y, solo si se
+decide retirar el esquema, `ops/194_caregiver_profile_existing_preferences.rollback.sql` (se niega si hay perfiles
+EXISTING_ACCOUNT o preferencias nuevas, salvo confirmación expresa). Último recurso: PITR o el respaldo
+`pg_dump/20261208T111628Z/`.
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
