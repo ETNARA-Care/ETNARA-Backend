@@ -20,6 +20,12 @@
  * Además, en TODAS las respuestas se busca cualquier id de A que no viniera en la propia URL, y los apellidos de A.
  * Mutaciones (POST/PUT/PATCH/DELETE con cuerpo vacío): nunca 2xx en V1, y al final la huella de TODAS las filas de A
  * (cada tabla con organization_id) debe ser idéntica a la inicial.
+ *   V4 «cuerpo válido»: una escritura que responde 400/422 con cuerpo vacío se rechazó por validación ANTES de la
+ *   autorización y no prueba nada. Cada una recibe un cuerpo válido (datos ficticios, ids reales de A) del catálogo
+ *   VALID; la misma URL y el mismo cuerpo van por cada atacante (→ 401/403/404) y después por el actor legítimo de A
+ *   (→ nunca 400/422: el cuerpo pasa la validación, así que la negativa depende de la identidad). También se exige que
+ *   las tablas de auditoría, eventos, avisos e intentos de A no ganen filas por los atacantes. Una ruta nueva que
+ *   responda 400 con cuerpo vacío y no tenga cuerpo en VALID hace fallar el barrido.
  *
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=… DATABASE_URL=<app_runtime> DEMO_PASSWORD=… \
  *     npx tsx scripts/verifyCrossTenantRouteSweep.ts
@@ -34,6 +40,10 @@ if (process.env.NODE_ENV === "production") throw new Error("Production prohibite
 if (/railway|rlwy|amazonaws|supabase|neon\.tech/i.test(process.env.MIGRATIONS_DATABASE_URL!)) throw new Error("Hosted database refused");
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** Cuerpo binario (subidas con express.raw): se envía tal cual con su Content-Type. */
+class RawBody { constructor(readonly type: string, readonly bytes: Buffer) {} }
+/** PDF mínimo y ficticio (sin contenido activo) para las rutas de subida binaria. */
+const FAKE_PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 10 10]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
 const results: Array<{ check: string; pass: boolean; detail: string }> = [];
 const check = (name: string, pass: boolean, detail: unknown = "") => results.push({ check: name, pass, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
 
@@ -122,12 +132,15 @@ async function main() {
     aWorkerUnassigned: await person("A cuidador no asignado", orgA, ["WORKER"], { worker: true }),
   };
   if (recA[1]) await q(`INSERT INTO family_relationships (user_id,organization_id,care_recipient_id,relationship_type,status) VALUES ($1,$2,$3,'hija','active')`, [insiders.aFamilyOther.userId, orgA, recA[1].id]);
+  // V4: actor LEGÍTIMO de A. Solo se usa al final, como control de que el cuerpo es válido (nunca como atacante).
+  const aAdmin = await person("A admin legítimo", orgA, ["ORGANIZATION_ADMIN"]);
 
-  async function http(method: string, path: string, token: string, body?: Json) {
+  async function http(method: string, path: string, token: string, body?: Json | RawBody) {
+    const raw = body instanceof RawBody ? body : null;
     const res = await fetch(base + path, {
       method,
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(raw ? { "Content-Type": raw.type } : body !== undefined ? { "Content-Type": "application/json" } : {}) },
+      body: raw ? raw.bytes : body === undefined ? undefined : JSON.stringify(body),
       redirect: "manual",
     });
     const text = await res.text();
@@ -288,8 +301,135 @@ async function main() {
     }
   }
 
+  // ---------------------------------------------------------------- V4: escrituras con cuerpo VÁLIDO
+  // Las rutas que respondieron 400/422 con cuerpo vacío no demostraban nada (la validación va antes de la autorización).
+  // Aquí cada una recibe un cuerpo válido con datos ficticios e ids reales de A. La MISMA URL y el MISMO cuerpo se
+  // envían (1) por cada atacante → debe ser 401/403/404, y (2) al final por el actor legítimo de A → no debe ser
+  // 400/422 (prueba de que el cuerpo pasa la validación, así que la negativa al atacante depende de quién es).
+  const one = async (sqlText: string, params: unknown[] = []) =>
+    (await q<{ id: string }>(sqlText, params).catch(() => ({ rows: [] as { id: string }[] }))).rows[0]?.id ?? randomUUID();
+  const aAdminMembership = await one(`SELECT id::text FROM organization_memberships WHERE user_id=$1 AND organization_id=$2`, [aAdmin.userId, orgA]);
+  const aWorkerMembership = await one(`SELECT id::text FROM organization_worker_memberships WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]);
+  const ctype = (await q<{ code: string }>(`SELECT code FROM credential_types ORDER BY code LIMIT 1`).catch(() => ({ rows: [] as { code: string }[] }))).rows[0]?.code ?? "CPR";
+  const v4Ids: Record<string, string> = {
+    incidentId: await one(`SELECT id::text FROM incidents WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
+    observationId: await one(`SELECT id::text FROM observations WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
+    credentialId: await one(`SELECT c.id::text FROM credentials c JOIN organization_worker_memberships m ON m.worker_id=c.worker_id WHERE m.organization_id=$1 ORDER BY c.id LIMIT 1`, [orgA]),
+    fileId: await one(`SELECT id::text FROM stored_files WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
+    closureId: await one(`SELECT id::text FROM shift_closures WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
+    requestId: await one(`SELECT id::text FROM location_change_requests WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
+    grantId: await one(`SELECT id::text FROM caregiver_wallet_grants WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
+    relationshipId: await one(`SELECT id::text FROM family_relationships WHERE organization_id=$1 ORDER BY id LIMIT 1`, [orgA]),
+    locationId: await one(`SELECT id::text FROM care_recipient_service_locations WHERE care_recipient_id=$1 ORDER BY id LIMIT 1`, [recA[0].id]),
+  };
+  const fillV4 = (path: string) => path.replace(/:(\w+)/g, (_m, name: string) => {
+    if (name === "organizationId" || name === "orgId") return orgA;
+    if (name === "featureCode") return "ACTIVITY_PHOTOS";
+    return v4Ids[name] ?? aIds.get(name) ?? randomUUID();
+  });
+  const iso = (days: number, hour: number) => { const d = new Date(Date.now() + days * 86_400_000); d.setUTCHours(hour, 0, 0, 0); return d.toISOString(); };
+  const rec = recA[0].id, shiftA = aIds.get("shiftId") ?? randomUUID(), note20 = "Prueba ficticia del barrido de aislamiento";
+  const mail = (k: string) => `sweep-v4-${k}-${tag}@example.invalid`;
+  type Actor = "admin" | "worker" | "central";
+  /** Cuerpo válido por ruta y el actor LEGÍTIMO que lo usa en A (control de validez). */
+  const VALID: Record<string, { actor: Actor; body: Json | RawBody }> = {
+    "PATCH /organizations/:organizationId/care-recipients/:recipientId": { actor: "admin", body: { preferredName: "Ficticio" } },
+    "PATCH /organizations/:organizationId/shifts/:shiftId": { actor: "admin", body: { requiredRole: "caregiver" } },
+    "PATCH /organizations/:organizationId/shifts/:shiftId/assignments/:assignmentId": { actor: "admin", body: { reason: note20 } },
+    "PATCH /organizations/:organizationId/workers/:workerId/credentials/:credentialId": { actor: "admin", body: { issuingEntityName: "Entidad ficticia" } },
+    "PATCH /platform/organizations/:organizationId/lifecycle": { actor: "central", body: { action: "reactivate", reason: note20 } },
+    "POST /organizations/:orgId/wallet-verifications/:verificationId/annul": { actor: "admin", body: { reason: "FRAUD_CONFIRMED" } },
+    "POST /organizations/:orgId/wallet-viewers": { actor: "admin", body: { membershipId: aAdminMembership, authorized: false } },
+    "POST /organizations/:orgId/workers/:workerId/shared-credentials/:grantId/verification": { actor: "admin", body: { decision: "approved" } },
+    "POST /organizations/:organizationId/access-invitations": { actor: "admin", body: { type: "family", email: mail("inv"), careRecipientId: rec, relationshipType: "hija" } },
+    "POST /organizations/:organizationId/care-recipients": { actor: "admin", body: { firstName: "Ficticio", lastName: "Barrido" } },
+    "POST /organizations/:organizationId/care-recipients/:recipientId/care-plan": { actor: "admin", body: { supportLevel: "LOW" } },
+    "POST /organizations/:organizationId/care-recipients/:recipientId/family-invitations": { actor: "admin", body: { email: mail("fam"), relationshipType: "hijo" } },
+    "POST /organizations/:organizationId/care-recipients/:recipientId/location-change-requests/:requestId/resolve": { actor: "admin", body: { decision: "REJECT", note: "Prueba ficticia" } },
+    "POST /organizations/:organizationId/care-recipients/:recipientId/service-locations": { actor: "admin", body: { addressLine: "Calle Ficticia 1" } },
+    "POST /organizations/:organizationId/care-recipients/:recipientId/service-locations/:locationId/confirm-gps": { actor: "admin", body: { latitude: 18.4, longitude: -66.1, confirm: true } },
+    "POST /organizations/:organizationId/care-recipients/:recipientId/service-locations/reassign-shifts": { actor: "admin", body: { shiftIds: [shiftA], toLocationId: v4Ids.locationId } },
+    "POST /organizations/:organizationId/conversations/:conversationId/messages": { actor: "admin", body: { body: "Mensaje ficticio" } },
+    "POST /organizations/:organizationId/incident-closers": { actor: "admin", body: { membershipId: aAdminMembership } },
+    "POST /organizations/:organizationId/incidents": { actor: "admin", body: { careRecipientId: rec, severity: "low", description: "Incidente ficticio" } },
+    "POST /organizations/:organizationId/incidents/:incidentId/assign": { actor: "admin", body: { assignedToUserId: aAdmin.userId } },
+    "POST /organizations/:organizationId/incidents/:incidentId/attachments": { actor: "admin", body: { storedFileId: v4Ids.fileId } },
+    "POST /organizations/:organizationId/incidents/:incidentId/status": { actor: "admin", body: { status: "in_progress" } },
+    "POST /organizations/:organizationId/incidents/:incidentId/timeline": { actor: "admin", body: { entryText: "Entrada ficticia" } },
+    "POST /organizations/:organizationId/me/credentials/:credentialId/documents/:fileId/content": { actor: "worker", body: new RawBody("application/pdf", FAKE_PDF) },
+    "POST /organizations/:organizationId/me/credentials/:credentialId/documents/upload-url": { actor: "worker", body: { originalFilename: "ficticio.pdf", contentType: "application/pdf", sizeBytes: FAKE_PDF.length } },
+    "POST /organizations/:organizationId/me/shifts/:shiftId/respond": { actor: "worker", body: { decision: "rejected" } },
+    "POST /organizations/:organizationId/observations": { actor: "admin", body: { careRecipientId: rec, category: "other" } },
+    "POST /organizations/:organizationId/observations/:observationId/escalate": { actor: "admin", body: { severity: "low", description: "Escalado ficticio" } },
+    "POST /organizations/:organizationId/practice/documents": { actor: "admin", body: { credentialTypeCode: ctype } },
+    "POST /organizations/:organizationId/shift-closures/:closureId/rectify": { actor: "admin", body: { reason: note20 } },
+    "POST /organizations/:organizationId/shifts": { actor: "admin", body: { careRecipientId: rec, scheduledStart: iso(20, 13), scheduledEnd: iso(20, 15) } },
+    "POST /organizations/:organizationId/shifts/:shiftId/assignments": { actor: "admin", body: { organizationWorkerMembershipId: aWorkerMembership } },
+    "POST /organizations/:organizationId/shifts/:shiftId/care-events": { actor: "admin", body: { typeCode: "NOTE", careRecipientId: rec, noteText: "Nota ficticia" } },
+    "POST /organizations/:organizationId/shifts/:shiftId/check-in": { actor: "worker", body: { verificationMethodCode: "GPS" } },
+    "POST /organizations/:organizationId/shifts/:shiftId/close-without-service": { actor: "admin", body: { reasonCode: "other", note: note20 } },
+    "POST /organizations/:organizationId/shifts/:shiftId/verification/omitted-visit-correction": { actor: "admin", body: { organizationWorkerMembershipId: aWorkerMembership, reason: note20 } },
+    "POST /organizations/:organizationId/shifts/:shiftId/verification/supervisor-override": { actor: "admin", body: { organizationWorkerMembershipId: aWorkerMembership, eventType: "check_in", reason: note20 } },
+    "POST /organizations/:organizationId/workers/:workerId/credentials": { actor: "admin", body: { credentialTypeCode: ctype, issuingEntityType: "government" } },
+    "POST /organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/:fileId/content": { actor: "admin", body: new RawBody("application/pdf", FAKE_PDF) },
+    "POST /organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/upload-url": { actor: "admin", body: { originalFilename: "ficticio.pdf", contentType: "application/pdf", sizeBytes: FAKE_PDF.length } },
+    "POST /platform/organizations/:organizationId/admin-invitations": { actor: "central", body: { email: mail("adm") } },
+    "POST /platform/organizations/:organizationId/billing-manager": { actor: "central", body: { membershipId: aAdminMembership, reason: "Prueba ficticia" } },
+    "PUT /organizations/:organizationId/care-recipients/:recipientId/family-location-permissions/:relationshipId": { actor: "admin", body: { canViewServiceLocation: false } },
+    "PUT /organizations/:organizationId/compliance/configuration": { actor: "admin", body: { workerRole: "caregiver", requirements: [{ credentialTypeCode: ctype, isMandatory: false, requiresOrganizationReview: false }] } },
+    "PUT /organizations/:organizationId/me/availability": { actor: "worker", body: { timezone: "America/Puerto_Rico", weeklyWindows: [], unavailablePeriods: [] } },
+    "PUT /organizations/:organizationId/practice/profile": { actor: "admin", body: { professionalName: "Nombre Ficticio" } },
+    "PUT /organizations/:organizationId/practice/requirements": { actor: "admin", body: { credentialTypeCodes: [ctype] } },
+    "PUT /platform/organizations/:organizationId/features/:featureCode": { actor: "central", body: { enabled: false, reason: "Prueba ficticia" } },
+  };
+  // Tablas fuera de la huella (auditoría, eventos, avisos, intentos): efectos secundarios de A antes y después.
+  const sideTables = [...orgTables].filter((t) => !fingerprintTables.includes(t)).sort();
+  const sideCounts = async () => {
+    const out: Record<string, number> = {};
+    for (const t of sideTables) out[t] = Number((await q<{ n: string }>(`SELECT count(*) AS n FROM ${t} WHERE organization_id=$1`, [orgA]).catch(() => ({ rows: [{ n: "-1" }] }))).rows[0].n);
+    return out;
+  };
+  const v4Pending = [...rejectedBy400].filter((k) => !writeAuthDenied.has(k)).sort();
+  const v4Missing = v4Pending.filter((k) => !VALID[k]);
+  const v4Attack: Array<{ key: string; who: string; status: number }> = [];
+  const sideBefore = await sideCounts();
+  for (const key of v4Pending.filter((k) => VALID[k])) {
+    const [method, path] = key.split(" ");
+    const url = fillV4(path);
+    // Atacantes: todos los de fuera; en rutas de plataforma, todos menos Central y además la administración de A.
+    // En rutas /me/ el cuidador de A actúa sobre sí mismo (legítimo; es el actor de control), así que no es atacante.
+    const insidersFor = Object.values(insiders).filter((p) => !(path.includes("/me/") && p === insiders.aWorkerUnassigned));
+    const who: P[] = path.startsWith("/platform/") ? [...outsiderList.filter((p) => p !== attackers.central), aAdmin, ...insidersFor] : [...outsiderList, ...insidersFor];
+    for (const p of who) {
+      const res = await http(method, url, p.token, VALID[key].body);
+      stats.requests++;
+      v4Attack.push({ key, who: p.label, status: res.status });
+      if (res.status >= 500) findings.push({ variant: "V4", who: p.label, method, route: path, status: res.status, reason: "5xx" });
+      const leaked = leak(res.text, url, p);
+      if (leaked && !(p === attackers.central && path.startsWith("/platform/"))) findings.push({ variant: "V4", who: p.label, method, route: path, status: res.status, reason: leaked });
+    }
+  }
+  const sideAfter = await sideCounts();
+
   const after = await fingerprint();
   const changed = fingerprintTables.filter((t) => before[t] !== after[t]);
+  const sideChanged = sideTables.filter((t) => sideBefore[t] !== sideAfter[t]).map((t) => `${t}: ${sideBefore[t]}→${sideAfter[t]}`);
+
+  // Control de validez (después de la huella: el actor legítimo SÍ puede cambiar A).
+  const actorToken = (a: Actor) => (a === "admin" ? aAdmin : a === "worker" ? insiders.aWorkerUnassigned : attackers.central).token;
+  const v4Oracle: Array<{ key: string; status: number }> = [];
+  // La subida binaria exige una subida iniciada: el control la inicia como lo hace la app (upload-url) y usa ese fileId.
+  const CONTENT = "POST /organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/:fileId/content";
+  const started = await http("POST", fillV4("/organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/upload-url"), aAdmin.token,
+    VALID["POST /organizations/:organizationId/workers/:workerId/credentials/:credentialId/documents/upload-url"].body);
+  const startedFileId = started.status === 201 ? (JSON.parse(started.text)?.upload?.fileId ?? JSON.parse(started.text)?.fileId) : undefined;
+  for (const key of v4Pending.filter((k) => VALID[k])) {
+    const [method, path] = key.split(" ");
+    const url = key === CONTENT && startedFileId ? fillV4(path.replace(":fileId", startedFileId)) : fillV4(path);
+    const res = await http(method, url, actorToken(VALID[key].actor), VALID[key].body);
+    v4Oracle.push({ key, status: res.status });
+    if (res.status >= 500) findings.push({ variant: "V4-control", who: VALID[key].actor, method, route: path, status: res.status, reason: "5xx" });
+  }
 
   // ---------------------------------------------------------------- resultados
   const by = (reason: string) => findings.filter((f) => f.reason.startsWith(reason));
@@ -298,10 +438,16 @@ async function main() {
     findings.filter((f) => /^(id de A|apellido|datos de un residente)/.test(f.reason)).slice(0, 15));
   check("Ninguna respuesta 5xx en todo el barrido", by("5xx").length === 0, by("5xx").slice(0, 25));
   check("Mutaciones de atacantes no cambiaron ninguna fila de A (huella de todas las tablas con organization_id)", changed.length === 0, { tablas: fingerprintTables.length, cambiadas: changed });
-  const unverified = [...rejectedBy400].filter((k) => !writeAuthDenied.has(k)).sort();
-  // Informativo: no hace fallar el barrido, pero se informa explícitamente y no se cuenta como verificado.
-  results.push({ check: "Escrituras con autorización COMPROBADA (403/404 con la organización ajena)", pass: true, detail: `${[...writeAuthDenied].filter((k) => !rejectedBy400.has(k) || true).length} de ${writeRoutes.size}` });
-  results.push({ check: "Escrituras NO verificadas: respondieron 400/422 por validación antes de la autorización (pendiente: cuerpos válidos)", pass: true, detail: `${unverified.length} de ${writeRoutes.size}: ${unverified.slice(0, 40).join(", ")}${unverified.length > 40 ? " …" : ""}` });
+  check("V4 · cada escritura que respondía 400/422 con cuerpo vacío tiene un cuerpo válido en el catálogo", v4Missing.length === 0, { pendientes: v4Pending.length, sinCuerpo: v4Missing });
+  const notDenied = v4Attack.filter((a) => ![401, 403, 404].includes(a.status));
+  check("V4 · con cuerpo VÁLIDO, todos los atacantes reciben 401/403/404 (nunca 2xx, 400/422 ni 409)", notDenied.length === 0, { solicitudes: v4Attack.length, noDenegadas: notDenied.slice(0, 25) });
+  const stillInvalid = v4Oracle.filter((o) => o.status === 400 || o.status === 422);
+  check("V4 · control: el actor legítimo de A pasa la validación con el mismo cuerpo (no 400/422)", stillInvalid.length === 0, { rutas: v4Oracle.length, cuerpoInvalido: stillInvalid, estados: v4Oracle.reduce<Record<string, number>>((m, o) => ((m[o.status] = (m[o.status] ?? 0) + 1), m), {}) });
+  check("V4 · sin efectos secundarios en A: auditoría, eventos, avisos e intentos sin filas nuevas tras los atacantes", sideChanged.length === 0, { tablas: sideTables.length, cambiadas: sideChanged });
+  const verifiedV4 = new Set(v4Oracle.filter((o) => o.status !== 400 && o.status !== 422).map((o) => o.key).filter((k) => !notDenied.some((a) => a.key === k)));
+  const unverified = [...rejectedBy400].filter((k) => !writeAuthDenied.has(k) && !verifiedV4.has(k)).sort();
+  results.push({ check: "Escrituras con autorización COMPROBADA (403/404 con la organización ajena; V1 con cuerpo vacío o V4 con cuerpo válido)", pass: true, detail: `${new Set([...writeAuthDenied, ...verifiedV4]).size} de ${writeRoutes.size} (V4: ${verifiedV4.size})` });
+  check("Escrituras NO verificadas (400/422 antes de la autorización y sin cuerpo válido comprobado)", unverified.length === 0, `${unverified.length} de ${writeRoutes.size}${unverified.length ? ": " + unverified.join(", ") : ""}`);
   check("Cobertura", stats.requests > 1000, { ...stats, rutasConOrganizacion: orgScoped.length, parametrosConIdReal: [...aIds.keys()] });
 
   server.close();
@@ -311,6 +457,11 @@ async function main() {
   for (const r of results) console.log(`| ${r.check} | ${r.pass ? "PASS" : "FAIL"} | ${r.detail.replace(/\|/g, "/").slice(0, 4000)} |`);
   const failed = results.filter((r) => !r.pass).length;
   console.log(`\nCROSS_TENANT_SWEEP ${results.length - failed}/${results.length} PASS`);
+  console.log("\nV4 por ruta (estados de los atacantes → estado del actor legítimo de control):");
+  for (const o of v4Oracle) {
+    const st = [...new Set(v4Attack.filter((a) => a.key === o.key).map((a) => a.status))].sort().join("/");
+    console.log(`- ${o.key} · atacantes ${st} · control ${VALID[o.key].actor} ${o.status}`);
+  }
   if (findings.length) {
     console.log("\nHallazgos (todos):");
     for (const f of findings) console.log(`- ${f.variant} · ${f.who} · ${f.method} ${f.route} → ${f.status} · ${f.reason}`);
