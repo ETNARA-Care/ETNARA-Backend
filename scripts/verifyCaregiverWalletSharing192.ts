@@ -249,7 +249,7 @@ async function main() {
   const g0db = await asUserErr(ana.id, `SELECT * FROM public.app_wallet_grant($1,$2,'DOCUMENT','2026-12-borrador')`, [cred1, A]);
   const mine0 = await call("GET", "/me/wallet/grants", tAna);
   check("L1. Sin aprobación legal del texto WALLET_SHARING nadie puede conceder (409 WALLET_CONSENT_NOT_APPROVED, también directo en la base)",
-    g0.status === 409 && g0.body.error === "WALLET_CONSENT_NOT_APPROVED" && g0db === "WALLET_CONSENT_NOT_APPROVED" && mine0.body.sharingAvailable === false && mine0.body.consentVersion === null,
+    g0.status === 409 && g0.body.error === "WALLET_CONSENT_NOT_APPROVED" && g0db === "WALLET_CONSENT_NOT_APPROVED" && mine0.body.sharingAvailable === false && mine0.body.consentVersion === null && mine0.body.consentUrl === null,
     { g0: g0.status, g0db, mine0: mine0.body.sharingAvailable });
   // Solo en esta base desechable: se simula la aprobación legal para poder probar el resto.
   await q(`UPDATE caregiver_legal_document_versions SET published_url = 'https://legal.example.invalid/wallet', legal_approved = true, approved_by = 'Prueba automatizada', approved_at = now() WHERE document_kind='WALLET_SHARING'`);
@@ -260,7 +260,8 @@ async function main() {
   const gNoLink = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: C, scope: "DOCUMENT", consentVersion: "2026-12-borrador" });
   const gForeign = await call("POST", "/me/wallet/grants", tAna, { credentialId: beaCred, organizationId: A, scope: "DOCUMENT", consentVersion: "2026-12-borrador" });
   check("L2. Exige la versión vigente, un alcance válido, una organización con relación laboral activa y una credencial propia",
-    mine1.body.sharingAvailable === true && mine1.body.consentVersion === "2026-12-borrador" && (mine1.body.organizations ?? []).length === 2
+    mine1.body.sharingAvailable === true && mine1.body.consentVersion === "2026-12-borrador" && mine1.body.consentUrl === "https://legal.example.invalid/wallet"
+      && (mine1.body.organizations ?? []).length === 2
       && gMismatch.status === 409 && gMismatch.body.error === "WALLET_CONSENT_VERSION_MISMATCH" && gScope.status === 400 && gScopeDb === "WALLET_GRANT_SCOPE_INVALID"
       && gNoLink.status === 404 && gNoLink.body.error === "WALLET_GRANT_ORG_NOT_LINKED" && gForeign.status === 404 && gForeign.body.error === "WALLET_CREDENTIAL_NOT_FOUND",
     [mine1.body.organizations?.length, gMismatch.status, gScope.status, gScopeDb, gNoLink.status, gForeign.status]);
@@ -406,6 +407,9 @@ async function main() {
     reOld.status === 409 && reOld.body.error === "WALLET_CONSENT_VERSION_MISMATCH" && reNew.status === 201 && reNew.body.id !== grantA1 && hist === "2"
       && (await q(`SELECT 1 FROM caregiver_wallet_grants WHERE id=$1 AND consent_version='2027-01-v2'`, [reNew.body.id])).rowCount === 1, [reOld.status, reNew.status, hist]);
   const grantA1b = reNew.body.id as string;
+  const mineV2 = await call("GET", "/me/wallet/grants", tAna);
+  check("R5b. 196: la dirección del consentimiento sigue a la versión vigente (la app enlaza exactamente el texto que se acepta)",
+    mineV2.body.consentVersion === "2027-01-v2" && mineV2.body.consentUrl === "https://legal.example.invalid/wallet-v2", [mineV2.body.consentVersion, mineV2.body.consentUrl]);
 
   // Cambio de alcance DOCUMENT → METADATA.
   const sc = await call("POST", "/me/wallet/grants", tAna, { credentialId: cred1, organizationId: A, scope: "METADATA", consentVersion: "2027-01-v2" });
