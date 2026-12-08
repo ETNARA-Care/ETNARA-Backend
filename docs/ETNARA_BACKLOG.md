@@ -2,6 +2,10 @@
 
 ## In Progress
 
+### SEC-AUDIT-1208-C — Auditoría de 14 puntos · pruebas siempre como app_runtime (fase 2, punto 12)
+
+- Status: **PR en borrador** (8-dic-2026). NO autorizado: merge.
+
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
 - Status: **Backend en producción (194, PR #317, 8-dic-2026), todo APAGADO; frontend #324 pendiente de autorización.** Plan y P1–P6 aprobados. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s

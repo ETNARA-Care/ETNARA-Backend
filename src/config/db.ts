@@ -36,6 +36,31 @@ export const pool = new Pool({
   max: env.PGPOOL_MAX,
 });
 
+/**
+ * Auditoría de seguridad 8-dic-2026 (punto 12 de la fase 2): en pruebas, la app NUNCA debe correr con un rol que se
+ * salte RLS, porque entonces una prueba de aislamiento podría pasar sin probar nada. Con
+ * ETNARA_ASSERT_APP_RUNTIME=true (lo activa el CI para todo el trabajo), cada conexión nueva del pool comprueba su rol
+ * y, si es superusuario, tiene BYPASSRLS o es dueño de alguna tabla, el proceso termina con código 97 y una línea
+ * ETNARA_TEST_DB_ROLE_VIOLATION (sin datos de conexión). Sin la variable no hace nada. Producción ya se protege aparte
+ * con REQUIRE_RESTRICTED_DB_ROLE al arrancar (dbRuntimeRole.ts).
+ */
+export const TEST_ROLE_CHECK_SQL = `SELECT current_user AS role,
+  (r.rolsuper OR r.rolbypassrls OR EXISTS (
+     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND pg_has_role(current_user, c.relowner, 'USAGE'))) AS bypass
+  FROM pg_roles r WHERE r.rolname = current_user`;
+if (process.env.ETNARA_ASSERT_APP_RUNTIME === "true") {
+  // Conexión aparte con la MISMA cadena que usa el pool (no toca los clientes del pool ni sus consultas).
+  const probe = new Pool({ connectionString: env.DATABASE_URL, max: 1 });
+  probe.query<{ role: string; bypass: boolean }>(TEST_ROLE_CHECK_SQL).then((res) => {
+    const row = res.rows[0];
+    if (!row || row.bypass) {
+      console.error(`ETNARA_TEST_DB_ROLE_VIOLATION ${JSON.stringify({ role: row?.role ?? null })}`);
+      process.exit(97);
+    }
+  }, () => undefined).finally(() => { void probe.end(); });
+}
+
 pool.on("error", (err) => {
   // A background/idle client emitted an error (e.g. connection reset).
   // This must never crash the whole process silently -- log and let the

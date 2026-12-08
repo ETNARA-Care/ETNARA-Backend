@@ -1,5 +1,12 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Auditoría de 14 puntos · PR C: pruebas siempre como app_runtime (rama claude/seguridad-pruebas-rol-runtime)
+
+- src/config/db.ts: con ETNARA_ASSERT_APP_RUNTIME=true, una conexión aparte comprueba el rol de DATABASE_URL; si es superusuario, BYPASSRLS o dueño de tablas → ETNARA_TEST_DB_ROLE_VIOLATION y exit 97. Sin la variable no hace nada.
+- CI: la variable se activa para todo el trabajo; las 14 comparaciones deliberadas con superusuario quedan marcadas con =false y cada una tiene su par con app_runtime (tests/ciDatabaseRole.test.ts; control negativo: quitar una marca hace fallar la prueba).
+- Réplica local completa del CI con la guardia: 134 pasos, 130 OK; los 4 fallos fueron exactamente las comparaciones con superusuario aún sin marcar (ninguna otra prueba usaba un rol que se salte RLS). Con las marcas: pasos afectados 5/5 OK.
+- NO autorizado: merge.
+
 ## 2026-12-08 — 194 desplegada (PR #317, `d90e33f`, despliegue `c0a213bb`): auditoría posterior PASS
 
 - preDeploy aplicó solo la 194 (comprobación final falla-cerrada OK); app_runtime restringido; readiness 336 tablas / 226 funciones; salud 200; 0 5xx; p95 ≤ 26 ms.
