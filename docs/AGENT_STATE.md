@@ -1,5 +1,11 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Seguridad permanente · análisis automatizado en CI (rama claude/seguridad-ci-analisis)
+
+- .github/workflows/security-scan.yml (PR, main, semanal): secretos en todo el historial (scripts/security/scanHistoryForSecrets.ts, sin herramientas externas; 619 commits, 0 hallazgos) y npm audit (producción bloquea desde high: 0 hoy; desarrollo bloquea en critical: 0 hoy; hay 2 altas y 2 moderadas de desarrollo, informadas).
+- Aislamiento entre organizaciones: ya en ETNARA CI (verifyCrossTenantRls; barrido HTTP en #325).
+- NO autorizado: merge.
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.

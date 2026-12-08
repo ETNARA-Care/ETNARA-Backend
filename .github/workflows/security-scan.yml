@@ -1,0 +1,44 @@
+name: Security scan
+
+# Auditoría de seguridad 8-dic-2026, punto 10: análisis automatizado en cada PR, en main y cada semana.
+# - Secretos en todo el historial de Git (scripts/security/scanHistoryForSecrets.ts, sin herramientas externas).
+# - Dependencias vulnerables: producción bloquea desde "high"; desarrollo bloquea solo "critical" (se informa el resto).
+# Las pruebas de aislamiento entre organizaciones viven en ETNARA CI (verifyCrossTenantRls, barrido HTTP de IDOR),
+# que corre en los mismos eventos con Postgres.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 10 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Secrets in the whole Git history (values never printed)
+        run: npx tsx scripts/security/scanHistoryForSecrets.ts
+      - name: Vulnerable production dependencies (blocks on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Vulnerable development dependencies (blocks only on critical)
+        run: |
+          npm audit --audit-level=critical || exit 1
+          npm audit || echo "::warning::Hay vulnerabilidades moderadas o altas en dependencias de desarrollo; revisar en el siguiente PR de dependencias."
