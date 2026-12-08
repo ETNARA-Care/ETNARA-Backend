@@ -5,6 +5,7 @@ import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError, MembershipNotActiveError } from "../../context/errors.js";
 import { evaluateWorkerEligibility, SELF_DECLARATION_CONFIRMATION_STATUS } from "../eligibility/eligibility.service.js";
 import { recordTimesheetFromCheckout } from "../timesheets/timesheets.service.js";
+import { lockShiftEvidence } from "../assignments/shiftEvidenceLock.js";
 
 export class WorkerNotLinkedError extends Error {
   constructor() {
@@ -328,6 +329,7 @@ export async function checkIn(
 ): Promise<VerificationEventRow> {
   assertUuid(shiftId, "shiftId");
   return withTenantContext({ userId, organizationId }, async (trx) => {
+    await lockShiftEvidence(trx, organizationId, shiftId);
     const workerId = await resolveWorkerForUser(trx, userId);
 
     const membership = await resolveMembership(trx, workerId, organizationId);
@@ -433,6 +435,7 @@ export async function checkOut(
 ): Promise<VerificationEventRow> {
   assertUuid(shiftId, "shiftId");
   return withTenantContext({ userId, organizationId }, async (trx) => {
+    await lockShiftEvidence(trx, organizationId, shiftId);
     const workerId = await resolveWorkerForUser(trx, userId);
     const membership = await resolveMembership(trx, workerId, organizationId);
     if (!membership) throw new NoAssignmentError();
@@ -624,6 +627,7 @@ export async function supervisorOverrideCheckEvent(
 ): Promise<VerificationEventRow> {
   assertUuid(shiftId, "shiftId");
   return withTenantContext({ userId: supervisorUserId, organizationId }, async (trx) => {
+    await lockShiftEvidence(trx, organizationId, shiftId);
     const managerCheck = await sql<{ exists: boolean }>`SELECT app_is_org_manager() as exists`.execute(trx);
     if (!managerCheck.rows[0]?.exists) throw new NotOrgManagerError();
 

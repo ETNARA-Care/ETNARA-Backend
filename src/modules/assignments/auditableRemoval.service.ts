@@ -5,6 +5,7 @@ import { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError } from "../../context/errors.js";
 import { AssignmentNotFoundError } from "./assignments.service.js";
+import { lockShiftEvidence } from "./shiftEvidenceLock.js";
 
 export class AssignmentRemovalReasonRequiredError extends Error {
   constructor() {
@@ -75,6 +76,8 @@ export async function removeAssignmentAudited(
   }
 
   return withTenantContext({ userId, organizationId }, async (trx) => {
+    // Primero el cerrojo de evidencia del turno: validar y borrar es atómico frente a ponches, actividades y marcas.
+    await lockShiftEvidence(trx, organizationId, shiftId);
     // Agency managers, or the administrator of the establishment of that shift's person.
     if (!(await canManageShift(trx, shiftId))) throw new OrganizationAccessDeniedError();
     const existing = await sql<RemovalSnapshot>`

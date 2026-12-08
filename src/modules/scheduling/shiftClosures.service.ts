@@ -17,6 +17,7 @@ import { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError } from "../../context/errors.js";
 import { recordTimesheetFromCheckout } from "../timesheets/timesheets.service.js";
+import { lockShiftEvidence } from "../assignments/shiftEvidenceLock.js";
 
 export const CLOSURE_REASONS = [
   "no_caregiver_available",
@@ -263,6 +264,7 @@ export async function recordOmittedVisitCorrection(
 ) {
   assertUuid(shiftId, "shiftId");
   return withTenantContext({ userId, organizationId }, async (trx) => {
+    await lockShiftEvidence(trx, organizationId, shiftId);
     await assertManager(trx);
     const shift = (await sql<{ status: string; ended: boolean }>`
       SELECT status, scheduled_end <= now() AS ended FROM shifts

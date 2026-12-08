@@ -3,6 +3,7 @@ import { eventStaffVisibleSql } from "../../security/roleGuards.js";
 import { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError, MembershipNotActiveError } from "../../context/errors.js";
+import { lockShiftEvidence } from "../assignments/shiftEvidenceLock.js";
 
 export class WorkerNotLinkedError extends Error {
   constructor() {
@@ -258,6 +259,7 @@ export async function createCareEvent(
 ): Promise<{ event: CareEventRow; replayed: boolean }> {
   assertUuid(shiftId, "shiftId");
   return withTenantContext({ userId, organizationId }, async (trx) => {
+    await lockShiftEvidence(trx, organizationId, shiftId);
     const workerId = await resolveWorkerForUser(trx, userId);
     const membership = await resolveMembership(trx, workerId, organizationId);
     if (!membership) throw new ShiftNotFoundError();

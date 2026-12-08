@@ -150,6 +150,133 @@ async function main() {
   const shiftStatus = (await q<{ status: string }>(`SELECT status FROM shifts WHERE id=$1`, [clean.shift])).rows[0].status;
   check("Asignación sin evidencia → 200, se retira con su auditoría y el turno queda sin asignar", r7.status === 200 && gone && audited && shiftStatus === "unassigned", { ...r7, gone, audited, shiftStatus });
 
+  // 8. Turno con varios cuidadores: la evidencia de una persona no bloquea retirar a otra, y nunca se toca la ajena.
+  const owm2 = (await q<{ id: string }>(`SELECT id FROM organization_worker_memberships WHERE organization_id=$1 AND status='active' AND id<>$2 ORDER BY created_at, id LIMIT 1`, [orgA, owm])).rows[0]?.id;
+  if (owm2) {
+    const multi = await shiftWithAssignment();
+    const second = (await q<{ id: string }>(`INSERT INTO assignments (organization_id,shift_id,organization_worker_membership_id,care_recipient_id,response_status,responded_at) VALUES ($1,$2,$3,$4,'accepted',now()) RETURNING id`,
+      [orgA, multi.shift, owm2, recipient])).rows[0].id;
+    await q(`INSERT INTO verification_events (organization_id,shift_id,organization_worker_membership_id,verification_method_id,event_type,occurred_at) VALUES ($1,$2,$3,$4,'check_in',now()-interval '90 minutes'),($1,$2,$3,$4,'check_out',now()-interval '5 minutes')`,
+      [orgA, multi.shift, owm2, method]);
+    const evidenceBefore = (await q<{ n: string }>(`SELECT count(*) AS n FROM verification_events WHERE shift_id=$1 AND organization_worker_membership_id=$2`, [multi.shift, owm2])).rows[0].n;
+    const r8a = track(await remove(aAdmin.token, multi.shift, multi.assignment));
+    const r8b = track(await remove(aAdmin.token, multi.shift, second));
+    const secondKept = (await q(`SELECT 1 FROM assignments WHERE id=$1`, [second])).rowCount === 1;
+    const evidenceAfter = (await q<{ n: string }>(`SELECT count(*) AS n FROM verification_events WHERE shift_id=$1 AND organization_worker_membership_id=$2`, [multi.shift, owm2])).rows[0].n;
+    const multiStatus = (await q<{ status: string }>(`SELECT status FROM shifts WHERE id=$1`, [multi.shift])).rows[0].status;
+    check("Varios cuidadores: se retira a quien no tiene evidencia (200); a quien sí la tiene, 409; su asignación, ponches y el estado del turno se conservan",
+      r8a.status === 200 && r8b.status === 409 && r8b.code === "ASSIGNMENT_HAS_SERVICE_RECORD" && secondKept && evidenceBefore === evidenceAfter && multiStatus !== "unassigned",
+      { sinEvidencia: r8a, conEvidencia: r8b, secondKept, multiStatus });
+  } else check("Varios cuidadores (requiere dos cuidadores en la agencia de demostración)", false, "solo hay un cuidador activo");
+
+  // 9. Atomicidad (a): un escritor tiene el cerrojo del turno y registra evidencia; el retiro espera y luego ve la evidencia.
+  const lockKey = (shift: string) => `shift-evidence:${orgA}:${shift}`;
+  const race1 = await shiftWithAssignment();
+  const writer = new pg.Client({ connectionString: process.env.MIGRATIONS_DATABASE_URL });
+  await writer.connect();
+  await writer.query("BEGIN");
+  await writer.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey(race1.shift)]);
+  let removalDone = false;
+  const pendingRemoval = remove(aAdmin.token, race1.shift, race1.assignment).then((r) => { removalDone = true; return r; });
+  await new Promise((r) => setTimeout(r, 1500));
+  const waitedForLock = !removalDone;
+  await writer.query(`INSERT INTO verification_events (organization_id,shift_id,organization_worker_membership_id,verification_method_id,event_type,occurred_at) VALUES ($1,$2,$3,$4,'check_in',now()-interval '60 minutes'),($1,$2,$3,$4,'check_out',now()-interval '1 minute')`,
+    [orgA, race1.shift, owm, method]);
+  await writer.query("COMMIT");
+  const r9 = track(await pendingRemoval);
+  const race1Kept = (await q(`SELECT 1 FROM assignments WHERE id=$1`, [race1.assignment])).rowCount === 1;
+  check("Atomicidad: con el cerrojo tomado por un escritor, el retiro espera y, al registrarse la evidencia, responde 409 sin borrar",
+    waitedForLock && r9.status === 409 && r9.code === "ASSIGNMENT_HAS_SERVICE_RECORD" && race1Kept, { waitedForLock, ...r9, race1Kept });
+
+  // 10. Atomicidad (b): el retiro tiene el cerrojo y borra; un ponche de entrada espera y luego no encuentra la asignación.
+  const cgEmail = `removal-cg-${tag}@example.invalid`;
+  const cgUser = (await q<{ id: string }>(`INSERT INTO users (email,password_hash,status) VALUES ($1,$2,'active') RETURNING id`, [cgEmail, hash])).rows[0].id;
+  const cgMem = (await q<{ id: string }>(`INSERT INTO organization_memberships (user_id,organization_id,status) VALUES ($1,$2,'active') RETURNING id`, [cgUser, orgA])).rows[0].id;
+  await q(`INSERT INTO user_roles (organization_membership_id,organization_id,role_id) SELECT $1,$2,id FROM roles WHERE code='WORKER'`, [cgMem, orgA]);
+  const cgWorker = (await q<{ id: string }>(`INSERT INTO workers (user_id,display_name) VALUES ($1,'Cuidadora ficticia') RETURNING id`, [cgUser])).rows[0].id;
+  const cgOwm = (await q<{ id: string }>(`INSERT INTO organization_worker_memberships (worker_id,organization_id,status,internal_role) VALUES ($1,$2,'active','caregiver') RETURNING id`, [cgWorker, orgA])).rows[0].id;
+  const cgLogin = await fetch(`${base}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: cgEmail, password }) });
+  const cgToken = (await cgLogin.json() as { token: string }).token;
+  await fetch(`${base}/me/active-organization`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cgToken}` }, body: JSON.stringify({ organizationId: orgA }) });
+  const nowStart = new Date(Date.now() - 30 * 60_000);
+  const race2Shift = (await q<{ id: string }>(`INSERT INTO shifts (organization_id,care_recipient_id,scheduled_start,scheduled_end,status) VALUES ($1,$2,$3,$4,'confirmed') RETURNING id`,
+    [orgA, recipient, nowStart.toISOString(), new Date(nowStart.getTime() + 3 * 3_600_000).toISOString()])).rows[0].id;
+  const race2Assignment = (await q<{ id: string }>(`INSERT INTO assignments (organization_id,shift_id,organization_worker_membership_id,care_recipient_id,response_status,responded_at) VALUES ($1,$2,$3,$4,'accepted',now()) RETURNING id`,
+    [orgA, race2Shift, cgOwm, recipient])).rows[0].id;
+  const remover = new pg.Client({ connectionString: process.env.MIGRATIONS_DATABASE_URL });
+  await remover.connect();
+  await remover.query("BEGIN");
+  await remover.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lockKey(race2Shift)]);
+  let checkInDone = false;
+  const pendingCheckIn = fetch(`${base}/organizations/${orgA}/shifts/${race2Shift}/check-in`, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cgToken}` }, body: JSON.stringify({ verificationMethodCode: "CAREGIVER_SESSION" }),
+  }).then(async (r) => { checkInDone = true; const t = await r.text(); let code: string | undefined; try { code = (JSON.parse(t) as { error?: string }).error; } catch { /* */ } return { status: r.status, code }; });
+  await new Promise((r) => setTimeout(r, 1500));
+  const checkInWaited = !checkInDone;
+  await remover.query(`DELETE FROM assignments WHERE id=$1`, [race2Assignment]);
+  await remover.query("COMMIT");
+  const r10 = track(await pendingCheckIn);
+  const orphan = Number((await q<{ n: string }>(`SELECT count(*) AS n FROM verification_events WHERE shift_id=$1 AND organization_worker_membership_id=$2`, [race2Shift, cgOwm])).rows[0].n);
+  check("Atomicidad: con el cerrojo tomado por el retiro, el ponche espera y, ya sin asignación, se rechaza (4xx) sin dejar evidencia huérfana",
+    checkInWaited && r10.status >= 400 && r10.status < 500 && orphan === 0, { checkInWaited, ...r10, orphan });
+  await writer.end(); await remover.end();
+
+  // 11. Hogar (RESIDENTIAL_CARE_HOME): con evidencia → 409; sin evidencia → 200.
+  const orgH = (await q<{ id: string }>(`INSERT INTO organizations (name,organization_type,status) VALUES ($1,'RESIDENTIAL_CARE_HOME','active') RETURNING id`, [`Retiro Hogar ${tag}`])).rows[0].id;
+  const locH = (await q<{ id: string }>(`INSERT INTO locations (organization_id,name) VALUES ($1,$2) RETURNING id`, [orgH, `Hogar ficticio ${tag}`])).rows[0].id;
+  const roomH = (await q<{ room_id: string }>(`SELECT room_id FROM establishment_technical_rooms WHERE location_id=$1`, [locH])).rows[0]?.room_id;
+  const hAdmin = await user("h-admin", orgH, "ORGANIZATION_ADMIN");
+  const hUser = (await q<{ id: string }>(`INSERT INTO users (email,password_hash,status) VALUES ($1,$2,'active') RETURNING id`, [`removal-h-cg-${tag}@example.invalid`, hash])).rows[0].id;
+  const hWorker = (await q<{ id: string }>(`INSERT INTO workers (user_id,display_name) VALUES ($1,'Personal ficticio') RETURNING id`, [hUser])).rows[0].id;
+  const hOwm = (await q<{ id: string }>(`INSERT INTO organization_worker_memberships (worker_id,organization_id,status,internal_role) VALUES ($1,$2,'active','caregiver') RETURNING id`, [hWorker, orgH])).rows[0].id;
+  const homeShift = async () => {
+    day++;
+    const st = new Date(Date.now() + day * 86_400_000); st.setUTCHours(13, 0, 0, 0);
+    const sh = (await q<{ id: string }>(`INSERT INTO shifts (organization_id,room_id,scheduled_start,scheduled_end,status) VALUES ($1,$2,$3,$4,'confirmed') RETURNING id`,
+      [orgH, roomH, st.toISOString(), new Date(st.getTime() + 8 * 3_600_000).toISOString()])).rows[0].id;
+    const as = (await q<{ id: string }>(`INSERT INTO assignments (organization_id,shift_id,organization_worker_membership_id,response_status,responded_at) VALUES ($1,$2,$3,'accepted',now()) RETURNING id`, [orgH, sh, hOwm])).rows[0].id;
+    return { shift: sh, assignment: as };
+  };
+  if (roomH) {
+    const hp = await homeShift();
+    // Las marcas de asistencia exigen el interruptor de ponches del hogar (su disparador lo impide si está apagado), así que
+    // aquí la evidencia es una hoja de horas, que los hogares también llevan (F0.1). La consulta de marcas la cubre la prueba estática.
+    await q(`INSERT INTO timesheets (organization_id,shift_id,assignment_id,organization_worker_membership_id,check_in_at,check_out_at,recorded_minutes) VALUES ($1,$2,$3,$4,now()-interval '9 hours',now()-interval '1 hour',480)`,
+      [orgH, hp.shift, hp.assignment, hOwm]);
+    const r11a = track(await remove(hAdmin.token, hp.shift, hp.assignment, orgH));
+    const hc = await homeShift();
+    const r11b = track(await remove(hAdmin.token, hc.shift, hc.assignment, orgH));
+    check("Hogar: con hoja de horas → 409; sin evidencia → 200", r11a.status === 409 && r11a.code === "ASSIGNMENT_HAS_SERVICE_RECORD" && r11b.status === 200, { conHoja: r11a, limpia: r11b });
+  } else check("Hogar: habitación técnica creada", false, "sin habitación técnica");
+
+  // 12. Independiente (INDEPENDENT_PROVIDER): misma regla. La modalidad se enciende solo en esta base desechable y se restaura.
+  const indWasOn = (await q<{ enabled: boolean }>(`SELECT enabled FROM platform_modalities WHERE code='INDEPENDENT_PROVIDER'`)).rows[0]?.enabled === true;
+  if (!indWasOn) {
+    await q(`SELECT app_ops_authorize_modality_activation('INDEPENDENT_PROVIDER','retiro local','Prueba de retiro de asignaciones con datos ficticios (base desechable)',5)`);
+    await q(`UPDATE platform_modalities SET enabled=true, updated_at=now() WHERE code='INDEPENDENT_PROVIDER'`);
+  }
+  const orgI = (await q<{ id: string }>(`INSERT INTO organizations (name,organization_type,status) VALUES ($1,'INDEPENDENT_PROVIDER','active') RETURNING id`, [`Retiro Independiente ${tag}`])).rows[0].id;
+  if (!indWasOn) await q(`UPDATE platform_modalities SET enabled=false, updated_at=now() WHERE code='INDEPENDENT_PROVIDER'`);
+  const iAdmin = await user("i-admin", orgI, "ORGANIZATION_ADMIN");
+  const iWorker = (await q<{ id: string }>(`INSERT INTO workers (user_id,display_name) VALUES ($1,'Independiente ficticia') RETURNING id`, [iAdmin.id])).rows[0].id;
+  const iOwm = (await q<{ id: string }>(`INSERT INTO organization_worker_memberships (worker_id,organization_id,status,internal_role) VALUES ($1,$2,'active','caregiver') RETURNING id`, [iWorker, orgI])).rows[0].id;
+  const iRec = (await q<{ id: string }>(`INSERT INTO care_recipients (organization_id,first_name,last_name,status) VALUES ($1,'Cliente','Ficticio','active') RETURNING id`, [orgI])).rows[0].id;
+  const indShift = async (status: string, offsetDays: number) => {
+    const st = new Date(Date.now() + offsetDays * 86_400_000); st.setUTCHours(13, 0, 0, 0);
+    const sh = (await q<{ id: string }>(`INSERT INTO shifts (organization_id,care_recipient_id,scheduled_start,scheduled_end,status) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+      [orgI, iRec, st.toISOString(), new Date(st.getTime() + 2 * 3_600_000).toISOString(), status])).rows[0].id;
+    const as = (await q<{ id: string }>(`INSERT INTO assignments (organization_id,shift_id,organization_worker_membership_id,care_recipient_id,response_status,responded_at) VALUES ($1,$2,$3,$4,'accepted',now()) RETURNING id`, [orgI, sh, iOwm, iRec])).rows[0].id;
+    return { shift: sh, assignment: as, start: st };
+  };
+  const ic = await indShift("completed", -2);
+  await q(`INSERT INTO timesheets (organization_id,shift_id,assignment_id,organization_worker_membership_id,care_recipient_id,check_in_at,check_out_at,recorded_minutes) VALUES ($1,$2,$3,$4,$5,$6,$6::timestamptz + interval '2 hours',120)`,
+    [orgI, ic.shift, ic.assignment, iOwm, iRec, ic.start.toISOString()]);
+  const r12a = track(await remove(iAdmin.token, ic.shift, ic.assignment, orgI));
+  const ifree = await indShift("confirmed", 40);
+  const r12b = track(await remove(iAdmin.token, ifree.shift, ifree.assignment, orgI));
+  check("Independiente: con hoja de horas → 409; sin evidencia → 200 (la regla no depende de la modalidad)",
+    r12a.status === 409 && r12a.code === "ASSIGNMENT_HAS_SERVICE_RECORD" && r12b.status === 200, { conHoja: r12a, limpia: r12b });
+
   check("Ninguna respuesta 5xx en toda la prueba", statuses.every((s) => s < 500), statuses);
 
   server.close(); await pool.end(); await admin.end();

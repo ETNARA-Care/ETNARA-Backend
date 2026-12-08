@@ -14,6 +14,7 @@ import type {
 import { GEO_CONSENT_VERSION } from "./attendance.schemas.js";
 import { evaluateWorkerEligibilityInTransaction } from "../eligibility/eligibility.service.js";
 import { ResidentialError, RESIDENTIAL_MANAGER_REQUIRED, RESIDENTIAL_NOT_FOUND } from "./residentialErrors.js";
+import { lockShiftEvidence } from "../assignments/shiftEvidenceLock.js";
 export { reportRange, REPORT_MAX_DAYS } from "./reportRange.js";
 
 /**
@@ -297,6 +298,7 @@ function sameEventOrConflict(prior: PunchRow & { effective_status: string }, inp
 export function punch(userId: string, organizationId: string, input: z.infer<typeof punchSchema>, now = new Date()): Promise<PunchResult> {
   keys();
   return withTenantContext({ userId, organizationId }, async (trx): Promise<PunchResult> => {
+    await lockShiftEvidence(trx, organizationId, input.shiftId);
     // Idempotencia: el mismo client_event_id devuelve el ponche ya registrado.
     const prior = await sql<PunchRow & { effective_status: string }>`SELECT ${PUNCH_COLS}, ${EFFECTIVE} AS effective_status FROM attendance_punches p
       WHERE p.organization_id = ${organizationId} AND p.user_id = ${userId} AND p.client_event_id = ${input.clientEventId}`.execute(trx);
@@ -491,6 +493,7 @@ export function reviewPunches(userId: string, organizationId: string, input: z.i
 }
 
 async function insertManual(trx: Trx, userId: string, organizationId: string, p: { shiftId: string; membershipId: string; type: PunchType; at: string; reason: string }) {
+  await lockShiftEvidence(trx, organizationId, p.shiftId);
   const s = await sql<{ location_id: string; worker_user: string }>`
     SELECT t.location_id, w.user_id AS worker_user FROM shifts s JOIN establishment_technical_rooms t ON t.room_id = s.room_id
     JOIN organization_worker_memberships m ON m.id = ${p.membershipId} AND m.organization_id = s.organization_id
