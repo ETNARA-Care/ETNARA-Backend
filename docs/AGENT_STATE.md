@@ -1,5 +1,13 @@
 # ETNARA Agent State
 
+## 2026-12-08 — ETNARA Network · Ofertas de trabajo: plan y maquetas (sin implementación)
+- Rafa eligió «ETNARA Network» como nombre comercial de la expansión: Perfil Profesional + Wallet + Ofertas de trabajo. En pantalla: «Ofertas de trabajo» y «Mis solicitudes» (cuidadora); «Publicar oferta» y «Mis publicaciones» (portal administrativo). Los identificadores técnicos no cambian (SHIFT_BOARD, tablas, rutas, migraciones).
+- Decisiones: ven las ofertas cuidadoras internas y externas (SmartMatch sin cambios); pago exacto obligatorio por hora o por turno, con total estimado; duración máx. 30 días o hasta la fecha del turno; 30 publicaciones activas por organización y 20 solicitudes activas por cuidadora, configurables en ETNARA Central; independientes no publican pero sí solicitan; acceso gratuito para la cuidadora.
+- Pedidos adicionales: nombre, logo e identidad verificada de la organización en cada oferta; avisos opcionales de compatibles; explorar fuera de la disponibilidad; controles comerciales por organización sin precios ni cobros; sin sobreasignación por concurrencia; credenciales declaradas ≠ verificadas; datos y direcciones protegidos; sin cambios en SmartMatch ni en los flujos actuales.
+- Plan actualizado: https://claude.ai/artifact/TUq8xeJKatXRTMjQNSWmso — 4 PR (N1 backend 197, N2 cuidadora, N3 portal administrativo, N4 Central), unas 7 jornadas, sin infraestructura nueva, $0 en infraestructura. 12 maquetas ETNARA Network presentadas.
+- Pendiente de Rafa: documento que acredita la identidad de una organización; usar el logo de Facturación sin carga nueva.
+- Autorizado SOLO el plan y las maquetas: no implementar, fusionar, desplegar ni encender interruptores.
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.

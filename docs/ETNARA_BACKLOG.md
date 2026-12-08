@@ -2,6 +2,11 @@
 
 ## In Progress
 
+### NETWORK-OFERTAS — ETNARA Network · Ofertas de trabajo (SHIFT_BOARD)
+- Status: **Plan y maquetas presentados (8-dic-2026); implementación NO autorizada.** Plan: https://claude.ai/artifact/TUq8xeJKatXRTMjQNSWmso
+- 4 PR: N1 backend (migración 197: ofertas, solicitudes, límites configurables, identidad verificada de la organización, elección con bloqueo, avisos), N2 cuidadora, N3 portal administrativo, N4 ETNARA Central. Unas 7 jornadas. Sin infraestructura nueva.
+- Bloqueantes de activación: consulta legal (Ley 417-1947) y textos de ETNARA Network publicados; registro de cuidadoras encendido; respaldo cifrado previo; pruebas de seguridad; al menos una organización verificada.
+
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
 - Status: **Backend en producción (194, PR #317, 8-dic-2026), todo APAGADO; frontend #324 pendiente de autorización.** Plan y P1–P6 aprobados. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
