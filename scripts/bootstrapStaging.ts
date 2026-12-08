@@ -10,6 +10,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
+import { runtimePasswordCheck } from "./lib/runtimePasswordCheck.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, "..", "migrations");
@@ -19,6 +20,12 @@ async function main() {
   const runtimePassword = process.env.APP_RUNTIME_PASSWORD;
   if (!adminUrl) throw new Error("MIGRATIONS_DATABASE_URL is required for bootstrap.");
   if (!runtimePassword) throw new Error("APP_RUNTIME_PASSWORD is required for bootstrap.");
+  // Auditoría 8-dic-2026 (punto 8): nunca dejar app_runtime con la contraseña de ejemplo de la migración 017 ni con
+  // un marcador. Se registra una comprobación SIN el valor (ni longitud exacta ni fragmentos), para verificar desde
+  // los registros del despliegue que la contraseña real no es la de ejemplo.
+  const passwordCheck = runtimePasswordCheck(runtimePassword);
+  console.log(`APP_RUNTIME_PASSWORD_CHECK ${JSON.stringify(passwordCheck)}`);
+  if (passwordCheck.placeholder) throw new Error("APP_RUNTIME_PASSWORD is a placeholder value; refusing to set it (configure a real secret).");
 
   const client = new Client({ connectionString: adminUrl });
   await client.connect();

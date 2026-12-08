@@ -1,5 +1,13 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Auditoría de 14 puntos · PR B: higiene de secretos (rama claude/seguridad-higiene-secretos)
+
+- .gitignore: .env y variantes, claves y credenciales; solo se permite .env.example (revisado: solo marcadores).
+- bootstrapStaging: comprobación de APP_RUNTIME_PASSWORD sin revelarla (`APP_RUNTIME_PASSWORD_CHECK {"placeholder","strong"}` en el registro del pre-deploy); se niega a aplicar el valor de ejemplo de la 017 o un marcador, ANTES de conectarse.
+- tests/secretsHygiene.test.ts: archivos de entorno/claves versionados, reglas del .gitignore, marcadores del .env.example, escáner de claves con forma real en todo lo versionado (control negativo: falla con una clave AWS de prueba), orden comprobación→ALTER ROLE.
+- Verificación actual en producción (sin leer secretos): el registro del despliegue c0a213bb dice DB_RUNTIME_ROLE role=app_runtime, superuser=false, bypassrls=false, 0 tablas propias, requireRestricted=true. Que la contraseña no sea la de ejemplo queda probado en el registro del primer despliegue con este PR.
+- NO autorizado: merge, despliegue, rotación.
+
 ## 2026-12-08 — 194 desplegada (PR #317, `d90e33f`, despliegue `c0a213bb`): auditoría posterior PASS
 
 - preDeploy aplicó solo la 194 (comprobación final falla-cerrada OK); app_runtime restringido; readiness 336 tablas / 226 funciones; salud 200; 0 5xx; p95 ≤ 26 ms.

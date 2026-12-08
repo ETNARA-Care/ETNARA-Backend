@@ -2,6 +2,11 @@
 
 ## In Progress
 
+### SEC-AUDIT-1208-B — Auditoría de 14 puntos · higiene de secretos (puntos 8 y 13)
+
+- Status: **PR en borrador** (8-dic-2026). .gitignore estricto, comprobación de la contraseña de app_runtime sin revelarla, escáner de claves en las pruebas.
+- NO autorizado: merge, despliegue, rotación de credenciales.
+
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
 - Status: **Backend en producción (194, PR #317, 8-dic-2026), todo APAGADO; frontend #324 pendiente de autorización.** Plan y P1–P6 aprobados. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s

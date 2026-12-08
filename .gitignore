@@ -1,7 +1,17 @@
 node_modules/
 dist/
+# Archivos de entorno y secretos (auditoría 8-dic-2026, punto 13): nunca en el repositorio.
+# Solo se permite .env.example, revisado: únicamente marcadores REPLACE_ME (tests/secretsHygiene.test.ts lo comprueba).
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+credentials*.json
+service-account*.json
 *.log
 
 # Archives (old code copies must not be committed; 27-oct-2026)
