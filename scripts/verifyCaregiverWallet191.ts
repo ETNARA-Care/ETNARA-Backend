@@ -106,6 +106,10 @@ async function main() {
   process.env.DATABASE_URL = u.toString();
   const rt = new pg.Client({ connectionString: u.toString() }); await rt.connect();
   const rtPool = new pg.Pool({ connectionString: u.toString(), max: 40 });
+  // Estabilidad (8-dic-2026): pool.end() de pg-pool resuelve ANTES de que se cierren los sockets de sus clientes; si el
+  // DROP DATABASE … WITH (FORCE) del final llega antes, el servidor los termina (57P01) y, sin manejador, el proceso cae
+  // con «terminating connection due to administrator command» antes de imprimir el resultado. Solo se ignora ese caso.
+  rtPool.on("error", (e) => { if ((e as { code?: string }).code !== "57P01") throw e; });
   /** Como app_runtime con una persona (y opcionalmente organización o superadmin), en su propia transacción. */
   const asCtx = async <T extends pg.QueryResultRow = pg.QueryResultRow>(client: pg.Client | pg.PoolClient, userId: string, s: string, p: unknown[] = [], orgId = "", superadmin = false) => {
     await client.query("BEGIN");
@@ -508,6 +512,12 @@ async function main() {
   check("Z1. Ningún 500 en todo el recorrido", errors500.length === 0, errors500);
 
   server.close(); await pool.end(); await rtPool.end(); await rt.end(); await db.end(); moto.kill();
+  // Esperar a que las conexiones a la base propia se cierren de verdad antes de borrarla (máx. 5 s; ver arriba).
+  for (let i = 0; i < 50; i++) {
+    const open = (await srv.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1`, [own])).rows[0].n;
+    if (open === 0) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
   await srv.query(`DROP DATABASE ${own} WITH (FORCE)`); await srv.end();
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"} ${r.check}${r.pass ? "" : ` — ${r.detail}`}\n`);
   const passed = results.filter((r) => r.pass).length;
