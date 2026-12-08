@@ -2,6 +2,12 @@
 
 ## In Progress
 
+### SEC-AUDIT-1208-A — Auditoría de 14 puntos · subidas y entrega de archivos (punto 12)
+
+- Status: **PR en borrador** (8-dic-2026). Inspección por contenido en todos los endpoints de subida, tope real, entrega segura (también registros antiguos). Evidencia: docs/security/upload-security-audit-2026-12-08.md.
+- Pendiente: revisión de Rafa; ejecutar ops/upload-security-readonly-review.sql en producción solo con su autorización; ajuste del selector de archivos en ETNARAMVP (PR aparte).
+- NO autorizado: merge, despliegue.
+
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
 - Status: **Backend en producción (194, PR #317, 8-dic-2026), todo APAGADO; frontend #324 pendiente de autorización.** Plan y P1–P6 aprobados. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s

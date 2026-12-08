@@ -5,6 +5,7 @@
  * este servicio ordena las operaciones y audita. Nada aquí bloquea operaciones ni cobra.
  */
 import { createHash } from "node:crypto";
+import { inspectDocx } from "../storage/uploadInspection.js";
 import { sql } from "kysely";
 import { withPlatformContext, withTenantContext } from "../../context/tenantContext.js";
 import { ContractForbiddenError, ContractNotFoundError, ContractRuleError, audit, mapDbError, requireOrgAdmin } from "./contracts.service.js";
@@ -47,6 +48,8 @@ const safeName = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, "_");
 export async function platformUploadSourceFile(userId: string, versionId: string, fileName: string, content: Buffer) {
   if (!/^[^/\\]{1,195}\.docx$/i.test(fileName)) throw new ContractRuleError("CONTRACT_SOURCE_FILE_INVALID", 422);
   if (content.length < 100 || content.length > SOURCE_FILE_MAX_BYTES) throw new ContractRuleError("CONTRACT_SOURCE_FILE_INVALID", 422);
+  // Auditoría 8-dic-2026 (punto 12): además del nombre, el contenido debe ser un Word .docx real, sin macros ni objetos.
+  try { inspectDocx(content); } catch { throw new ContractRuleError("CONTRACT_SOURCE_FILE_INVALID", 422); }
   const hash = sha256(content);
   return withPlatformContext(userId, async (trx) => {
     const v = (await sql<any>`SELECT id, status, source_file_name, source_file_sha256, legal_status FROM contract_document_versions WHERE id = ${versionId} FOR UPDATE`.execute(trx)).rows[0];

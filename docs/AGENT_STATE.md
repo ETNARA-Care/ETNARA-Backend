@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-08 (11:14–) — Auditoría de seguridad de 14 puntos · PR A: subidas y entrega de archivos (rama claude/seguridad-subidas-archivos)
+
+- Rafa aprobó las correcciones con condiciones (PR separados, pruebas, sin producción, sin merge/despliegue/rotación).
+- Commit auditado `d90e33f` = desplegado en Railway (despliegue c0a213bb). Hallazgo confirmado en ejecución: documentos de residentes y establecimientos aceptaban HTML/SVG/.doc/ejecutables/PDF con JS y los entregaban en línea con el tipo del cliente.
+- Cambios: src/modules/storage/uploadInspection.ts (inspección común), src/middleware/rawUpload.ts (tope real tras la sesión), objectStorage.signedDownloadResponseHeaders (entrega segura, también para registros antiguos), credenciales, consentimiento de fotos (PDF) y Word de contratos.
+- Pruebas: tests/uploadInspection.test.ts (27; mutaciones detectadas); scripts/verifyUploadSecurity.ts 28/28 (7/28 en d90e33f); suite 1058; integración local con app_runtime: DocumentAccess 25/25, EstablishmentDocumentDates 35/35, Contract156 29/29, Contract157 19/19 (fixtures .docx reales), ContractDocuments 51/51, CredentialSelfApproval 16/16, FormerAgency162 21/21, SelfDeclared161 33/33, Wallet191 46/46, ActivityPhotoUpload 33/33, CaregiverAgencyCredentialE2E PASS.
+- Evidencia: docs/security/upload-security-audit-2026-12-08.md. Consultas de solo lectura: ops/upload-security-readonly-review.sql (NO ejecutadas en producción).
+- NO autorizado: merge, despliegue, ejecutar consultas en producción.
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.

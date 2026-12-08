@@ -10,6 +10,7 @@
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db>
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { buildZip, docxFiles } from "../tests/fixtures/uploadFixtures.js";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import pg from "pg";
@@ -150,7 +151,8 @@ async function main() {
   check("K6. Con el interruptor encendido, un oficial sin aprobación jurídica sigue sin publicarse (409) y su borrador no es visible para la agencia (404)",
     pubNoLegal.status === 409 && aSeesDraft.status === 404, [pubNoLegal.status, pubNoLegal.body.error, aSeesDraft.status]);
   // Publicado con aprobación verificada (ficticia) y Word: la administradora técnica sin designación sigue sin firmar.
-  const word = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), randomBytes(2000)]);
+  // Word .docx real y mínimo (auditoría 8-dic-2026, punto 12): un ZIP con bytes al azar ya no pasa como Word.
+  const word = buildZip(docxFiles().map((f) => f.name === "word/document.xml" ? { ...f, data: String(f.data).replace("Documento de prueba ETNARA", `Documento de prueba ETNARA ${randomBytes(16).toString("hex")}`) } : f));
   await call("POST", `${P_}/versions/${ov.id}/source-file`, central.token, word, { "X-File-Name": `Ensayo_${tag}.docx` });
   await call("POST", `${P_}/versions/${ov.id}/legal-approval`, central.token, { approverName: "Lcda. Abogada Ficticia de Ensayo", approvedOn: "2026-11-20", documentReference: "Aprobación ficticia de ensayo", contentSha256: ov.content_sha256, sourceFileSha256: sha256(word) });
   process.env.CONTRACTS_OFFICIAL_PUBLISHING = "on";
