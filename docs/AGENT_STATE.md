@@ -1,5 +1,9 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Propuesta: cambios de seguridad sin migración (rama claude/protocolo-cambios-sin-migracion)
+
+- docs/operations/security-change-protocol.md: niveles por impacto real para PR sin migración y vuelta atrás verificable; clasificación de los PR abiertos. Archivo nuevo para no chocar con #323. NO autorizado: merge.
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.
