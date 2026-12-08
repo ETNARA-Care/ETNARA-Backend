@@ -18,6 +18,8 @@ Cómo se aplican las migraciones: `scripts/lib/runMigrations.ts` aplica cada arc
 
 ## 2. Antes de cualquier despliegue a producción
 
+> **Desde el 8-dic-2026 los respaldos previos a cada migración siguen el protocolo proporcional al riesgo de §9.** Los pasos 2–4 de esta sección corresponden al **nivel alto**.
+
 1. **Ventana y aviso.** Elegir un horario de poco uso y avisar a las agencias. Nadie hace cambios manuales en Railway durante la ventana.
 2. **Respaldo A: snapshot del volumen.** En Railway, servicio de la base → *Backups* → crear un respaldo manual y anotar fecha y hora. Antes de contar con esta opción, confirmar que el plan la incluye.
 3. **Respaldo B: volcado lógico.** Es el que se puede verificar.
@@ -364,7 +366,82 @@ decide retirar el esquema, `ops/194_caregiver_profile_existing_preferences.rollb
 EXISTING_ACCOUNT o preferencias nuevas, salvo confirmación expresa). Último recurso: PITR o el respaldo
 `pg_dump/20261208T111628Z/`.
 
+### 8.11 Restauración de prueba PITR previa al merge del PR #319 (8-dic-2026, PASS)
+
+Autorizada por el propietario (presupuesto máximo $1; servicio aislado, temporal, sin dominio; producción sin tocar).
+
+| Paso | Resultado |
+|---|---|
+| Restauración | Objetivo 16:36:00 UTC → servicio `etnara-tmp-pitr-prueba` (`29401d7d…`), volumen `053fb96a-27e4-4015-835b-a02797aa5b91`, sin dominio. Recuperó hasta la última transacción archivada, **15:23:45 UTC** (arranque del backend tras el merge del #318, despliegue `c1ab2539`); recuperación de archivo completa, «ready to accept connections» |
+| Verificación | Servicio temporal de solo lectura (`etnara-tmp-pitr-verificar`) comparó restaurada vs producción: 190 migraciones (última 194), 192 tablas (185 RLS, 62 forzadas), 1.947 columnas, 2.648 restricciones, 526 políticas, 527 funciones (390 `SECURITY DEFINER`), 195 triggers, permisos de tabla y de columna, `app_runtime` sin superusuario ni `BYPASSRLS`, 5 interruptores apagados, 0 versiones legales aprobadas: **todo idéntico** (huellas md5 iguales). Datos: **192/192 tablas idénticas** en filas y contenido (sin cambios en producción después del punto restaurado) |
+| Producción | `etnara-care-staging-db` sin reinicios (despliegue `d245e251` del 23-oct), volumen `3cbca1a3-f78f-4226-bb73-e77e40ae2de2` intacto, 11 respaldos de volumen sin cambios, buckets `Postgres-PITR` (solo lectura) y `etnara-prod-backups` sin tocar |
+| Limpieza | Servicios temporales y volumen restaurado eliminados con aprobación del propietario (el volumen guardaba una copia de los datos y el servicio, credenciales del archivo PITR) |
+
+### 8.12 Despliegue de la migración 195 (PR #319), riesgo bajo
+
+| Paso | Resultado |
+|---|---|
+| Requisitos del nivel bajo | PITR activo; punto recuperable comprobado con la restauración de prueba de §8.11 (15:23:45 UTC, sin cambios de datos posteriores); rollback 195 probado en CI |
+| Merge | `e7c64ea`, 8-dic-2026 17:00 UTC, por el propietario. Árbol `6d2e6a96…` idéntico al de `7071306`, cuyo CI pasó entero |
+| Despliegue | `809690cc-90df-45c2-a481-ec1e6fef72ca`, SUCCESS. Anterior para revertir: `c1ab2539` |
+| `preDeploy` | `OK: 195_caregiver_availability_21_slots.sql`, el resto omitidas; su comprobación final (falla cerrada) confirmó límites 21/20, `SECURITY DEFINER` sin EXECUTE para PUBLIC ni app_runtime, los 2 disparadores y todos los interruptores apagados |
+| Arranque | `app_runtime` sin superusuario ni `BYPASSRLS`, 0 tablas propias; 192 tablas, 185 con RLS; readiness `ready:true` (336 permisos de tabla, 226 funciones, ninguno faltante); fotos PASS |
+| Salud e interruptores | `/health/db` 200 `{"status":"ok"}`; `GET /caregiver-signup/legal-versions` → 404; `/me/professional-profile/status` sin sesión → 401 |
+| Datos | `schema_migrations` 191 filas (+1); tamaño de la base sin cambios (27.047.615 bytes); 0 bloqueos, 0 deadlocks; la 195 no toca filas |
+| Respaldos | PITR activo; 11 respaldos de volumen y 5 cifrados sin cambios; nada pendiente en Railway |
+
+**Volver atrás si hiciera falta:** *Redeploy* de `c1ab2539` y, solo si se decide, `ops/195_caregiver_availability_21_slots.rollback.sql` (vuelve a 14; se niega si alguien tiene más de 14 franjas salvo confirmación).
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
 - Valorar una copia de los respaldos cifrados fuera de Railway.
+
+## 9. Protocolo de respaldos proporcional al riesgo (aprobado por el propietario el 8-dic-2026)
+
+Objetivo: no repetir el respaldo cifrado completo cuando no aporta seguridad, sin bajar la protección de producción.
+Cada paso que toca producción sigue requiriendo autorización expresa del propietario.
+
+### 9.1 Clasificación obligatoria en cada PR
+
+Todo PR con migración indica en su descripción **el nivel de riesgo y la justificación** (qué objetos toca, si borra o
+transforma datos, si cambia RLS, permisos, autenticación o controles de aceptación, y cómo se revierte). El propietario
+confirma o ajusta el nivel al aprobar el merge; prevalece su clasificación.
+
+### 9.2 Niveles
+
+| Nivel | Cuándo (orientativo) | Requisitos antes del merge |
+|---|---|---|
+| **Bajo** | Funciones, restricciones o columnas nuevas vacías; ningún dato existente se borra ni se transforma | 1) PITR activo; 2) punto de restauración efectivamente disponible, comprobado con la **verificación ligera del archivado** (9.4) justo antes del merge; anotar la hora UTC no la sustituye; 3) rollback probado en CI (esquema y filas idénticos, re-aplicación idempotente) |
+| **Medio** | Cambios en RLS, permisos, autenticación o **controles de aceptación legal**; tablas nuevas con datos personales; disparadores sobre tablas con datos | Todo lo del nivel bajo **más un respaldo de volumen verificado**: creado justo antes del merge, listado como completo y con tamaño coherente con el volumen; se anotan su ID y su hora |
+| **Alto** | Borrado o transformación de datos, `DROP`, cambios de tipo de columna, rellenos masivos; cambios de autenticación con impacto en cuentas existentes | **Respaldo lógico cifrado completo** (§8.2) con **restauración aislada** PASS y verificación de los respaldos cifrados anteriores (procedimiento de §8.5/§8.7) |
+
+### 9.3 Respaldos cifrados obligatorios fuera de las migraciones
+
+- **Mensual:** un respaldo lógico cifrado con restauración aislada cada mes, aunque no haya migraciones.
+- **Antes de activar** cualquier funcionalidad que incorpore datos personales o credenciales (registro público, perfil
+  de cuidadores existentes, Wallet, verificación de credenciales, Turnos Disponibles u otras): respaldo lógico cifrado
+  con restauración aislada, independientemente del nivel de sus migraciones.
+
+### 9.4 Comprobaciones de soporte
+
+- **PITR:** pgBackRest de Railway (completo semanal, diferencial diario, unas 4 semanas).
+  - **Verificación ligera del archivado (nivel bajo, aprobada el 8-dic-2026):** servicio temporal de solo lectura, sin
+    dominio, de alrededor de un minuto, que consulta `pg_stat_archiver` y la posición actual del WAL: último segmento
+    archivado reciente, sin fallos de archivado nuevos y posición actual cubierta por lo archivado. Imprime solo
+    conteos, horas y PASS/FAIL. Se elimina al terminar.
+  - **Restauración completa mensual:** restauración PITR de prueba en un servicio aislado y temporal, comparando con
+    producción la huella del esquema (migraciones, tablas, RLS, columnas, restricciones, políticas, funciones,
+    triggers, permisos, app_runtime, interruptores) y los datos por tabla (sin exigir que coincidan las tablas que
+    cambian después del punto restaurado). Se hace junto con el respaldo cifrado mensual (9.3); el servicio, sus
+    credenciales y su volumen se eliminan al terminar.
+  - Última restauración completa: 8-dic-2026 (§8.11), PASS.
+- **Límite de respaldos de volumen:** Railway permite un máximo de 10 por volumen para crear uno manual (deben existir
+  9 o menos). La base tiene hoy 11 listados, dos de ellos vencidos (`5d15097e…`, `f0b8723f…`) que solo se pueden borrar
+  en el panel con 2FA. Mientras no haya cupo, el nivel medio no se puede cumplir con un respaldo de volumen nuevo.
+- **Rollback probado:** el paso `verifyMigrationRollback.ts N` del CI es requisito para cualquier nivel.
+
+### 9.5 Pendiente (evaluación, sin contratar)
+
+- Evaluar una copia cifrada de los respaldos lógicos **fuera de Railway** (otro proveedor u otra cuenta), con
+  costo, retención, quién guarda las llaves y cómo se verifica. No se contrata infraestructura sin autorización.

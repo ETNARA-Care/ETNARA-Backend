@@ -1,5 +1,12 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Protocolo de respaldos proporcional al riesgo (aprobado por Rafa)
+
+- Documentado en docs/operations/backup-recovery-rollforward.md §9: bajo (PITR activo, punto de restauración disponible, rollback probado), medio (+ respaldo de volumen verificado), alto (respaldo cifrado completo + restauración aislada); cifrado mensual; cifrado obligatorio antes de activar funcionalidades con datos personales o credenciales; clasificación y justificación en cada PR; evaluar copia fuera de Railway sin contratar.
+- Aprobado también: verificación ligera del archivado PITR (pg_stat_archiver) para el nivel bajo y restauración PITR completa mensual junto con el respaldo cifrado mensual.
+- Restauración de prueba PITR del 8-dic (§8.11): PASS, punto 15:23:45 UTC, esquema y 192/192 tablas idénticos; temporales y volumen eliminados.
+- Clasificación del propietario: 195 riesgo bajo; 196 riesgo medio (controles de aceptación legal). No se hizo el sexto respaldo cifrado; el servicio temporal preparado se eliminó con su autorización.
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.
