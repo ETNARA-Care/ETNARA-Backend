@@ -6,6 +6,9 @@
       "SELECT",
       "UPDATE"
     ],
+    "assignment_history": [
+      "SELECT"
+    ],
     "assignment_removal_audit": [
       "INSERT",
       "SELECT"
