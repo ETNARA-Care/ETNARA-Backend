@@ -6,6 +6,12 @@
 - Pruebas: verificador 190 58/58 (D2/D4/D5 con 21, HTTP y disparador directo); rollback 195 4/4 (vuelve a 14; se niega si alguien tiene >14 salvo confirmación); 194 29/29; unitarias 1056; manifiesto sin cambios.
 - Nadie fuera del dueño lee la disponibilidad: no afecta SmartMatch, Hogares, Independientes ni agencias. Debe desplegarse ANTES del frontend #324 (que ya permite 21).
 
+## 2026-12-08 — Auditoría de 14 puntos · PR D: barrido de IDOR por HTTP (rama claude/seguridad-barrido-idor)
+
+- scripts/verifyCrossTenantRouteSweep.ts (en el paso «seeded demo» del CI): 485 rutas del enrutador, 8 atacantes + 2 internos, 4.597 peticiones; 7/7 PASS. Control con IDOR inyectado: 99 hallazgos. Evidencia: docs/security/idor-route-sweep-2026-12-08.md.
+- 8-dic (autorizado por Rafa): V4 cuerpos válidos para las 48 escrituras que respondían 400/422 antes de la autorización. 476 envíos de atacantes → 403/404; control legítimo de A sin 400/422 en las 48; huella y 26 tablas de auditoría/avisos sin cambios. 201/201 escrituras comprobadas; 13/13 PASS.
+- NO autorizado: merge.
+
 ## 2026-12-08 — 194 desplegada (PR #317, `d90e33f`, despliegue `c0a213bb`): auditoría posterior PASS
 
 - preDeploy aplicó solo la 194 (comprobación final falla-cerrada OK); app_runtime restringido; readiness 336 tablas / 226 funciones; salud 200; 0 5xx; p95 ≤ 26 ms.

@@ -799,6 +799,9 @@ jobs:
           npx tsx scripts/verifyTenantPolicyClosure.ts
           npx tsx scripts/verifyOfflineCheckInOut.ts
           npx tsx scripts/verifyAssignmentMessagingSync.ts
+          # Auditoría 8-dic-2026 (fase 2, punto 11): barrido HTTP de IDOR y aislamiento sobre TODAS las rutas del enrutador,
+          # atacantes de agencia, hogar, independiente, familia, cuidador y ETNARA Central; huella de la agencia víctima intacta.
+          npx tsx scripts/verifyCrossTenantRouteSweep.ts
           # Direct agency/caregiver messaging (136): app as superuser (production today) and as app_runtime (RLS).
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCaregiverDirectMessages.ts
           npx tsx scripts/verifyCaregiverDirectMessages.ts
