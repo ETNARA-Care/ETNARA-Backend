@@ -3,6 +3,8 @@
 ## 2026-12-08 — Protocolo de respaldos proporcional al riesgo (aprobado por Rafa)
 
 - Documentado en docs/operations/backup-recovery-rollforward.md §9: bajo (PITR activo, punto de restauración disponible, rollback probado), medio (+ respaldo de volumen verificado), alto (respaldo cifrado completo + restauración aislada); cifrado mensual; cifrado obligatorio antes de activar funcionalidades con datos personales o credenciales; clasificación y justificación en cada PR; evaluar copia fuera de Railway sin contratar.
+- Aprobado también: verificación ligera del archivado PITR (pg_stat_archiver) para el nivel bajo y restauración PITR completa mensual junto con el respaldo cifrado mensual.
+- Restauración de prueba PITR del 8-dic (§8.11): PASS, punto 15:23:45 UTC, esquema y 192/192 tablas idénticos; temporales y volumen eliminados.
 - Clasificación del propietario: 195 riesgo bajo; 196 riesgo medio (controles de aceptación legal). No se hizo el sexto respaldo cifrado; el servicio temporal preparado se eliminó con su autorización.
 
 ## 2026-12-08 — 194 desplegada (PR #317, `d90e33f`, despliegue `c0a213bb`): auditoría posterior PASS

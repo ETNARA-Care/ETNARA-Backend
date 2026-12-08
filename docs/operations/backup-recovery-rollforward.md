@@ -366,6 +366,17 @@ decide retirar el esquema, `ops/194_caregiver_profile_existing_preferences.rollb
 EXISTING_ACCOUNT o preferencias nuevas, salvo confirmación expresa). Último recurso: PITR o el respaldo
 `pg_dump/20261208T111628Z/`.
 
+### 8.11 Restauración de prueba PITR previa al merge del PR #319 (8-dic-2026, PASS)
+
+Autorizada por el propietario (presupuesto máximo $1; servicio aislado, temporal, sin dominio; producción sin tocar).
+
+| Paso | Resultado |
+|---|---|
+| Restauración | Objetivo 16:36:00 UTC → servicio `etnara-tmp-pitr-prueba` (`29401d7d…`), volumen `053fb96a-27e4-4015-835b-a02797aa5b91`, sin dominio. Recuperó hasta la última transacción archivada, **15:23:45 UTC** (arranque del backend tras el merge del #318, despliegue `c1ab2539`); recuperación de archivo completa, «ready to accept connections» |
+| Verificación | Servicio temporal de solo lectura (`etnara-tmp-pitr-verificar`) comparó restaurada vs producción: 190 migraciones (última 194), 192 tablas (185 RLS, 62 forzadas), 1.947 columnas, 2.648 restricciones, 526 políticas, 527 funciones (390 `SECURITY DEFINER`), 195 triggers, permisos de tabla y de columna, `app_runtime` sin superusuario ni `BYPASSRLS`, 5 interruptores apagados, 0 versiones legales aprobadas: **todo idéntico** (huellas md5 iguales). Datos: **192/192 tablas idénticas** en filas y contenido (sin cambios en producción después del punto restaurado) |
+| Producción | `etnara-care-staging-db` sin reinicios (despliegue `d245e251` del 23-oct), volumen `3cbca1a3-f78f-4226-bb73-e77e40ae2de2` intacto, 11 respaldos de volumen sin cambios, buckets `Postgres-PITR` (solo lectura) y `etnara-prod-backups` sin tocar |
+| Limpieza | Servicios temporales y volumen restaurado eliminados con aprobación del propietario (el volumen guardaba una copia de los datos y el servicio, credenciales del archivo PITR) |
+
 ### 8.4 Pendiente de esta área
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
@@ -386,7 +397,7 @@ confirma o ajusta el nivel al aprobar el merge; prevalece su clasificación.
 
 | Nivel | Cuándo (orientativo) | Requisitos antes del merge |
 |---|---|---|
-| **Bajo** | Funciones, restricciones o columnas nuevas vacías; ningún dato existente se borra ni se transforma | 1) PITR activo; 2) punto de restauración efectivamente disponible: se anota la hora UTC previa al despliegue y se confirma que PITR está activo y archivando (último simulacro de restauración vigente, ver 9.4); 3) rollback probado en CI (esquema y filas idénticos, re-aplicación idempotente) |
+| **Bajo** | Funciones, restricciones o columnas nuevas vacías; ningún dato existente se borra ni se transforma | 1) PITR activo; 2) punto de restauración efectivamente disponible, comprobado con la **verificación ligera del archivado** (9.4) justo antes del merge; anotar la hora UTC no la sustituye; 3) rollback probado en CI (esquema y filas idénticos, re-aplicación idempotente) |
 | **Medio** | Cambios en RLS, permisos, autenticación o **controles de aceptación legal**; tablas nuevas con datos personales; disparadores sobre tablas con datos | Todo lo del nivel bajo **más un respaldo de volumen verificado**: creado justo antes del merge, listado como completo y con tamaño coherente con el volumen; se anotan su ID y su hora |
 | **Alto** | Borrado o transformación de datos, `DROP`, cambios de tipo de columna, rellenos masivos; cambios de autenticación con impacto en cuentas existentes | **Respaldo lógico cifrado completo** (§8.2) con **restauración aislada** PASS y verificación de los respaldos cifrados anteriores (procedimiento de §8.5/§8.7) |
 
@@ -399,9 +410,17 @@ confirma o ajusta el nivel al aprobar el merge; prevalece su clasificación.
 
 ### 9.4 Comprobaciones de soporte
 
-- **PITR:** pgBackRest de Railway (completo semanal, diferencial diario, unas 4 semanas). El simulacro de restauración
-  del 6-dic-2026 (§8.1) es la última prueba efectiva; se repite junto con el respaldo mensual o cuando Railway cambie
-  la configuración de PITR.
+- **PITR:** pgBackRest de Railway (completo semanal, diferencial diario, unas 4 semanas).
+  - **Verificación ligera del archivado (nivel bajo, aprobada el 8-dic-2026):** servicio temporal de solo lectura, sin
+    dominio, de alrededor de un minuto, que consulta `pg_stat_archiver` y la posición actual del WAL: último segmento
+    archivado reciente, sin fallos de archivado nuevos y posición actual cubierta por lo archivado. Imprime solo
+    conteos, horas y PASS/FAIL. Se elimina al terminar.
+  - **Restauración completa mensual:** restauración PITR de prueba en un servicio aislado y temporal, comparando con
+    producción la huella del esquema (migraciones, tablas, RLS, columnas, restricciones, políticas, funciones,
+    triggers, permisos, app_runtime, interruptores) y los datos por tabla (sin exigir que coincidan las tablas que
+    cambian después del punto restaurado). Se hace junto con el respaldo cifrado mensual (9.3); el servicio, sus
+    credenciales y su volumen se eliminan al terminar.
+  - Última restauración completa: 8-dic-2026 (§8.11), PASS.
 - **Límite de respaldos de volumen:** Railway permite un máximo de 10 por volumen para crear uno manual (deben existir
   9 o menos). La base tiene hoy 11 listados, dos de ellos vencidos (`5d15097e…`, `f0b8723f…`) que solo se pueden borrar
   en el panel con 2FA. Mientras no haya cupo, el nivel medio no se puede cumplir con un respaldo de volumen nuevo.
