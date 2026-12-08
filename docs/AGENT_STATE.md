@@ -1,5 +1,11 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Estabilidad de la prueba 191 (rama claude/estabilidad-prueba-191)
+
+- Causa raíz: pg-pool `end()` resuelve antes de cerrar los sockets; el `DROP DATABASE … WITH (FORCE)` del final termina esas conexiones (57P01) y, sin manejador de errores en `rtPool`, el proceso cae antes de imprimir el resultado. Reproducido: 79 errores no manejados en 15 rondas sin arreglo, 0 con arreglo.
+- Arreglo solo en el script: manejador que ignora únicamente 57P01 y espera a que la base propia quede sin conexiones (máx. 5 s) antes de borrarla. 46/46 dos veces. Otros scripts con el mismo patrón quedan anotados para revisar aparte.
+- NO autorizado: merge.
+
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 
 - Pedido por Rafa: la rejilla tiene 21 franjas (mañana/tarde/noche × 7) y el límite de la 190 era 14. La 195 solo redefine app_caregiver_profile_child_limit() con el mismo cuerpo y límite 21 para caregiver_availability_slots (experiencia sigue en 20). Validación del backend: 21.
