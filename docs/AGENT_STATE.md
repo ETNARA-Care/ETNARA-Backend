@@ -1,5 +1,10 @@
 # ETNARA Agent State
 
+## 2026-12-08 — Protocolo de respaldos proporcional al riesgo (aprobado por Rafa)
+
+- Documentado en docs/operations/backup-recovery-rollforward.md §9: bajo (PITR activo, punto de restauración disponible, rollback probado), medio (+ respaldo de volumen verificado), alto (respaldo cifrado completo + restauración aislada); cifrado mensual; cifrado obligatorio antes de activar funcionalidades con datos personales o credenciales; clasificación y justificación en cada PR; evaluar copia fuera de Railway sin contratar.
+- Clasificación del propietario: 195 riesgo bajo; 196 riesgo medio (controles de aceptación legal). No se hizo el sexto respaldo cifrado; el servicio temporal preparado se eliminó con su autorización.
+
 ## 2026-12-08 — 194 desplegada (PR #317, `d90e33f`, despliegue `c0a213bb`): auditoría posterior PASS
 
 - preDeploy aplicó solo la 194 (comprobación final falla-cerrada OK); app_runtime restringido; readiness 336 tablas / 226 funciones; salud 200; 0 5xx; p95 ≤ 26 ms.

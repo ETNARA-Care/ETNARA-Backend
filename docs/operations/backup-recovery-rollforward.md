@@ -18,6 +18,8 @@ Cómo se aplican las migraciones: `scripts/lib/runMigrations.ts` aplica cada arc
 
 ## 2. Antes de cualquier despliegue a producción
 
+> **Desde el 8-dic-2026 los respaldos previos a cada migración siguen el protocolo proporcional al riesgo de §9.** Los pasos 2–4 de esta sección corresponden al **nivel alto**.
+
 1. **Ventana y aviso.** Elegir un horario de poco uso y avisar a las agencias. Nadie hace cambios manuales en Railway durante la ventana.
 2. **Respaldo A: snapshot del volumen.** En Railway, servicio de la base → *Backups* → crear un respaldo manual y anotar fecha y hora. Antes de contar con esta opción, confirmar que el plan la incluye.
 3. **Respaldo B: volcado lógico.** Es el que se puede verificar.
@@ -368,3 +370,44 @@ EXISTING_ACCOUNT o preferencias nuevas, salvo confirmación expresa). Último re
 
 - Decidir la política de respaldos automáticos de volumen (diario/semanal/mensual) tras confirmar cómo cuentan contra el límite de 10 por volumen; los dos respaldos vencidos (`5d15097e…`, `f0b8723f…`) siguen listados y solo se pueden borrar en el panel con 2FA.
 - Valorar una copia de los respaldos cifrados fuera de Railway.
+
+## 9. Protocolo de respaldos proporcional al riesgo (aprobado por el propietario el 8-dic-2026)
+
+Objetivo: no repetir el respaldo cifrado completo cuando no aporta seguridad, sin bajar la protección de producción.
+Cada paso que toca producción sigue requiriendo autorización expresa del propietario.
+
+### 9.1 Clasificación obligatoria en cada PR
+
+Todo PR con migración indica en su descripción **el nivel de riesgo y la justificación** (qué objetos toca, si borra o
+transforma datos, si cambia RLS, permisos, autenticación o controles de aceptación, y cómo se revierte). El propietario
+confirma o ajusta el nivel al aprobar el merge; prevalece su clasificación.
+
+### 9.2 Niveles
+
+| Nivel | Cuándo (orientativo) | Requisitos antes del merge |
+|---|---|---|
+| **Bajo** | Funciones, restricciones o columnas nuevas vacías; ningún dato existente se borra ni se transforma | 1) PITR activo; 2) punto de restauración efectivamente disponible: se anota la hora UTC previa al despliegue y se confirma que PITR está activo y archivando (último simulacro de restauración vigente, ver 9.4); 3) rollback probado en CI (esquema y filas idénticos, re-aplicación idempotente) |
+| **Medio** | Cambios en RLS, permisos, autenticación o **controles de aceptación legal**; tablas nuevas con datos personales; disparadores sobre tablas con datos | Todo lo del nivel bajo **más un respaldo de volumen verificado**: creado justo antes del merge, listado como completo y con tamaño coherente con el volumen; se anotan su ID y su hora |
+| **Alto** | Borrado o transformación de datos, `DROP`, cambios de tipo de columna, rellenos masivos; cambios de autenticación con impacto en cuentas existentes | **Respaldo lógico cifrado completo** (§8.2) con **restauración aislada** PASS y verificación de los respaldos cifrados anteriores (procedimiento de §8.5/§8.7) |
+
+### 9.3 Respaldos cifrados obligatorios fuera de las migraciones
+
+- **Mensual:** un respaldo lógico cifrado con restauración aislada cada mes, aunque no haya migraciones.
+- **Antes de activar** cualquier funcionalidad que incorpore datos personales o credenciales (registro público, perfil
+  de cuidadores existentes, Wallet, verificación de credenciales, Turnos Disponibles u otras): respaldo lógico cifrado
+  con restauración aislada, independientemente del nivel de sus migraciones.
+
+### 9.4 Comprobaciones de soporte
+
+- **PITR:** pgBackRest de Railway (completo semanal, diferencial diario, unas 4 semanas). El simulacro de restauración
+  del 6-dic-2026 (§8.1) es la última prueba efectiva; se repite junto con el respaldo mensual o cuando Railway cambie
+  la configuración de PITR.
+- **Límite de respaldos de volumen:** Railway permite un máximo de 10 por volumen para crear uno manual (deben existir
+  9 o menos). La base tiene hoy 11 listados, dos de ellos vencidos (`5d15097e…`, `f0b8723f…`) que solo se pueden borrar
+  en el panel con 2FA. Mientras no haya cupo, el nivel medio no se puede cumplir con un respaldo de volumen nuevo.
+- **Rollback probado:** el paso `verifyMigrationRollback.ts N` del CI es requisito para cualquier nivel.
+
+### 9.5 Pendiente (evaluación, sin contratar)
+
+- Evaluar una copia cifrada de los respaldos lógicos **fuera de Railway** (otro proveedor u otra cuenta), con
+  costo, retención, quién guarda las llaves y cómo se verifica. No se contrata infraestructura sin autorización.
