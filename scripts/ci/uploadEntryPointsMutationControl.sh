@@ -26,7 +26,8 @@ PY
   local out; set +e; out="$(cd "$tmp" && npx vitest run tests/uploadEntryPoints.test.ts 2>&1)"; local code=$?; set -e
   rm -rf "$tmp"
   if [ "$code" -eq 0 ]; then echo "MUTANTE $name SOBREVIVIÓ"; exit 1; fi
-  if ! grep -qF "× ${expect}" <<<"$out"; then echo "MUTANTE $name: falló, pero no en «${expect}»"; echo "$out" | tail -30; exit 1; fi
+  # Con terminal, vitest marca la prueba con «×»; en el CI (sin terminal) la nombra en la línea «FAIL … > prueba».
+  if ! grep -E "×|FAIL" <<<"$out" | grep -qF "${expect}"; then echo "MUTANTE $name: falló, pero no en «${expect}»"; echo "$out" | tail -30; exit 1; fi
   echo "MUTANTE $name detectado"
 }
 
