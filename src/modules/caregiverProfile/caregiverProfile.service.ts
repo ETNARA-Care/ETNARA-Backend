@@ -3,6 +3,7 @@ import type { Database } from "../../config/db.js";
 import { withUserContext } from "../../context/tenantContext.js";
 import type { z } from "zod";
 import type { existingProfileCreateSchema, experienceSchema, preferencesUpdateSchema, profileUpdateSchema } from "./caregiverProfile.validation.js";
+import { LEGAL_VERSIONS_SQL, toLegalVersions } from "./caregiverSignup.service.js";
 
 /**
  * ETNARA Perfil Profesional · PR 1 (migración 190): perfil, experiencia autodeclarada y preferencias del propio
@@ -236,14 +237,10 @@ export async function getOwnProfileStatus(userId: string) {
 /** Versiones legales para el alta desde una cuenta existente (solo con su interruptor encendido). */
 export async function existingProfileLegalVersions(userId: string) {
   return withUserContext(userId, async (trx) => {
-    const r = await sql<{ enabled: boolean; terms: string | null; privacy: string | null; marketing: string | null }>`
-      SELECT public.app_platform_feature_enabled('CAREGIVER_PROFILE_EXISTING') AS enabled,
-             public.app_caregiver_approved_legal_version('TERMS') AS terms,
-             public.app_caregiver_approved_legal_version('PRIVACY') AS privacy,
-             public.app_caregiver_approved_legal_version('MARKETING') AS marketing`.execute(trx);
-    const row = r.rows[0];
-    if (!row?.enabled) throw new ExistingProfileDisabledError();
-    return { terms: row.terms, privacy: row.privacy, marketing: row.marketing };
+    const sw = await sql<{ enabled: boolean }>`SELECT public.app_platform_feature_enabled('CAREGIVER_PROFILE_EXISTING') AS enabled`.execute(trx);
+    if (!sw.rows[0]?.enabled) throw new ExistingProfileDisabledError();
+    const r = await LEGAL_VERSIONS_SQL.execute(trx);
+    return toLegalVersions(r.rows[0]);
   });
 }
 
