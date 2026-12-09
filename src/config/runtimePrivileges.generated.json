@@ -694,6 +694,7 @@
     "app_billing_live_claims",
     "app_can_close_serious_incidents",
     "app_can_review_shift_reports",
+    "app_caregiver_approved_legal_url",
     "app_caregiver_approved_legal_version",
     "app_caregiver_export_my_data",
     "app_caregiver_profile_create_existing",

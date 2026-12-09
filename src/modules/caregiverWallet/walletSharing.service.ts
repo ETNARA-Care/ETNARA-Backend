@@ -26,7 +26,10 @@ export async function getMyGrants(userId: string) {
   const enabled = await isWalletEnabled();
   return withUserContext(userId, async (trx) => {
     await ownerWorker(trx);
-    const consent = await sql<{ v: string | null }>`SELECT public.app_caregiver_approved_legal_version('WALLET_SHARING') AS v`.execute(trx);
+    // 196: la versión aprobada y la dirección de su documento publicado (aprobada ⇒ publicada, CHECK en la base).
+    const consent = await sql<{ v: string | null; url: string | null }>`
+      SELECT public.app_caregiver_approved_legal_version('WALLET_SHARING') AS v,
+             public.app_caregiver_approved_legal_url('WALLET_SHARING') AS url`.execute(trx);
     const orgs = await sql<{ organization_id: string; organization_name: string }>`
       SELECT organization_id, organization_name FROM public.app_wallet_sharing_organizations()`.execute(trx);
     const grants = await sql<{
@@ -34,9 +37,12 @@ export async function getMyGrants(userId: string) {
       organization_name: string; scope: string; consent_version: string; granted_at: Date; revoked_at: Date | null; revoke_reason: string | null;
     }>`SELECT * FROM public.app_wallet_my_grants(300)`.execute(trx);
     const consentVersion = consent.rows[0]?.v ?? null;
+    const consentUrl = consent.rows[0]?.url ?? null;
     return {
-      sharingAvailable: enabled && consentVersion !== null,
+      // Sin documento publicado no se ofrece compartir (la base tampoco aprueba una versión sin publicar).
+      sharingAvailable: enabled && consentVersion !== null && consentUrl !== null,
       consentVersion,
+      consentUrl: consentVersion !== null ? consentUrl : null,
       organizations: orgs.rows.map((o) => ({ id: o.organization_id, name: o.organization_name })),
       grants: grants.rows.map((g) => ({
         id: g.grant_id, credentialId: g.credential_id, credentialType: g.type_code ? { code: g.type_code, name: g.type_name } : null,

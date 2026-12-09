@@ -252,7 +252,7 @@ async function main() {
 
   // Preparación de la cartera (192): consentimiento aprobado solo en esta base, personas autorizadas, concesiones.
   await setSwitch("CAREGIVER_WALLET", true);
-  await q(`UPDATE caregiver_legal_document_versions SET legal_approved = true, approved_by = 'Prueba automatizada', approved_at = now() WHERE document_kind='WALLET_SHARING'`);
+  await q(`UPDATE caregiver_legal_document_versions SET published_url = 'https://legal.example.invalid/wallet', legal_approved = true, approved_by = 'Prueba automatizada', approved_at = now() WHERE document_kind='WALLET_SHARING'`);
   for (const [t, o, m, n] of [[tAdminA, A, adminAm, "Lcda. Ana Admin"], [tAdminA, A, supAm, "Sup. Pedro"], [tAdminB, B, adminBm, "Admin B"], [tAdminH, H, adminHm, "Admin Hogar"]] as const) {
     await call("POST", `/organizations/${o}/wallet-viewers`, t, { membershipId: m, authorized: true, professionalName: n });
   }
