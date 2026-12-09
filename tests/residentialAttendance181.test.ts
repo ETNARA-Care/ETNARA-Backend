@@ -55,7 +55,8 @@ describe("181: avisos de discrepancia de asistencia (hogares)", () => {
     expect(m181).toMatch(/'absence_cleared', p\.user_id/);
     expect(m181.match(/app_org_feature_enabled\([^)]*'HOGAR_PONCHES'\)/g)?.length).toBeGreaterThanOrEqual(3);
     expect(verification).toMatch(/await assertNotResidentialPunchMode\(trx, shiftId\);\n {4}const when = resolveOccurredAt/);
-    expect(verification).toMatch(/if \(input\.eventType === "check_in"\) await assertNotResidentialPunchMode\(trx, shiftId\)/);
+    // Correcciones del supervisor (8-dic): la comprobación sigue en la rama de la entrada, ahora como primer paso del bloque.
+    expect(verification).toMatch(/if \(input\.eventType === "check_in"\) \{[\s\S]{0,600}?await assertNotResidentialPunchMode\(trx, shiftId\)/);
     expect(verificationRoutes).toMatch(/RESIDENTIAL_USE_PUNCHES/);
     expect(closures).toMatch(/ShiftClosureError\("RESIDENTIAL_USE_PUNCHES", 409\)/);
     expect(scheduling).toMatch(/if \(punchMode\.rows\[0\]\?\.on === true\) throw new ResidentialUseEstablishmentShiftError\(\)/);

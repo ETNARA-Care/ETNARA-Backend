@@ -22,6 +22,7 @@ import {
   CheckInOutsideWindowError,
   ResidentialUsePunchesError,
   NoActiveCheckInError,
+  SupervisorOverrideRefusedError,
   NotOrgManagerError,
 } from "./verification.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
@@ -115,6 +116,10 @@ function handleError(err: unknown, res: Response): boolean {
   }
   if (err instanceof LocationConsentRequiredError) {
     res.status(400).json({ error: "LOCATION_CONSENT_REQUIRED" });
+    return true;
+  }
+  if (err instanceof SupervisorOverrideRefusedError) {
+    res.status(409).json({ error: err.code });
     return true;
   }
   if (err instanceof NotOrgManagerError) {
