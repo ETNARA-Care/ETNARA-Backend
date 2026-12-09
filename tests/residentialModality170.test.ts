@@ -133,7 +133,8 @@ describe("170 A2 · residentialGate se cierra ante lo inesperado", () => {
     expect(gateSrc).toMatch(/unavailable\(res, "modality", error\); return;/);
     expect(gateSrc).not.toMatch(/=== "42883"/);
     // La consulta de modalidad corre dentro del contexto de la organización (misma transacción).
-    expect(gateSrc).toMatch(/withTenantContext\(\{ userId, organizationId: route\.organizationId \}, async \(trx\) =>[\s\S]*app_org_is_residential[\s\S]*\.execute\(trx\)/);
+    // 197: la pertenencia se comprueba con product: "ANY" (la guarda no es de Care); la ruta sigue exigiendo Care.
+    expect(gateSrc).toMatch(/withTenantContext\(\{ userId, organizationId: route\.organizationId, product: "ANY" \}, async \(trx\) =>[\s\S]*app_org_is_residential[\s\S]*\.execute\(trx\)/);
     // next() solo aparece en: OPTIONS, sin regla o sin token, sesión inválida y el final permitido.
     expect((gateSrc.match(/next\(\)/g) ?? []).length).toBe(4);
   });

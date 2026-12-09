@@ -41,7 +41,7 @@ export async function orgFeatureGate(req: Request, res: Response, next: NextFunc
     respondGateUnavailable(res, "orgFeatureGate", "session", error, { error: "FEATURE_CHECK_UNAVAILABLE" }); return;
   }
   try {
-    await withTenantContext({ userId, organizationId: gated.organizationId }, async () => true);
+    await withTenantContext({ userId, organizationId: gated.organizationId, product: "ANY" }, async () => true);
   } catch (error) {
     if (isTenantAccessDenied(error)) { res.status(403).json(TENANT_ACCESS_DENIED_BODY); return; }
     if (error instanceof InvalidTenantContextError) { res.status(400).json({ error: "INVALID_ORGANIZATION_ID" }); return; }

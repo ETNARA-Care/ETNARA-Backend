@@ -4,14 +4,23 @@ import { db, type Database } from "../config/db.js";
 import {
   InvalidTenantContextError,
   MembershipNotActiveError,
+  ProductNotEnabledError,
   UnauthorizedPlatformAccessError,
 } from "./errors.js";
 
 const uuidSchema = z.string().uuid();
 
+/**
+ * 197 · ETNARA Network N0: producto que exige la transacción. Por defecto CARE: toda ruta de Care existente queda
+ * cerrada para una organización sin Care sin tocar su código. Network (N1) pedirá NETWORK; solo las comprobaciones
+ * de pertenencia comunes (guardas, elegir organización, administración del equipo) piden ANY.
+ */
+export type TenantProduct = "CARE" | "NETWORK" | "ANY";
+
 export interface TenantContext {
   userId: string;
   organizationId: string;
+  product?: TenantProduct;
 }
 // Deliberately NO `isSuperadmin: boolean` field here. Platform-level
 // privilege is never carried as a trusted flag on this type -- see
@@ -91,8 +100,8 @@ export async function withTenantContext<T>(
     // Organization lifecycle is a separate access condition from membership.
     // Existing active memberships must not grant access to suspended or archived tenants.
     stage = "organization-lookup";
-    const organization = await sql<{ id: string }>`
-      SELECT id FROM organizations
+    const organization = await sql<{ id: string; care_enabled: boolean; network_enabled: boolean }>`
+      SELECT id, care_enabled, network_enabled FROM organizations
       WHERE id = ${ctx.organizationId}
         AND status IN ('active', 'trial')
         AND archived_at IS NULL
@@ -101,6 +110,14 @@ export async function withTenantContext<T>(
     if (organization.rows.length === 0) {
       throw new MembershipNotActiveError(
         `Organization ${ctx.organizationId} is not active`
+      );
+    }
+    // 197: el producto se comprueba en la misma consulta, antes de cualquier trabajo (cerrado por defecto: Care).
+    const product = ctx.product ?? "CARE";
+    const org = organization.rows[0];
+    if ((product === "CARE" && org.care_enabled !== true) || (product === "NETWORK" && org.network_enabled !== true)) {
+      throw new ProductNotEnabledError(
+        `Organization ${ctx.organizationId} does not have ${product}`
       );
     }
 
