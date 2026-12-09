@@ -31,7 +31,7 @@ export async function modalityGate(req: Request, res: Response, next: NextFuncti
     respondGateUnavailable(res, "modalityGate", "session", error, { error: "MODALITY_CHECK_UNAVAILABLE" }); return;
   }
   try {
-    await withTenantContext({ userId, organizationId: team.organizationId }, async () => true);
+    await withTenantContext({ userId, organizationId: team.organizationId, product: "ANY" }, async () => true);
   } catch (error) {
     if (isTenantAccessDenied(error)) { res.status(403).json(TENANT_ACCESS_DENIED_BODY); return; }
     if (error instanceof InvalidTenantContextError) { res.status(400).json({ error: "INVALID_ORGANIZATION_ID" }); return; }

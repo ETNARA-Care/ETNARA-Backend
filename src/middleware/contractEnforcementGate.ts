@@ -33,7 +33,7 @@ export async function contractEnforcementGate(req: Request, res: Response, next:
   }
   try {
     const organizationId = m[1].toLowerCase();
-    const state = await withTenantContext({ userId, organizationId }, async (trx) => {
+    const state = await withTenantContext({ userId, organizationId, product: "ANY" }, async (trx) => {
       const s = (await sql<{ mode: EnforcementMode; enforce_from: Date | null; satisfied: boolean }>`SELECT mode, enforce_from, satisfied FROM public.app_contract_enforcement_state(${organizationId})`.execute(trx)).rows[0];
       const roles = (await sql<{ code: string }>`SELECT r.code FROM organization_memberships om JOIN user_roles ur ON ur.organization_membership_id = om.id
         JOIN roles r ON r.id = ur.role_id WHERE om.user_id = ${userId} AND om.organization_id = ${organizationId} AND om.status = 'active'`.execute(trx)).rows.map((r) => r.code);

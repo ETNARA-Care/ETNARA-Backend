@@ -26,16 +26,31 @@ export async function isSignupEnabled(): Promise<boolean> {
   return r.rows[0]?.enabled === true;
 }
 
-export interface LegalVersions { terms: string | null; privacy: string | null; marketing: string | null }
+export interface LegalVersions {
+  terms: string | null; privacy: string | null; marketing: string | null;
+  termsUrl: string | null; privacyUrl: string | null; marketingUrl: string | null;
+}
 
-/** Versiones vigentes con aprobación legal (NULL mientras no la tengan). Las valida la base al aceptar. */
-export async function currentLegalVersions(): Promise<LegalVersions> {
-  const r = await sql<{ terms: string | null; privacy: string | null; marketing: string | null }>`
+/** Lee versiones vigentes aprobadas y su dirección publicada (196: aprobada ⇒ publicada). */
+export const LEGAL_VERSIONS_SQL = sql<{ terms: string | null; privacy: string | null; marketing: string | null; terms_url: string | null; privacy_url: string | null; marketing_url: string | null }>`
     SELECT public.app_caregiver_approved_legal_version('TERMS') AS terms,
            public.app_caregiver_approved_legal_version('PRIVACY') AS privacy,
-           public.app_caregiver_approved_legal_version('MARKETING') AS marketing`.execute(db);
-  const row = r.rows[0];
-  return { terms: row?.terms ?? null, privacy: row?.privacy ?? null, marketing: row?.marketing ?? null };
+           public.app_caregiver_approved_legal_version('MARKETING') AS marketing,
+           public.app_caregiver_approved_legal_url('TERMS') AS terms_url,
+           public.app_caregiver_approved_legal_url('PRIVACY') AS privacy_url,
+           public.app_caregiver_approved_legal_url('MARKETING') AS marketing_url`;
+
+export function toLegalVersions(row: { terms: string | null; privacy: string | null; marketing: string | null; terms_url: string | null; privacy_url: string | null; marketing_url: string | null } | undefined): LegalVersions {
+  return {
+    terms: row?.terms ?? null, privacy: row?.privacy ?? null, marketing: row?.marketing ?? null,
+    termsUrl: row?.terms_url ?? null, privacyUrl: row?.privacy_url ?? null, marketingUrl: row?.marketing_url ?? null,
+  };
+}
+
+/** Versiones vigentes con aprobación legal y su documento publicado (NULL mientras no la tengan). La base valida al aceptar. */
+export async function currentLegalVersions(): Promise<LegalVersions> {
+  const r = await LEGAL_VERSIONS_SQL.execute(db);
+  return toLegalVersions(r.rows[0]);
 }
 
 /** La configuración obligatoria existe (Turnstile y huella de origen). Sin ella, el registro falla cerrado. */

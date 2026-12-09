@@ -2,6 +2,12 @@
 
 ## In Progress
 
+### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
+- Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
+- Alcance propuesto: una foto opcional en Perfil → Datos; cambiar/borrar; incluida en «Descargar mis datos»; privada (solo su dueña). Compartirla con organizaciones requeriría aprobación aparte y consentimiento, como la Wallet.
+- Seguridad propuesta: recodificación en el servidor (sin EXIF/GPS ni contenido oculto), JPEG/PNG/HEIC ≤ 5 MB a 512×512, bucket privado existente, lectura solo por el backend con sesión (nunca URL pública), RLS, auditoría y borrado completo al borrar o cerrar la cuenta. Antivirus como pendiente antes de activar. Interruptor propio apagado.
+- Costo: sin infraestructura nueva.
+
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 
 - Status: **Backend en producción (194, PR #317, 8-dic-2026), todo APAGADO; frontend #324 pendiente de autorización.** Plan y P1–P6 aprobados. Plan: https://claude.ai/artifact/2VcmRCVK1wrzYYiAtgHr2s
