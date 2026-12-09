@@ -179,6 +179,7 @@ async function main() {
   const leaks: string[] = []; const outsiders: string[] = []; const anon: string[] = [];
   for (const r of orgRoutes) {
     if (ALLOWED.has(r)) continue;
+    if (r.split(" ")[1].startsWith("/organizations/:organizationId/network/")) continue; // 198: abiertas a Network sin Care; las cubre verifyNetworkOffers198
     const [m, p] = r.split(" ");
     const asAdmin = await call(m, concrete(p, A), tA, m === "GET" ? undefined : {});
     if (!(asAdmin.status === 403 && asAdmin.body.error === "PRODUCT_NOT_AVAILABLE")) leaks.push(`${r} → ${asAdmin.status} ${asAdmin.body.error ?? ""}`);
@@ -188,7 +189,7 @@ async function main() {
     const moduleOff = /\/(contracts|role-terms)(\/|$)/.test(r) && noToken.status === 404; // 152: módulo contractual apagado responde 404 antes de autenticar (comportamiento previo)
     if (noToken.status !== 401 && !moduleOff) anon.push(`${r} → ${noToken.status}`);
   }
-  check(`H1. Organización sin Care (con residentes, personal y familia): las ${orgRoutes.length - ALLOWED.size} rutas de organización restantes responden 403 PRODUCT_NOT_AVAILABLE a su administración`,
+  check(`H1. Organización sin Care (con residentes, personal y familia): las ${orgRoutes.filter((r) => !r.split(" ")[1].startsWith("/organizations/:organizationId/network/")).length - ALLOWED.size} rutas de organización restantes (las de Network, 198, aparte) responden 403 PRODUCT_NOT_AVAILABLE a su administración`,
     leaks.length === 0 && orgRoutes.length > 300, leaks.slice(0, 10));
   check("H2. A quien no es miembro, el 403 de siempre (no revela qué productos tiene la organización)", outsiders.length === 0, outsiders.slice(0, 10));
   check("H3. Sin token, cada ruta responde su propio 401 (o el 404 previo del módulo contractual apagado)", anon.length === 0, anon.slice(0, 10));
