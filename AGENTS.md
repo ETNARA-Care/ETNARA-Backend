@@ -22,6 +22,12 @@ Build a secure, reliable MVP where authorized actions on a care recipient propag
 - Preserve organization and care_recipient isolation.
 - Use existing architecture before introducing new patterns.
 
+## Mandatory Security Protocol
+Every change and every audit follows `docs/security/PROTOCOLO_SEGURIDAD.md` (approved by Rafa, 8-dic-2026):
+only executed tests count; invariants, state × action matrices and concurrency are tested; authorization tests use
+valid bodies; any 5xx is a failure; every new test proves it fails on the defective code (negative control); a green
+CI never certifies a module by itself. Report each control with the protocol's six levels.
+
 ## Required Workflow
 For every task:
 
