@@ -1,6 +1,7 @@
 -- Investigación histórica — ELIMINACIÓN Y REVOCACIÓN (9-dic-2026). NO EJECUTADO.
--- Lo ejecuta investigar.mjs al terminar, también si algo falla a mitad (bloque finally). Idempotente: si quedara algo,
--- se puede repetir solo con: node investigar.mjs --solo-eliminar
+-- Red de seguridad: en el diseño de solo reversión no debería hacer falta (todo se crea dentro de una transacción que
+-- siempre termina en ROLLBACK). Solo se usa si una comprobación encuentra restos confirmados. Idempotente:
+--   node investigar.mjs --solo-eliminar
 -- 1. Cierra cualquier sesión abierta del rol lector.
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'etnara_inv_reader';
 -- 2. Quita la función, el esquema y los privilegios.
@@ -14,7 +15,7 @@ DO $$ BEGIN
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM etnara_inv_reader', current_database());
   END IF;
 END $$;
--- 3. Elimina los roles (la contraseña deja de existir con el rol).
+-- 3. Elimina los roles (son NOLOGIN y no tienen contraseña).
 DROP ROLE IF EXISTS etnara_inv_reader;
 DROP ROLE IF EXISTS etnara_inv_owner;
 -- 4. Comprobación: no queda nada.

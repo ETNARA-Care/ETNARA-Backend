@@ -1,34 +1,23 @@
--- Investigación histórica de evidencia de servicio — PREPARACIÓN (9-dic-2026). NO EJECUTADO.
--- Requiere la autorización expresa de Rafa. Lo ejecuta la conexión de migraciones (administración) UNA vez, dentro de
--- una transacción. Crea dos roles temporales y una única función que devuelve conteos agregados:
+-- Investigación histórica de evidencia de servicio — PREPARACIÓN (9-dic-2026, revisión del 9-dic tarde). NO EJECUTADO.
+-- Requiere la autorización expresa de Rafa. Lo ejecuta investigar.mjs DENTRO de una única transacción que SIEMPRE
+-- termina en ROLLBACK: los roles, el esquema y la función existen solo dentro de esa transacción, ninguna otra sesión
+-- puede verlos ni usarlos, y nada llega a confirmarse. Si la sesión se interrumpe, PostgreSQL deshace la transacción.
 --
 --   etnara_inv_owner   NOLOGIN, BYPASSRLS, solo SELECT en las 13 tablas leídas. Es el dueño de la función.
 --                      BYPASSRLS es necesario: los conteos cruzan todas las organizaciones y tres de las tablas tienen
 --                      FORCE ROW LEVEL SECURITY. No puede iniciar sesión ni escribir nada.
---   etnara_inv_reader  LOGIN, sin BYPASSRLS, sin ningún privilegio sobre tablas: solo EXECUTE de la función.
---                      Solo lectura forzada, 1 conexión, caduca a las 2 horas, tiempos máximos por sentencia.
---
--- No se ejecuta a mano: lo ejecuta investigar.mjs dentro de su transacción, que además fija la contraseña aleatoria,
--- la caducidad y el permiso de conexión, crea la función de 02_funcion.sql y elimina todo al final (03_eliminar.sql).
-
-SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '30s';
+--   etnara_inv_reader  NOLOGIN, sin BYPASSRLS, sin ningún privilegio sobre tablas: solo EXECUTE de la función. La
+--                      consulta se hace con SET LOCAL ROLE etnara_inv_reader: los permisos que cuentan son los suyos.
+-- Ningún rol tiene contraseña ni puede iniciar sesión: no hay credencial que revocar.
 
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('etnara_inv_owner', 'etnara_inv_reader')) THEN
-    RAISE EXCEPTION 'Ya existen los roles de investigación: ejecuta 03_eliminar.sql antes de volver a preparar';
+    RAISE EXCEPTION 'Ya existen roles etnara_inv_* confirmados: no debería ocurrir; revisar y ejecutar 03_eliminar.sql';
   END IF;
 END $$;
 
 CREATE ROLE etnara_inv_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION BYPASSRLS;
-CREATE ROLE etnara_inv_reader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS
-  CONNECTION LIMIT 1;
-ALTER ROLE etnara_inv_reader SET default_transaction_read_only = on;
-ALTER ROLE etnara_inv_reader SET statement_timeout = '30s';
-ALTER ROLE etnara_inv_reader SET lock_timeout = '5s';
-ALTER ROLE etnara_inv_reader SET idle_in_transaction_session_timeout = '60s';
-ALTER ROLE etnara_inv_reader SET idle_session_timeout = '300s';
-ALTER ROLE etnara_inv_reader SET work_mem = '16MB';
+CREATE ROLE etnara_inv_reader NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 
 CREATE SCHEMA etnara_inv AUTHORIZATION etnara_inv_owner;
 REVOKE ALL ON SCHEMA etnara_inv FROM PUBLIC;

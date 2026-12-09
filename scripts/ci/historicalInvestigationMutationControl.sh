@@ -25,6 +25,7 @@ PY
 D=ops/investigacion-historica
 run_mutant "lector-con-lectura-de-tablas" "$D/01_preparar.sql" "GRANT USAGE ON SCHEMA etnara_inv TO etnara_inv_reader;" \
   "GRANT USAGE ON SCHEMA etnara_inv TO etnara_inv_reader; GRANT USAGE ON SCHEMA public TO etnara_inv_reader; GRANT SELECT ON public.verification_events TO etnara_inv_reader;" "R1\."
-run_mutant "eliminación-incompleta" "$D/03_eliminar.sql" "DROP ROLE IF EXISTS etnara_inv_reader;" "-- mutación" "R1\."
+run_mutant "eliminación-incompleta" "$D/03_eliminar.sql" "DROP ROLE IF EXISTS etnara_inv_reader;" "-- mutación" "N10\."
+run_mutant "confirma-en-vez-de-deshacer" "$D/investigar.mjs" 'await c.query("ROLLBACK").catch(() => undefined);' 'await c.query("COMMIT").catch(() => undefined);' "R6\."
 run_mutant "función-con-identificadores" "$D/02_funcion.sql" "SELECT c.clase, ve.event_type, count(*) AS n," "SELECT c.clase, ve.event_type, min(ve.organization_id::text) AS org, count(*) AS n," "R3\."
-echo "HISTORICAL_INVESTIGATION_MUTATION_CONTROL 3/3 detectados"
+echo "HISTORICAL_INVESTIGATION_MUTATION_CONTROL 4/4 detectados"

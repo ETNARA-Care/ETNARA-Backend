@@ -2,9 +2,10 @@
  * 9-dic-2026 · Paquete de investigación histórica en solo lectura (ops/investigacion-historica). Ejecuta el procedimiento
  * completo contra una base PROPIA desechable con el esquema real, y demuestra sus garantías con controles negativos:
  *   - el resultado es JSON de conteos agregados, sin ids, nombres ni correos;
- *   - el rol lector no puede leer ninguna tabla, ni escribir aunque desactive el modo de solo lectura, ni asumir el rol
- *     dueño; el rol dueño no puede iniciar sesión;
- *   - al terminar, y también si la preparación falla a mitad, no queda ningún rol, esquema ni función;
+ *   - todo ocurre dentro de una transacción que siempre se deshace: otra sesión no ve nada, y si el proceso muere a mitad
+ *     no queda ningún rol, esquema ni función;
+ *   - ningún rol temporal inicia sesión; el lector no lee tablas, no escribe, no crea objetos ni asume el dueño; el
+ *     dueño (BYPASSRLS) solo puede leer;
  *   - la investigación no modifica ninguna fila de las tablas que lee.
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db> npx tsx scripts/verifyHistoricalInvestigationReadOnly.ts
  */
@@ -83,43 +84,66 @@ async function main() {
   const forceClean = async () => { await q("DROP SCHEMA IF EXISTS etnara_inv CASCADE"); await q("DROP OWNED BY etnara_inv_reader").catch(() => undefined);
     await q("DROP OWNED BY etnara_inv_owner").catch(() => undefined); await q("DROP ROLE IF EXISTS etnara_inv_reader"); await q("DROP ROLE IF EXISTS etnara_inv_owner"); };
   await forceClean();
-  // 2. Controles negativos con los roles preparados (se preparan con el mismo SQL, se prueban y se eliminan).
-  const pw = randomBytes(16).toString("hex");
+
+  // 2. Controles negativos de los permisos, dentro de una transacción que se deshace (como en producción).
+  const tryIn = async (sqls: string[]) => {
+    await q("SAVEPOINT t");
+    try { for (const x of sqls) await q(x); await q("RELEASE SAVEPOINT t"); return { ok: true }; }
+    catch (e) { await q("ROLLBACK TO SAVEPOINT t"); return { ok: false, error: (e as Error).message }; }
+  };
   await q("BEGIN"); await q(readFile("01_preparar.sql"));
-  await q(`ALTER ROLE etnara_inv_reader PASSWORD '${pw}' VALID UNTIL '${new Date(Date.now() + 3_600_000).toISOString()}'`);
-  await q(`GRANT CONNECT ON DATABASE ${dbName} TO etnara_inv_reader`);
   await q("SET LOCAL ROLE etnara_inv_owner"); await q(readFile("02_funcion.sql")); await q("RESET ROLE");
   await q("REVOKE ALL ON FUNCTION etnara_inv.resumen() FROM PUBLIC"); await q("GRANT EXECUTE ON FUNCTION etnara_inv.resumen() TO etnara_inv_reader");
-  await q("COMMIT");
-  const ru = new URL(su.toString()); ru.username = "etnara_inv_reader"; ru.password = pw;
-  const tryAs = async (url: string, sqls: string[]) => {
-    const c = new pg.Client({ connectionString: url });
-    try { await c.connect(); let last: unknown; for (const s of sqls) last = await c.query(s); return { ok: true, last }; } catch (e) { return { ok: false, error: (e as Error).message }; } finally { await c.end().catch(() => undefined); }
-  };
-  const readTable = await tryAs(ru.toString(), ["SELECT count(*) FROM verification_events"]);
-  const writeOff = await tryAs(ru.toString(), ["SET default_transaction_read_only = off", "INSERT INTO audit_log (action) VALUES ('x')"]);
-  const ddl = await tryAs(ru.toString(), ["SET default_transaction_read_only = off", "CREATE TABLE etnara_inv.x (a int)"]);
-  const asOwner = await tryAs(ru.toString(), ["SET ROLE etnara_inv_owner"]);
-  const ownerUrl = new URL(su.toString()); ownerUrl.username = "etnara_inv_owner"; ownerUrl.password = "x";
-  const ownerLogin = await tryAs(ownerUrl.toString(), ["SELECT 1"]);
-  const secondConn = await (async () => {
-    const a = new pg.Client({ connectionString: ru.toString() }); await a.connect();
-    const b = await tryAs(ru.toString(), ["SELECT 1"]); await a.end(); return b;
-  })();
-  check("N1. El lector no puede leer ninguna tabla", !readTable.ok && /permission denied/.test(String(readTable.error)), readTable);
-  check("N2. El lector no puede escribir ni aunque desactive el modo de solo lectura", !writeOff.ok && /permission denied/.test(String(writeOff.error)), writeOff);
-  check("N3. El lector no puede crear objetos", !ddl.ok, ddl);
-  check("N4. El lector no puede asumir el rol dueño (BYPASSRLS)", !asOwner.ok, asOwner);
-  check("N5. El rol dueño no puede iniciar sesión", !ownerLogin.ok, ownerLogin);
-  check("N6. El lector tiene una sola conexión", !secondConn.ok && /too many connections/.test(String(secondConn.error)), secondConn);
-  const runFail = spawnSync("node", ["investigar.mjs", "--solo-eliminar"], { cwd: DIR, env: { ...process.env, MIGRATIONS_DATABASE_URL: su.toString(), NODE_PATH: join(process.cwd(), "node_modules") }, encoding: "utf8" });
-  check("N7. La eliminación aislada (--solo-eliminar) deja la base sin restos", runFail.status === 0 && (await leftovers()) === 0, runFail.stderr);
+  const login = (await q(`SELECT rolname, rolcanlogin, rolbypassrls FROM pg_roles WHERE rolname LIKE 'etnara_inv_%' ORDER BY 1`)).rows;
+  const readTable = await tryIn(["SET LOCAL ROLE etnara_inv_reader", "SELECT count(*) FROM verification_events"]);
+  const write = await tryIn(["SET LOCAL ROLE etnara_inv_reader", "INSERT INTO audit_log (action) VALUES ('x')"]);
+  const ddl = await tryIn(["SET LOCAL ROLE etnara_inv_reader", "CREATE TABLE etnara_inv.x (a int)"]);
+  const who = (await (async () => { await q("SAVEPOINT w"); await q("SET LOCAL ROLE etnara_inv_reader");
+    const r = (await q("SELECT current_user AS cu, (SELECT count(*) FROM information_schema.routine_privileges WHERE grantee = 'etnara_inv_reader') AS fns")).rows[0];
+    await q("ROLLBACK TO SAVEPOINT w"); return r; })());
+  const ownerWrite = await tryIn(["SET LOCAL ROLE etnara_inv_owner", "UPDATE organizations SET name = name"]);
+  const fnOk = await tryIn(["SET LOCAL ROLE etnara_inv_reader", "SELECT etnara_inv.resumen()"]);
+  await q("ROLLBACK");
+  check("N1. Ningún rol temporal puede iniciar sesión; solo el dueño tiene BYPASSRLS", login.length === 2 && login.every((r) => r.rolcanlogin === false)
+    && login.find((r) => r.rolname === "etnara_inv_owner")?.rolbypassrls === true && login.find((r) => r.rolname === "etnara_inv_reader")?.rolbypassrls === false, login);
+  check("N2. Con el rol lector no se puede leer ninguna tabla", !readTable.ok && /permission denied/.test(String(readTable.error)), readTable);
+  check("N3. Con el rol lector no se puede escribir ni crear objetos", !write.ok && /permission denied/.test(String(write.error)) && !ddl.ok, { write, ddl });
+  // La sesión es la de administración (por eso el script es fijo y revisado); lo que se comprueba es que la consulta
+  // corre con los permisos del lector y que lo único que el lector puede ejecutar es la función.
+  check("N4. La consulta corre como etnara_inv_reader y lo único que puede ejecutar es la función", who.cu === "etnara_inv_reader" && Number(who.fns) === 1, who);
+  check("N5. El rol dueño no puede escribir (solo SELECT)", !ownerWrite.ok && /permission denied/.test(String(ownerWrite.error)), ownerWrite);
+  check("N6. Con el rol lector solo se puede llamar a la función", fnOk.ok, fnOk);
+  check("N7. Tras el ROLLBACK no queda ningún rol, esquema ni función", (await leftovers()) === 0);
 
-  await forceClean();
-  // 3. Fallo a mitad de la preparación: la transacción se deshace y el bloque final limpia.
-  await q(`CREATE ROLE etnara_inv_owner NOLOGIN`);
-  const midFail = spawnSync("node", ["investigar.mjs"], { cwd: DIR, env: { ...process.env, MIGRATIONS_DATABASE_URL: su.toString(), NODE_PATH: join(process.cwd(), "node_modules") }, encoding: "utf8" });
-  check("N8. Si la preparación falla, la ejecución termina con error, no imprime resultados y no deja restos", midFail.status === 1 && midFail.stdout.trim() === "" && (await leftovers()) === 0, { status: midFail.status, out: midFail.stdout.slice(0, 100) });
+  // 3. Invisibilidad e interrupción: mientras la investigación está en curso, otra sesión no ve nada; si el proceso
+  //    muere a mitad (SIGKILL, como un corte de railway ssh), PostgreSQL deshace la transacción y no queda nada.
+  const env = { ...process.env, MIGRATIONS_DATABASE_URL: su.toString(), INV_PRUEBA_PAUSA_S: "6" };
+  const { spawn } = await import("node:child_process");
+  const child = spawn("node", ["investigar.mjs"], { cwd: DIR, env, stdio: ["ignore", "pipe", "pipe"] });
+  // El listener se registra al lanzar: si el proceso termina antes (p. ej. una mutación que hace fallar la
+  // comprobación de privilegios), la espera no se queda colgada.
+  const exited = new Promise((r) => child.once("exit", r));
+  let prepared = false;
+  child.stderr.on("data", (d: Buffer) => { if (d.toString().includes("preparados")) prepared = true; });
+  for (let i = 0; i < 100 && !prepared; i++) await new Promise((r) => setTimeout(r, 100));
+  const seenByOthers = await leftovers();
+  child.kill("SIGKILL");
+  await exited;
+  let gone = false;
+  for (let i = 0; i < 200 && !gone; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    gone = Number((await q(`SELECT count(*) n FROM pg_stat_activity WHERE application_name = 'etnara-investigacion'`)).rows[0].n) === 0;
+  }
+  check("N8. Durante la investigación, otra sesión no ve los roles ni la función (no confirmados)", prepared && seenByOthers === 0, { prepared, seenByOthers });
+  check("N9. Si el proceso muere a mitad, la sesión se cierra y no queda nada", gone && (await leftovers()) === 0, { gone, leftovers: await leftovers() });
+
+  // 4. Red de seguridad: si alguien confirmara los roles por error, la investigación se niega a empezar y
+  //    --solo-eliminar los borra.
+  await q("BEGIN"); await q(readFile("01_preparar.sql")); await q("COMMIT");
+  const refuse = spawnSync("node", ["investigar.mjs"], { cwd: DIR, env: { ...process.env, MIGRATIONS_DATABASE_URL: su.toString() }, encoding: "utf8" });
+  const clean = spawnSync("node", ["investigar.mjs", "--solo-eliminar"], { cwd: DIR, env: { ...process.env, MIGRATIONS_DATABASE_URL: su.toString() }, encoding: "utf8" });
+  check("N10. Con restos confirmados, la investigación no empieza ni imprime resultados; --solo-eliminar los borra",
+    refuse.status === 1 && refuse.stdout.trim() === "" && clean.status === 0 && (await leftovers()) === 0, { refuse: refuse.status, clean: clean.status, err: clean.stderr.slice(-200) });
 
   await db.end();
   } catch (e) {

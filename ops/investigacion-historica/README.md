@@ -1,135 +1,122 @@
-# Investigación histórica de evidencia de servicio, en solo lectura (9-dic-2026)
+# Investigación histórica de evidencia de servicio (solo lectura, solo reversión)
 
-**Estado: preparado y probado en local. No se ha ejecutado en producción.** Ejecutarlo requiere la autorización expresa
-de Rafa, que aún no la ha dado para crear nada en producción.
+**Estado: NO EJECUTADO. Pendiente de autorización expresa de Rafa.** Nada de esta carpeta se ha ejecutado en producción.
+Aunque los roles solo existirían dentro de una transacción que siempre se deshace, `etnara_inv_owner` tiene `BYPASSRLS`:
+crearlo, aunque sea sin confirmar, requiere la aprobación adicional específica que pidió Rafa («No crear todavía roles
+con BYPASSRLS en producción»).
 
 ## Qué responde
 
-Ocho consultas, siempre en forma de **conteos agregados** por clase de organización (real, demostración, ficticia), con
-el número de organizaciones afectadas. El resultado nunca incluye ids, nombres, correos, notas, motivos ni contenido.
+Si, antes de las correcciones de #334 y #330, quedaron en la base registros de servicio sin una relación válida entre
+cuidador y turno. Solo devuelve **conteos agregados** por clase de organización (`real`, `demostracion`, `ficticia`) y el
+número de organizaciones de cada clase. Nunca ids, nombres, correos, notas, motivos ni contenido.
 
-| # | Pregunta |
-|---|---|
-| Q1 | Correcciones (supervisor u «omitida») sin asignación aceptada hoy, y sin un retiro auditado posterior que lo explique |
-| Q2 | Salidas corregidas sin una entrada anterior de la misma persona en el turno |
-| Q3 | Entradas corregidas en turnos cancelados o con un cierre sin servicio vigente |
-| Q4 | Retiros de asignación hechos cuando ya había evidencia de servicio (backend #330) |
-| Q5 | Evidencia huérfana: entradas o salidas sin ninguna asignación de esa persona en el turno |
-| Q6 | Ponches manuales de hogares sin asignación aceptada, en turnos cancelados o con una hora posterior a su registro |
-| Q7 | Exposición real del ponche manual: organizaciones con HOGAR_PONCHES encendido |
-| Q8 | Rastro disponible: correcciones registradas frente a las que quedaron en `audit_log` (desde la 154, 14-nov) |
+## Las ocho consultas (texto exacto en `02_funcion.sql`)
 
-El SQL exacto está en `02_funcion.sql`. La clasificación de organizaciones es heurística y se describe allí. Ante la
-duda, una organización cuenta como **real**, para no esconder nada en las otras clases. Su número por clase sale junto
-al resultado para poder contrastarla.
-
-## Tablas y permisos
-
-Solo se leen 13 tablas: `organizations`, `organization_memberships`, `users` (únicamente el dominio del correo, para
-clasificar), `verification_events`, `verification_overrides`, `assignments`, `assignment_removal_audit`, `shifts`,
-`shift_attention_closures`, `care_events`, `attendance_punches`, `organization_features` y `audit_log`.
-
-| Rol temporal | Puede | No puede |
+| # | Pregunta | Tablas |
 |---|---|---|
-| `etnara_inv_owner` | Ser dueño de la función. Tiene `SELECT` en esas 13 tablas y **BYPASSRLS** | Iniciar sesión, escribir o tocar otras tablas |
-| `etnara_inv_reader` | Iniciar sesión (1 conexión, caduca en 2 h) y ejecutar la función | Leer cualquier tabla, escribir (ni siquiera desactivando el modo solo lectura), crear objetos o asumir el rol dueño |
+| Q1 | Correcciones (supervisor u «omitida») sin asignación aceptada hoy y sin un retiro auditado posterior que lo explique; por tipo de evento, con rango de fechas | verification_events, assignments, assignment_removal_audit |
+| Q2 | Salidas corregidas sin entrada anterior de la misma persona en el turno | verification_events |
+| Q3 | Entradas corregidas en turnos cancelados o con cierre «sin servicio» vigente | verification_events, shifts, shift_attention_closures |
+| Q4 | Retiros de asignación de una persona con evidencia de servicio (verificación, nota o ponche) en ese turno | assignment_removal_audit, verification_events, care_events, attendance_punches |
+| Q5 | Evidencia huérfana: entradas o salidas sin ninguna asignación de esa persona en ese turno, por contexto | verification_events, assignments |
+| Q6 | Ponches manuales de hogares sin asignación aceptada, en turnos cancelados o con hora posterior a su registro | attendance_punches, assignments, shifts |
+| Q7 | Exposición real: organizaciones con HOGAR_PONCHES encendido o apagado | organization_features |
+| Q8 | Rastro disponible: correcciones en verification_overrides frente a las registradas en audit_log | verification_overrides, audit_log |
 
-**Por qué hace falta BYPASSRLS, y solo en el dueño.** Los conteos recorren todas las organizaciones, y tres de las
-tablas tienen `FORCE ROW LEVEL SECURITY`. Sin BYPASSRLS, la función no vería nada. Ese permiso queda encerrado en un
-rol que no puede iniciar sesión y que solo puede leer esas 13 tablas. Quien se conecta (el lector) no tiene BYPASSRLS
-ni ningún privilegio sobre tablas: solo puede llamar a la función, que devuelve conteos.
+Clasificación (conservadora: en caso de duda, `real`, para no esconder nada en las otras clases):
 
-**Lo que no se usa:**
+- `ficticia`: ningún miembro tiene un correo fuera de los dominios reservados para pruebas (`*.example`, `*.test`, `*.invalid`, `localhost`, `example.com/.org/.net`) ni de `demo.etnara.care`.
+- `demostracion`: igual, pero con «demo» en el nombre o algún miembro de `demo.etnara.care`; o una organización con miembros reales y «demo» en el nombre.
+- `real`: el resto.
 
-- Superusuario: no se usa para consultar. La conexión de migraciones solo crea y elimina los roles y la función.
-- Credenciales de escritura: no se usan.
-- Un servicio nuevo: no se crea.
-- La base nunca se abre a internet. Hoy no tiene proxy TCP.
+## La función
 
-## Mecanismo de acceso
+`etnara_inv.resumen() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public`.
+Su dueño es `etnara_inv_owner`; `EXECUTE` se revoca de `PUBLIC` y se concede solo a `etnara_inv_reader`. Es `STABLE`
+(solo consultas) y no tiene parámetros.
 
-`investigar.mjs` se ejecuta una sola vez **dentro del contenedor del backend existente** (`etnara-care-backend-staging`),
-con `railway ssh`. Ese contenedor ya está en la red privada y ya tiene `MIGRATIONS_DATABASE_URL`. El script:
+## Los dos roles
 
-1. En una sola transacción con la conexión de migraciones:
-   - crea los roles (`01_preparar.sql`);
-   - genera una contraseña aleatoria que nunca se imprime ni se guarda;
-   - fija la caducidad a 2 h y el permiso de conexión;
-   - crea la función (`02_funcion.sql`) como `etnara_inv_owner`;
-   - comprueba que los privilegios son exactamente los previstos. Si algo no cuadra, se deshace todo.
-2. Con el rol lector: `BEGIN READ ONLY`, una sola llamada a la función, `ROLLBACK`. Imprime el JSON.
-3. **Siempre**, también si algo falla, elimina la función, el esquema y los roles (`03_eliminar.sql`) y comprueba que
-   no queda nada.
+| | `etnara_inv_owner` | `etnara_inv_reader` |
+|---|---|---|
+| Inicio de sesión | NOLOGIN, sin contraseña | NOLOGIN, sin contraseña |
+| Superusuario, CREATEDB, CREATEROLE, REPLICATION | no | no |
+| BYPASSRLS | **sí** (los conteos cruzan organizaciones y tres tablas tienen FORCE RLS: assignment_removal_audit, organization_features, shift_attention_closures) | no |
+| Tablas | solo SELECT en 13 tablas: las 10 de las consultas más organizations, organization_memberships y users (para la clase) | ninguna |
+| Otros | dueño del esquema `etnara_inv` y de la función | USAGE del esquema y EXECUTE de la función |
 
-Hay dos formas de tener los archivos en el contenedor:
+`investigar.mjs` comprueba estos atributos dentro de la transacción antes de consultar y aborta si difieren.
 
-- Pegarlos en `/tmp` durante la sesión de `railway ssh`, sin desplegar nada. Es la opción recomendada.
-- Desplegar este PR, que solo añade archivos en `ops/` y no cambia el comportamiento de la API. Esto requiere una
-  autorización de despliegue.
+## Cómo se ejecutaría (solo con autorización)
 
-```sh
-railway ssh --project hopeful-education --service etnara-care-backend-staging
-cd /tmp/investigacion && node investigar.mjs > resultado.json
+Dentro del contenedor del backend existente (`railway ssh` al servicio etnara-care-backend-staging): sin servicio nuevo,
+sin abrir la base a internet, con la red privada y `MIGRATIONS_DATABASE_URL` que el backend ya tiene.
+
+```
+node ops/investigacion-historica/investigar.mjs > resultado.json
 ```
 
-`pg` se resuelve desde los `node_modules` del backend; si se pegan en `/tmp`, se ejecuta con
-`NODE_PATH=/app/node_modules`, o se copia la carpeta dentro de `/app`.
+Una sola conexión (`application_name = etnara-investigacion`) y una sola transacción:
 
-## Aislamiento
+1. Se niega a empezar si hay restos `etnara_inv` confirmados.
+2. `BEGIN` y límites: `statement_timeout 30s`, `lock_timeout 5s`, `idle_in_transaction_session_timeout 60s`, `work_mem 16MB`.
+3. `01_preparar.sql`: roles, esquema y `SELECT` del dueño. Después `SET LOCAL ROLE etnara_inv_owner` y `02_funcion.sql`; `RESET ROLE`; revocación de `PUBLIC` y `EXECUTE` al lector.
+4. Comprobación de privilegios.
+5. `SET LOCAL ROLE etnara_inv_reader` y una llamada a `etnara_inv.resumen()`.
+6. `ROLLBACK`, siempre, en un bloque `finally`. Desde la misma conexión, ya fuera de la transacción, comprueba que no queda ningún rol, esquema ni función.
 
-- Producción no se toca en escritura. El lector no tiene privilegios de escritura, y el verificador comprueba que
-  ninguna fila de las 13 tablas cambia.
-- Los roles de PostgreSQL son del **clúster entero**. El Postgres de ETNARA Care (`etnara-care-staging-db`) solo sirve
-  esta base. Los nombres `etnara_inv_*` quedan reservados: si existieran, la preparación se detiene.
-- El resultado sale por la salida estándar del `railway ssh`. Los registros del script no contienen la URL, la
-  contraseña ni datos.
+Solo se imprime el JSON de conteos; los mensajes de progreso van a stderr y nunca incluyen la URL ni credenciales.
 
-## Límites de tiempo, conexiones y consumo
+**Condiciones previas que habría que confirmar, también con autorización y en modo lectura:** el usuario de
+`MIGRATIONS_DATABASE_URL` debe poder crear un rol con `BYPASSRLS` (superusuario o, en PostgreSQL 16, `CREATEROLE` con
+`BYPASSRLS` propio) y poder hacer `SET ROLE` al rol creado. Si no puede, el script falla en el paso 3 y no queda nada; no
+se debe resolver ampliando permisos sin una nueva decisión.
 
-| Límite | Valor |
-|---|---|
-| Conexiones del lector | 1 |
-| Caducidad del lector | 2 horas |
-| `statement_timeout` | 30 s |
-| `lock_timeout` | 5 s |
-| Inactividad en transacción | 60 s |
-| Inactividad de sesión | 300 s |
-| `work_mem` | 16 MB |
-| Transacción | solo lectura |
+## Restricciones
 
-Consumo: una consulta agregada de pocos segundos sobre el CPU y la memoria que el backend y la base ya tienen. Sin
-servicios ni volúmenes nuevos. Costo adicional prácticamente nulo.
+- Ninguna escritura en tablas de la aplicación. El verificador compara la huella de las tablas antes y después.
+- Nada se confirma. Los roles son de clúster, pero sin confirmar ninguna otra sesión ni base los ve.
+- No se usan credenciales nuevas ni se modifican las existentes. No hay superusuario adicional.
+- No sale ningún dato personal; el resultado se puede compartir tal cual.
+- Una sola ejecución. Repetirla requiere otra autorización.
 
-## Eliminación y revocación
+## Si la sesión se interrumpe
 
-`03_eliminar.sql` se ejecuta siempre al final:
+- **Corte del cliente** (se cae `railway ssh`, el proceso muere, se cierra la terminal): PostgreSQL deshace la transacción abierta al cerrarse la conexión. Si la conexión queda colgada, `idle_in_transaction_session_timeout` la cierra a los 60 s. Una consulta en curso se corta a los 30 s (`statement_timeout`).
+- **Fallo a mitad** (permisos, timeout, error SQL): el `finally` ejecuta `ROLLBACK` y comprueba que no quedan restos.
+- **Caída o reinicio del servidor de base de datos**: una transacción sin confirmar no sobrevive a la recuperación.
+- En ningún caso pueden quedar roles con `BYPASSRLS`, porque nunca se confirman.
 
-1. Corta cualquier sesión del lector.
-2. Borra el esquema y la función.
-3. Revoca los privilegios.
-4. Borra los dos roles; la contraseña desaparece con el rol.
-5. Comprueba que no queda nada.
+## Eliminación verificable
 
-Si se interrumpiera la sesión, `node investigar.mjs --solo-eliminar` lo repite. Aun sin eso, el lector caduca solo a
-las 2 horas.
+No hay nada que eliminar si el proceso sigue el diseño. La comprobación final (paso 6) y cualquier comprobación posterior
+son estas consultas de solo lectura, que deben devolver 0:
 
-## Alternativas descartadas
+```sql
+SELECT count(*) FROM pg_roles WHERE rolname LIKE 'etnara_inv_%';
+SELECT count(*) FROM pg_namespace WHERE nspname = 'etnara_inv';
+SELECT count(*) FROM pg_stat_activity WHERE application_name = 'etnara-investigacion';
+```
 
-| Alternativa | Por qué no |
-|---|---|
-| Copia del entorno con `fork-create` de Railway | La copia levanta también el backend con las mismas variables de producción: almacenamiento (`STORAGE_*`, `PHOTO_STORAGE_*`, `BILLING_STORAGE_*`), correo (`RESEND_API_KEY`) y push (`VAPID_*`). Sus tareas programadas podrían enviar correos o push reales, o borrar archivos reales. Además duplicaría datos personales |
-| Consola de datos del panel de Railway | Entra como superusuario |
-| Servicio temporal como `etnara-precheck` | Excluido por Rafa |
-| Abrir la base con un proxy TCP | La expone a internet |
+Red de seguridad, solo si una de las dos primeras no da 0 (no debería ocurrir):
+`node investigar.mjs --solo-eliminar`. Ejecuta `03_eliminar.sql` (cierra sesiones del lector, borra el esquema y la
+función, revoca, elimina los roles) y vuelve a comprobar que no queda nada.
 
-## Pruebas
+## Evidencia (base desechable, datos ficticios)
 
-- `scripts/verifyHistoricalInvestigationReadOnly.ts` (en el CI), **14/14**. Ejecuta el procedimiento completo contra
-  una base desechable con el esquema real y demuestra:
-  - que el resultado no tiene identificadores;
-  - que no cambia ninguna fila;
-  - que no deja restos, ni siquiera con un fallo a mitad;
-  - y los controles negativos: el lector no lee tablas, no escribe, no crea objetos, no asume el dueño y solo tiene
-    una conexión; el dueño no inicia sesión.
-- `scripts/ci/historicalInvestigationMutationControl.sh` (en el CI): tres defectos introducidos (lector con lectura de
-  tablas, eliminación incompleta, función que devuelve identificadores) y los tres detectados.
+- `scripts/verifyHistoricalInvestigationReadOnly.ts`, 16/16. Cubre:
+  - resultado agregado por clase;
+  - ausencia de identificadores y de secretos;
+  - ninguna fila modificada y ningún resto;
+  - ningún rol puede iniciar sesión y solo el dueño tiene `BYPASSRLS`;
+  - el lector no puede leer tablas, escribir ni crear objetos, y el dueño no puede escribir;
+  - otras sesiones no ven nada durante la ejecución;
+  - un `SIGKILL` a mitad no deja nada;
+  - con restos confirmados la ejecución se niega y `--solo-eliminar` limpia.
+- `scripts/ci/historicalInvestigationMutationControl.sh`, cuatro mutaciones que el verificador debe detectar:
+  - lector con `SELECT`;
+  - `03` sin `DROP ROLE`;
+  - `COMMIT` en lugar de `ROLLBACK`;
+  - función que devuelve un id.
+- Ambos se ejecutan en CI.
