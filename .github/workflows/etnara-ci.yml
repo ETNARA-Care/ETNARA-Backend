@@ -27,6 +27,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 2: en un PR, HEAD es el merge de prueba y HEAD^1 la base; la puerta del protocolo compara ambos (G6).
+          fetch-depth: 2
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -45,6 +48,14 @@ jobs:
 
       - name: Tests
         run: npm test
+
+      - name: Security protocol gate (mandatory, docs/security/PROTOCOLO_SEGURIDAD.md) - every verifier and mutation control runs in CI, HTTP verifiers assert no 5xx, no test accepts a 5xx, control levels backed by existing evidence, and a PR that changes code changes a test
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npx tsx scripts/ci/securityProtocolGate.ts --base HEAD^1
+          else
+            npx tsx scripts/ci/securityProtocolGate.ts
+          fi
 
       - name: PostgreSQL migration validation
         shell: bash

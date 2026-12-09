@@ -1,0 +1,155 @@
+{
+  "_doc": "Línea base de la puerta del protocolo (scripts/ci/securityProtocolGate.ts). Congelada el 9-dic-2026: solo puede encogerse. Añadir una entrada nueva exige la aprobación de Rafa en el PR.",
+  "verifiersNotInCi": [
+    {
+      "file": "scripts/verifyFamilyExposure.ts",
+      "reason": "Investigación descriptiva del 26-nov sin aserciones de aprobado/fallido (y con una consulta a una tabla renombrada). Se convierte en verificador con aserciones en la ola 2 (familia) y entonces entra en el CI."
+    },
+    {
+      "file": "scripts/verifyRuntimeRole.ts",
+      "reason": "Puerta de despliegue: comprueba el rol de la conexión de la API desplegada; se ejecuta en el despliegue, no en el CI."
+    },
+    {
+      "file": "scripts/verifySmartMatchStagingHttp.ts",
+      "reason": "Prueba de caja negra contra una API de staging desplegada por HTTPS; el CI no tiene ese entorno ni debe salir a la red."
+    }
+  ],
+  "httpVerifiersWithout5xxCheck": [
+    {
+      "file": "scripts/verifyActivityPhotoLegalNotice.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyActivityPhotoSecurity.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyAssignmentMessagingSync.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyCareEventIdempotency.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyCaregiverAccessWindow.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyCaregiverDirectMessages.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyCaregiverInitiatedMessages.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyContract157.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyContract158.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyConversationResidentNames.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyCredentialSelfApproval.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyEstablishmentAgencyChanges.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyEstablishmentDocumentDates.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyGate6ServiceLocations.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyGate7Journey.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyInactiveCaregiverRename.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyLocationPaste.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyOfflineCheckInOut.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyOrgFeatures.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyOverdueShifts.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyPasswordRecovery.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyRoleAuthorizationMatrix.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySecurityAudit.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyShiftReportsF1.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyShiftReportsF2.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyShiftReportsF3.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySmartMatchCancelExpiry.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySmartMatchDecisions.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySmartMatchFixesRollback.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySmartMatchNotifications.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySmartMatchShifts.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySmartMatchStagingHttp.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifySmartMatchTwoAgencyFlow.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    },
+    {
+      "file": "scripts/verifyTeamAndAdminAuthority.ts",
+      "reason": "Anterior al protocolo (9-dic-2026): hace peticiones HTTP sin comprobar que no haya 5xx. Se corrige en la ola de su módulo; la lista solo puede encogerse."
+    }
+  ]
+}
