@@ -183,7 +183,9 @@ describe("punto 12: inventario de endpoints de subida (cada uno pasa por una ins
     }
   });
   it("credenciales (cuidador y agencia): inspección sin reescritura en las dos rutas", () => {
-    expect(credentialing.match(/await inspectUpload\(req\.body, \{ allowed: CREDENTIAL_UPLOAD_KINDS[^}]*reencodeImages: false \}\)/g)?.length).toBe(2);
+    // 8-dic-2026: tipos y reescritura vienen del registro único (uploadEntryPoints.ts).
+    expect(credentialing.match(/await inspectUpload\(req\.body, \{ allowed: CREDENTIAL_POLICY\.allowed[^}]*reencodeImages: CREDENTIAL_POLICY\.reencodeImages \}\)/g)?.length).toBe(2);
+    expect(read("src/modules/storage/uploadEntryPoints.ts")).toMatch(/credentialDocument: \{[^}]*reencodeImages: false/);
   });
   it("Word original de contratos, cartera, fotos y logo de facturación ya inspeccionan por contenido", () => {
     expect(contracts).toContain("inspectDocx(content)");

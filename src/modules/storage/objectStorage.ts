@@ -55,10 +55,8 @@ function client() {
   };
 }
 
-export async function createPrivateUploadUrl(storageKey: string, contentType: string) {
-  const { s3, bucket } = client();
-  return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: storageKey, ContentType: contentType }), { expiresIn: 300 });
-}
+// 8-dic-2026: ya no existe una URL firmada de SUBIDA. Con ella el navegador escribía directo en el bucket sin pasar por
+// ninguna inspección. Nadie la usaba; tests/uploadEntryPoints.test.ts impide que vuelva.
 
 export async function uploadPrivateObject(storageKey: string, contentType: string, body: Buffer) {
   const { s3, bucket } = client();
