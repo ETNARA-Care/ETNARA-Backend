@@ -1,5 +1,12 @@
 # ETNARA Agent State
 
+## 2026-12-09 (mañana) — #327 y #338 en producción; N1 (#339) corregido y en verde, sin fusionar
+- FE #327 (react-router 7.18.7) fusionado por Rafa: Pages PASS; npm audit 0 (producción y total); 629 pruebas.
+- BE #338 (ESTAB-193-K3) fusionado por Rafa: despliegue 1e1587b5 (merge 749f2f1) SUCCESS, sin migración; app_runtime restringido, 230 funciones, nada faltante; 0 respuestas 5xx.
+- N1 #339 (commit 4653f8d), a pedido de Rafa: (1) rutas de reportes renombradas a /flags (la guarda de exportaciones queda igual); (2) la membresía (Care y Network) se crea SOLO al confirmar la contratación y solo con el consentimiento expreso dado al aceptar (join_consent + fecha); sin él, 409 NETWORK_JOIN_CONSENT_REQUIRED. Además, para respetar las guardas existentes: «Verificada» vía app_wallet_org_credential_verified (solo funciones de la cartera leen la 193) y avisos de compatibles solo por opportunity_alerts + municipio (las demás preferencias de la 194 no influyen).
+- CI #339: 152/152 (198 31/31, rollback 198 4/4, 197 27/27, 193 64/64, 194 30/30, 192 61/61, cross-tenant 13/13, guarda de exportaciones). Unitarias 1080.
+- No fusionar ni desplegar #339; N2 no comenzado. Interruptores apagados.
+
 ## 2026-12-08/09 — N1 (198) ETNARA Network: backend de ofertas en PR borrador #339; ESTAB-193-K3 (#338) y react-router (FE #327) listos
 - Autorizado por Rafa (22:20): N1 con el alcance aprobado; atender ESTAB-193-K3 y frontend #327 en PR aparte (priorizar React Router). No fusionar ni desplegar N1; no comenzar N2.
 - Frontend #327 (react-router-dom 7.18.7): integrado main, npm audit --omit=dev 0 vulnerabilidades, 629 pruebas, CI; listo para aprobación.
