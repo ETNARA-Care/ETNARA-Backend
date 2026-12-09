@@ -1,5 +1,6 @@
 import express, { Router, type Response } from "express";
-import { inspectUpload, UploadRejectedError, uploadRejectStatus, type UploadKind } from "../storage/uploadInspection.js";
+import { inspectUpload, UploadRejectedError, uploadRejectStatus } from "../storage/uploadInspection.js";
+import { UPLOAD_POLICIES } from "../storage/uploadEntryPoints.js";
 import { z } from "zod";
 import {
   createCredential,
@@ -47,7 +48,8 @@ import {
 import { env } from "../../config/env.js";
 
 const router = Router();
-const CREDENTIAL_UPLOAD_KINDS: readonly UploadKind[] = ["pdf", "jpeg", "png"];
+// Lista de tipos y reescritura: registro único (uploadEntryPoints.ts).
+const CREDENTIAL_POLICY = UPLOAD_POLICIES.credentialDocument;
 const uuidParam = z.string().uuid();
 
 function logUnexpectedCredentialStorageError(operation: string, err: unknown): void {
@@ -206,7 +208,7 @@ router.post(
     try {
       // Auditoría 8-dic-2026 (punto 12): el contenido debe ser de verdad el tipo declarado. Sin reescritura, porque el
       // tamaño exacto ya quedó registrado al crear el archivo; PDF con inspección estructural, imagen decodificada entera.
-      await inspectUpload(req.body, { allowed: CREDENTIAL_UPLOAD_KINDS, maxBytes: env.STORAGE_MAX_FILE_BYTES, declaredContentType: contentTypeParsed.data, reencodeImages: false });
+      await inspectUpload(req.body, { allowed: CREDENTIAL_POLICY.allowed, maxBytes: env.STORAGE_MAX_FILE_BYTES, declaredContentType: contentTypeParsed.data, reencodeImages: CREDENTIAL_POLICY.reencodeImages });
       const upload = await uploadMyCredentialDocumentContent(
         req.auth!.userId, orgIdParsed.data, credentialId.data, fileId.data,
         contentTypeParsed.data, req.body
@@ -387,7 +389,7 @@ router.post(
     try {
       // Auditoría 8-dic-2026 (punto 12): el contenido debe ser de verdad el tipo declarado. Sin reescritura, porque el
       // tamaño exacto ya quedó registrado al crear el archivo; PDF con inspección estructural, imagen decodificada entera.
-      await inspectUpload(req.body, { allowed: CREDENTIAL_UPLOAD_KINDS, maxBytes: env.STORAGE_MAX_FILE_BYTES, declaredContentType: contentTypeParsed.data, reencodeImages: false });
+      await inspectUpload(req.body, { allowed: CREDENTIAL_POLICY.allowed, maxBytes: env.STORAGE_MAX_FILE_BYTES, declaredContentType: contentTypeParsed.data, reencodeImages: CREDENTIAL_POLICY.reencodeImages });
       const upload = await uploadCredentialDocumentContent(
         req.auth!.userId, orgIdParsed.data, String(req.params.workerId),
         String(req.params.credentialId), String(req.params.fileId),
