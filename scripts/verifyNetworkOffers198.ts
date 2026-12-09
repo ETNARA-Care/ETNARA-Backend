@@ -283,18 +283,37 @@ async function main() {
   const noJoin = await call("POST", `/me/network/applications/${app1}/respond`, tAna, { accept: true });
   const withContact = await call("POST", `/me/network/applications/${app1}/respond`, tAna, { accept: true, joinOrganization: true, sharePhone: true });
   const hireEarly = await call("POST", `/organizations/${A}/network/applications/${app1}/hire`, tA);
+  const membQ = `SELECT om.status AS om, EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.organization_membership_id = om.id AND r.code = 'WORKER') AS role,
+      (SELECT status::text FROM organization_worker_memberships WHERE worker_id = $2 AND organization_id = $3) AS owm,
+      (SELECT hired_at IS NOT NULL FROM organization_worker_memberships WHERE worker_id = $2 AND organization_id = $3) AS hired
+      FROM organization_memberships om WHERE om.user_id = $1 AND om.organization_id = $3`;
   const acc = await call("POST", `/me/network/applications/${app1}/respond`, tAna, { accept: true, joinOrganization: true });
-  const memb = (await q<{ om: string; role: boolean; owm: string }>(`SELECT om.status AS om, EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.organization_membership_id = om.id AND r.code = 'WORKER') AS role,
-      (SELECT status::text FROM organization_worker_memberships WHERE worker_id = $2 AND organization_id = $3) AS owm FROM organization_memberships om WHERE om.user_id = $1 AND om.organization_id = $3`, [ana.id, ana.worker, A])).rows[0];
+  const consentRow = (await q<{ c: boolean; at: boolean }>(`SELECT join_consent c, join_consented_at IS NOT NULL at FROM network_applications WHERE id = $1`, [app1])).rows[0];
+  const membBefore = (await q(membQ, [ana.id, ana.worker, A])).rows.length;
+  const owmBefore = (await q<{ n: string }>(`SELECT count(*) n FROM organization_worker_memberships WHERE worker_id = $1 AND organization_id = $2`, [ana.worker, A])).rows[0].n;
+  const appsAfterAcc = await call("GET", `/organizations/${A}/network/offers/${o1}/applications`, tA);
   const contactA = await call("GET", `/organizations/${A}/network/applications/${app1}/contact`, tA);
   const hire = await call("POST", `/organizations/${A}/network/applications/${app1}/hire`, tA);
+  const memb = (await q<{ om: string; role: boolean; owm: string; hired: boolean }>(membQ, [ana.id, ana.worker, A])).rows[0];
   const o1Row = (await q<{ status: string; refs: string }>(`SELECT status, (SELECT count(*) FROM network_application_credentials WHERE application_id = $2)::text AS refs FROM network_offers WHERE id = $1`, [o1, app1])).rows[0];
   const credsAfter = await call("GET", `/organizations/${A}/network/applications/${app1}/credentials`, tA);
-  check("O5. Care y Network: aceptar exige unirse (nada marcado) y nunca comparte contacto; crea membresía, rol WORKER y relación de personal; contratación IN_ETNARA; oferta cubierta; fin del acceso a credenciales",
+  check("O5. Care y Network: aceptar exige el consentimiento expreso para unirse (nada marcado) y nunca comparte contacto; aceptar NO crea membresía; la membresía, el rol WORKER y la relación de personal se crean solo al confirmar la contratación (IN_ETNARA); oferta cubierta; fin del acceso a credenciales",
     selAna.body.status === "SELECTED" && noJoin.body.error === "NETWORK_JOIN_REQUIRED" && withContact.body.error === "NETWORK_CONTACT_NOT_APPLICABLE"
-      && hireEarly.body.error === "NETWORK_APPLICATION_STATE" && acc.body.status === "ACCEPTED" && memb?.om === "active" && memb.role && memb.owm === "active"
-      && contactA.status === 404 && hire.body.hireMode === "IN_ETNARA" && o1Row.status === "FILLED" && o1Row.refs === "0" && (credsAfter.body.items ?? []).length === 0,
-    [selAna.body, noJoin.body.error, withContact.body.error, hireEarly.body.error, acc.body, memb, contactA.status, hire.body, o1Row]);
+      && hireEarly.body.error === "NETWORK_APPLICATION_STATE" && acc.body.status === "ACCEPTED" && consentRow.c && consentRow.at
+      && membBefore === 0 && owmBefore === "0" && appsAfterAcc.body.items?.find((x: Json) => x.id === app1)?.joinConsent === true
+      && contactA.status === 404 && hire.body.hireMode === "IN_ETNARA" && memb?.om === "active" && memb.role && memb.owm === "active" && memb.hired
+      && o1Row.status === "FILLED" && o1Row.refs === "0" && (credsAfter.body.items ?? []).length === 0,
+    [selAna.body, noJoin.body.error, withContact.body.error, hireEarly.body.error, acc.body, consentRow, membBefore, owmBefore, contactA.status, hire.body, memb, o1Row]);
+  // Sin consentimiento de unión (aceptó cuando la organización no tenía Care) no se puede crear la membresía.
+  {
+    const r = await q<{ id: string }>(`INSERT INTO network_applications (offer_id, organization_id, worker_id, user_id, status, selected_at, acceptance_deadline, accepted_at)
+        VALUES ($1,$2,$3,$4,'ACCEPTED',now(),now() + interval '1 hour',now()) RETURNING id`, [o2, A, dan.worker, dan.id]);
+    const noConsentHire = await call("POST", `/organizations/${A}/network/applications/${r.rows[0].id}/hire`, tA);
+    const evaMemb = (await q<{ n: string }>(`SELECT count(*) n FROM organization_memberships WHERE user_id = $1 AND organization_id = $2`, [dan.id, A])).rows[0].n;
+    await q(`DELETE FROM network_applications WHERE id = $1`, [r.rows[0].id]);
+    check("O5b. Con Care, confirmar una contratación sin el consentimiento de unión se rechaza (409) y no crea membresía",
+      noConsentHire.status === 409 && noConsentHire.body.error === "NETWORK_JOIN_CONSENT_REQUIRED" && evaMemb === "0", [noConsentHire.body, evaMemb]);
+  }
 
   // --- Solo Network: contratación externa y contacto voluntario --------------------------------------------------------
   const oN = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Relevo de fin de semana", seats: 2, payType: "PER_SHIFT", payAmountCents: 9000 }))).body.id as string;
@@ -306,12 +325,13 @@ async function main() {
   const accN = await call("POST", `/me/network/applications/${apN}/respond`, tBea, { accept: true, sharePhone: true });
   const contactN = await call("GET", `/organizations/${N}/network/applications/${apN}/contact`, tN);
   const hireN = await call("POST", `/organizations/${N}/network/applications/${apN}/hire`, tN);
-  const membN = (await q<{ n: string }>(`SELECT count(*) n FROM organization_memberships WHERE organization_id = $1 AND user_id = $2`, [N, bea.id])).rows[0].n;
+  const membN = (await q<{ n: string }>(`SELECT count(*) n FROM organization_memberships WHERE organization_id = $1 AND user_id = $2`, [N, bea.id])).rows[0].n
+    + (await q<{ c: boolean }>(`SELECT join_consent c FROM network_applications WHERE id = $1`, [apN])).rows[0].c;
   const rej = await call("POST", `/organizations/${N}/network/applications/${apN2}/decision`, tN, { action: "REJECT" });
   const rejNote = (await q<{ n: string }>(`SELECT count(*) n FROM notifications WHERE user_id = $1 AND notification_type = 'NETWORK_APPLICATION_REJECTED'`, [cora.id])).rows[0].n;
   check("O6. Solo Network: no hay unión; la cuidadora comparte solo lo que marca (teléfono sí, correo no); contratación EXTERNAL sin membresía; rechazo con aviso",
     pubN.status === 200 && joinN.body.error === "NETWORK_JOIN_NOT_APPLICABLE" && accN.body.status === "ACCEPTED" && /^787555/.test(contactN.body.contact?.phone ?? "")
-      && contactN.body.contact?.email === null && hireN.body.hireMode === "EXTERNAL" && membN === "0" && rej.body.status === "REJECTED" && rejNote === "1",
+      && contactN.body.contact?.email === null && hireN.body.hireMode === "EXTERNAL" && membN === "0false" && rej.body.status === "REJECTED" && rejNote === "1",
     [pubN.status, joinN.body.error, accN.body, contactN.body, hireN.body, membN, rej.body, rejNote]);
 
   // --- Aislamiento -------------------------------------------------------------------------------------------------------
@@ -326,24 +346,24 @@ async function main() {
   // --- Reportes ----------------------------------------------------------------------------------------------------------
   const o3 = (await call("POST", `/organizations/${A}/network/offers`, tA, offerBody({ title: "Oferta para reportar" }))).body.id as string;
   await call("POST", `/organizations/${A}/network/offers/${o3}/publish`, tA, {});
-  const rNote = await call("POST", `/me/network/offers/${o3}/reports`, tAna, { reason: "ASKS_FOR_MONEY", note: "Piden depositar al 787-555-0000" });
-  const r1 = await call("POST", `/me/network/offers/${o3}/reports`, tAna, { reason: "ASKS_FOR_MONEY" });
-  const rDup = await call("POST", `/me/network/offers/${o3}/reports`, tAna, { reason: "OTHER" });
-  const r2 = await call("POST", `/me/network/offers/${o3}/reports`, tBea, { reason: "PAY_MISLEADING" });
+  const rNote = await call("POST", `/me/network/offers/${o3}/flags`, tAna, { reason: "ASKS_FOR_MONEY", note: "Piden depositar al 787-555-0000" });
+  const r1 = await call("POST", `/me/network/offers/${o3}/flags`, tAna, { reason: "ASKS_FOR_MONEY" });
+  const rDup = await call("POST", `/me/network/offers/${o3}/flags`, tAna, { reason: "OTHER" });
+  const r2 = await call("POST", `/me/network/offers/${o3}/flags`, tBea, { reason: "PAY_MISLEADING" });
   const st2 = (await q<{ status: string }>(`SELECT status FROM network_offers WHERE id = $1`, [o3])).rows[0].status;
-  const r3 = await call("POST", `/me/network/offers/${o3}/reports`, tCora, { reason: "FAKE_ORGANIZATION" });
+  const r3 = await call("POST", `/me/network/offers/${o3}/flags`, tCora, { reason: "FAKE_ORGANIZATION" });
   const st3 = (await q<{ status: string; paused_reason: string }>(`SELECT status, paused_reason FROM network_offers WHERE id = $1`, [o3])).rows[0];
   const hidden = await call("GET", "/me/network/offers", tDora);
-  const reports = await call("GET", "/platform/network/reports?status=PENDING", tC);
-  const reportsByOrg = await call("GET", "/platform/network/reports", tA);
+  const reports = await call("GET", "/platform/network/flags?status=PENDING", tC);
+  const reportsByOrg = await call("GET", "/platform/network/flags", tA);
   check("R1. Reportes: uno por cuenta; nota sin datos personales; a los 3 de cuentas distintas la oferta se pausa y deja de verse; solo Central ve la cola (sin quién reportó)",
     rNote.status === 422 && r1.status === 201 && rDup.body.error === "NETWORK_ALREADY_REPORTED" && r2.status === 201 && st2 === "PUBLISHED" && r3.status === 201
       && st3.status === "PAUSED" && st3.paused_reason === "REPORTS" && !(hidden.body.items ?? []).some((x: Json) => x.id === o3)
       && reports.body.items?.length === 3 && !JSON.stringify(reports.body).includes(ana.id) && !JSON.stringify(reports.body).includes("@") && reportsByOrg.status === 403,
     [rNote.status, r1.status, rDup.body.error, st2, st3, reports.body.items?.length, reportsByOrg.status]);
-  const dismiss = await call("POST", `/platform/network/reports/${reports.body.items[0].id}/review`, tC, { decision: "DISMISSED" });
+  const dismiss = await call("POST", `/platform/network/flags/${reports.body.items[0].id}/review`, tC, { decision: "DISMISSED" });
   const st4 = (await q<{ status: string }>(`SELECT status FROM network_offers WHERE id = $1`, [o3])).rows[0].status;
-  const uphold = await call("POST", `/platform/network/reports/${reports.body.items[1].id}/review`, tC, { decision: "UPHELD" });
+  const uphold = await call("POST", `/platform/network/flags/${reports.body.items[1].id}/review`, tC, { decision: "UPHELD" });
   const st5 = (await q<{ status: string; closed_reason: string; pending: string }>(`SELECT status, closed_reason, (SELECT count(*) FROM network_offer_reports WHERE offer_id = $1 AND status = 'PENDING')::text AS pending FROM network_offers WHERE id = $1`, [o3])).rows[0];
   check("R2. Central descarta (vuelve a publicarse bajo el umbral) o confirma (se cierra y resuelve todo lo pendiente)",
     dismiss.status === 200 && st4 === "PUBLISHED" && uphold.status === 200 && st5.status === "CLOSED" && st5.closed_reason === "CENTRAL" && st5.pending === "0", [st4, st5]);

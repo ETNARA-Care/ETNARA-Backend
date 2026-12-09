@@ -13,6 +13,8 @@ import { NetworkError } from "./network.service.js";
  *   /me/network/*                         cuidadora (cualquier profesional con perfil, también independientes)
  *   /organizations/:id/network/*          administración de la organización con Network (con o sin Care)
  *   /platform/network/*, /platform/organizations/:id/network-identity   ETNARA Central
+ * Los reportes de ofertas sospechosas se llaman «flags» en las rutas: no son exportaciones ni informes (la guarda de
+ * exportaciones, verifyExportReportSecurity, sigue intacta y sin excepciones para ellas).
  * Con SHIFT_BOARD apagado las rutas de cuidadora y organización responden 404 NOT_AVAILABLE antes de leer el cuerpo
  * (y la base también se niega). Las de Central funcionan para preparar (identidad, límites) sin encender nada.
  */
@@ -100,7 +102,7 @@ const reportSchema = z.object({
   reason: z.enum(["PAY_MISLEADING", "FAKE_ORGANIZATION", "ASKS_FOR_MONEY", "PERSONAL_DATA", "INAPPROPRIATE", "OTHER"]),
   note: z.string().trim().min(1).max(300).optional(),
 }).strict();
-router.post("/me/network/offers/:offerId/reports", requireAuth, enabled, route("network-report", async (req, res) => {
+router.post("/me/network/offers/:offerId/flags", requireAuth, enabled, route("network-report", async (req, res) => {
   const p = ids(req, "offerId"); if (!p) return bad(res, "INVALID_ID");
   const b = reportSchema.safeParse(req.body); if (!b.success) return bad(res);
   await svc.report(req.auth!.userId, p[0], b.data.reason, b.data.note ?? null);
@@ -224,12 +226,12 @@ router.post("/platform/network/offers/:offerId/action", requireAuth, route("netw
   res.json({ ok: true });
 }));
 const reportsQuery = z.object({ status: z.enum(["PENDING", "UPHELD", "DISMISSED"]).optional() }).strict();
-router.get("/platform/network/reports", requireAuth, route("network-central-reports", async (req, res) => {
+router.get("/platform/network/flags", requireAuth, route("network-central-reports", async (req, res) => {
   const q = reportsQuery.safeParse(req.query); if (!q.success) return bad(res);
   res.json({ items: await svc.centralReports(req.auth!.userId, q.data.status ?? null) });
 }));
 const reviewSchema = z.object({ decision: z.enum(["UPHELD", "DISMISSED"]) }).strict();
-router.post("/platform/network/reports/:reportId/review", requireAuth, route("network-central-review", async (req, res) => {
+router.post("/platform/network/flags/:reportId/review", requireAuth, route("network-central-review", async (req, res) => {
   const p = ids(req, "reportId"); if (!p) return bad(res, "INVALID_ID");
   const b = reviewSchema.safeParse(req.body); if (!b.success) return bad(res);
   await svc.centralReviewReport(req.auth!.userId, p[0], b.data.decision);

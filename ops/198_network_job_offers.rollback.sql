@@ -1,7 +1,7 @@
 -- Reversión de la 198 (ETNARA Network · N1, ofertas de trabajo). Deja el esquema idéntico al de la 197.
 -- Se niega si hay cualquier dato de Network (ofertas, solicitudes, verificaciones de identidad, reportes, historial,
 -- ajustes cambiados o un documento legal NETWORK_APPLICATIONS), salvo SET etnara.rollback_198_confirm = 'BORRAR_NETWORK_198'.
--- Con la confirmación se borra todo lo de Network. Las membresías creadas al aceptar (Care y Network) se conservan:
+-- Con la confirmación se borra todo lo de Network. Las membresías creadas al confirmar una contratación (Care y Network) se conservan:
 -- son relaciones de la organización y se gestionan con los flujos de Care.
 BEGIN;
 DO $$
@@ -38,6 +38,7 @@ DROP FUNCTION IF EXISTS public.app_network_org_contact(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_confirm_hire(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_decide(uuid, text);
 DROP FUNCTION IF EXISTS public.app_network_org_application_credentials(uuid);
+DROP FUNCTION IF EXISTS public.app_wallet_org_credential_verified(uuid, uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_applications(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_offers(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_close(uuid);

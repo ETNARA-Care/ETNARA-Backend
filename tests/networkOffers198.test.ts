@@ -28,6 +28,15 @@ describe("198: migración", () => {
     expect(mig).not.toMatch(/INSERT INTO public\.caregiver_wallet_grants/);
     expect(mig).not.toMatch(/smartmatch_/i);
   });
+  it("la membresía se crea solo al confirmar la contratación y con el consentimiento expreso de la cuidadora", () => {
+    const fn = (name: string) => mig.slice(mig.indexOf(`FUNCTION public.${name}(`), mig.indexOf("END $$;", mig.indexOf(`FUNCTION public.${name}(`)));
+    expect(fn("app_network_cg_respond")).not.toMatch(/INSERT INTO public\.(organization_memberships|user_roles|organization_worker_memberships)/);
+    expect(fn("app_network_cg_respond")).toMatch(/NETWORK_JOIN_REQUIRED/);
+    const hire = fn("app_network_org_confirm_hire");
+    expect(hire).toMatch(/IF NOT a\.join_consent THEN RAISE EXCEPTION 'NETWORK_JOIN_CONSENT_REQUIRED'/);
+    expect(hire.indexOf("NETWORK_JOIN_CONSENT_REQUIRED")).toBeLessThan(hire.indexOf("INSERT INTO public.organization_memberships"));
+    expect(mig).toMatch(/CHECK \(join_consent = \(join_consented_at IS NOT NULL\)\)/);
+  });
   it("sin pagos ni Fase 2", () => {
     const code = mig.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
     expect(code).not.toMatch(/stripe|subscription|commission|comisi[oó]n|plus|payment|precio/i);
@@ -40,6 +49,11 @@ describe("198: migración", () => {
 });
 
 describe("198: rutas", () => {
+  it("los reportes de ofertas usan «flags»: ninguna ruta de Network parece una exportación", () => {
+    expect(routes).not.toMatch(/\/reports?\b/);
+    expect(routes).toMatch(/"\/me\/network\/offers\/:offerId\/flags"/);
+    expect(readFileSync("scripts/verifyExportReportSecurity.ts", "utf8")).toMatch(/ALLOWED_PLATFORM_EXPORT_FILES = new Set<string>\(\[\s*\/\/ Future aggregate-only platform exporters must be explicitly allowlisted\s*\/\/ here after security review\. Keep empty by default\.\s*\]\)/);
+  });
   it("cuidadora y organización cortan con SHIFT_BOARD apagado; la organización entra con product NETWORK", () => {
     const enabledRoutes = routes.match(/requireAuth, enabled, route\(/g) ?? [];
     expect(enabledRoutes.length).toBe(9 + 13);

@@ -10,8 +10,9 @@
 --     esté abierta. Requiere el consentimiento propio NETWORK_APPLICATIONS publicado (regla 196). Ley 300 y antecedentes
 --     nunca se incluyen. Los accesos 192 y las verificaciones 193 no cambian.
 --   * Contacto: solo con Network sin Care, la cuidadora decide al aceptar si comparte teléfono, correo o ambos.
---     Con Care y Network, al aceptar se une a la organización en ETNARA (membresía + rol WORKER); la contratación la
---     confirma la organización y el turno se asigna con el flujo actual de Care (SmartMatch no cambia).
+--     Con Care y Network, al aceptar da su consentimiento expreso (nada marcado) para unirse a la organización; la
+--     membresía (+ rol WORKER y relación de personal) se crea SOLO cuando la organización confirma la contratación, y el
+--     turno se asigna con el flujo actual de Care (SmartMatch no cambia).
 --   * Verificación de identidad de la organización por ETNARA Central, sin guardar copias: evidencia mínima (tipo,
 --     emisor, últimos 4, vencimiento), responsable, fecha, vigencia y revocación. Al vencer o revocarse, se pausan sus
 --     ofertas. «Identidad verificada» no es certificación oficial.
@@ -112,7 +113,8 @@ CREATE TABLE IF NOT EXISTS public.network_applications (
   accepted_at          timestamptz NULL,
   share_phone          boolean NOT NULL DEFAULT false,
   share_email          boolean NOT NULL DEFAULT false,
-  joined_organization  boolean NOT NULL DEFAULT false,
+  join_consent         boolean NOT NULL DEFAULT false,
+  join_consented_at    timestamptz NULL,
   hired_at             timestamptz NULL,
   hire_mode            text NULL CHECK (hire_mode IS NULL OR hire_mode IN ('IN_ETNARA', 'EXTERNAL')),
   decided_by_user_id   uuid NULL REFERENCES public.users(id),
@@ -122,7 +124,9 @@ CREATE TABLE IF NOT EXISTS public.network_applications (
   UNIQUE (offer_id, worker_id),
   CHECK ((status = 'HIRED') = (hired_at IS NOT NULL AND hire_mode IS NOT NULL)),
   CHECK (status NOT IN ('SELECTED', 'ACCEPTED', 'HIRED') OR (selected_at IS NOT NULL AND acceptance_deadline IS NOT NULL)),
-  CHECK (status NOT IN ('ACCEPTED', 'HIRED') OR accepted_at IS NOT NULL)
+  CHECK (status NOT IN ('ACCEPTED', 'HIRED') OR accepted_at IS NOT NULL),
+  CHECK (join_consent = (join_consented_at IS NOT NULL)),
+  CHECK (NOT (join_consent AND (share_phone OR share_email)))
 );
 CREATE INDEX IF NOT EXISTS network_applications_offer_idx ON public.network_applications (offer_id, status);
 CREATE INDEX IF NOT EXISTS network_applications_worker_idx ON public.network_applications (worker_id, status);
@@ -452,16 +456,17 @@ BEGIN
   IF v_expires <= now() THEN RAISE EXCEPTION 'NETWORK_OFFER_SCHEDULE_INVALID' USING ERRCODE = 'P0001'; END IF;
   UPDATE public.network_offers SET status = 'PUBLISHED', published_at = now(), expires_at = v_expires, updated_at = now() WHERE id = p_offer;
   PERFORM public.app_network_log(v_org, p_offer, NULL, 'OFFER_PUBLISHED');
-  -- Avisos opcionales de ofertas compatibles: solo a quien los pidió, por municipio y entorno (tope 500).
+  -- Avisos opcionales de ofertas compatibles: solo a quien los pidió (opportunity_alerts), por municipio preferido
+  -- (tope 500). No lee las demás preferencias de la 194 (entornos, empleo, periodos, urgencias, apertura): siguen sin
+  -- influir en nada fuera de la exportación (regla P4).
   INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
   SELECT NULL, w.user_id, 'NETWORK_OFFER_MATCH', 'network_offer', p_offer, 'in_app', 'pending'
     FROM public.caregiver_preferences cp
     JOIN public.workers w ON w.id = cp.worker_id
     JOIN public.users u ON u.id = w.user_id AND u.status = 'active'
     JOIN public.worker_professional_profiles pp ON pp.worker_id = w.id
-   WHERE cp.opportunity_alerts AND cp.open_to_opportunities
+   WHERE cp.opportunity_alerts
      AND o.municipality = ANY (cp.preferred_municipalities)
-     AND (cardinality(cp.care_settings) = 0 OR o.care_setting = ANY (cp.care_settings))
    LIMIT 500;
   RETURN v_expires;
 END $$;
@@ -526,7 +531,7 @@ END $$;
 -- Solicitudes de una oferta propia: datos profesionales de quien solicitó. Nunca teléfono, correo ni dirección.
 CREATE OR REPLACE FUNCTION public.app_network_org_applications(p_offer uuid)
 RETURNS TABLE (id uuid, status text, created_at timestamptz, selected_at timestamptz, acceptance_deadline timestamptz,
-               accepted_at timestamptz, hired_at timestamptz, hire_mode text, joined_organization boolean,
+               accepted_at timestamptz, hired_at timestamptz, hire_mode text, join_consent boolean,
                display_name text, residence_municipality text, headline_role text, experience_band text, languages text[],
                bio text, credentials_included integer, contact_shared boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
@@ -536,7 +541,7 @@ BEGIN
     RAISE EXCEPTION 'NETWORK_OFFER_NOT_FOUND' USING ERRCODE = 'P0002';
   END IF;
   RETURN QUERY
-  SELECT a.id, a.status, a.created_at, a.selected_at, a.acceptance_deadline, a.accepted_at, a.hired_at, a.hire_mode, a.joined_organization,
+  SELECT a.id, a.status, a.created_at, a.selected_at, a.acceptance_deadline, a.accepted_at, a.hired_at, a.hire_mode, a.join_consent,
          w.display_name, pp.residence_municipality, pp.headline_role, pp.experience_band, pp.languages, pp.bio,
          (SELECT count(*)::integer FROM public.network_application_credentials c WHERE c.application_id = a.id),
          (a.status IN ('ACCEPTED', 'HIRED') AND (a.share_phone OR a.share_email))
@@ -546,6 +551,17 @@ BEGIN
    WHERE a.offer_id = p_offer AND a.organization_id = v_org
    ORDER BY a.created_at;
 END $$;
+
+-- «Verificada» para Network: sí o no, sin detalles. Es una función de la cartera (app_wallet_*): solo ellas leen las
+-- tablas de la 193 (regla G2). Interna: app_runtime no la ejecuta.
+CREATE OR REPLACE FUNCTION public.app_wallet_org_credential_verified(p_org uuid, p_credential uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.caregiver_wallet_org_verifications v
+                  WHERE v.organization_id = p_org AND v.credential_id = p_credential AND v.decision = 'approved'
+                    AND public.app_wallet_verification_is_current(v.id))
+$$;
+REVOKE ALL ON FUNCTION public.app_wallet_org_credential_verified(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.app_wallet_org_credential_verified(uuid, uuid) FROM app_runtime;
 
 -- Lectura acotada y en vivo de las credenciales que la cuidadora incluyó: sin archivos, solo mientras la solicitud
 -- esté abierta, solo administración de la organización que publicó y solo si la credencial sigue siendo suya.
@@ -560,9 +576,7 @@ BEGIN
   END IF;
   RETURN QUERY
   SELECT t.code, t.name, cc.issuing_entity_name, cc.issued_at, cc.expires_at, cc.status,
-         EXISTS (SELECT 1 FROM public.caregiver_wallet_org_verifications v
-                  WHERE v.organization_id = v_org AND v.credential_id = cc.id AND v.decision = 'approved'
-                    AND public.app_wallet_verification_is_current(v.id))
+         public.app_wallet_org_credential_verified(v_org, cc.id)
     FROM public.network_applications a
     JOIN public.network_application_credentials nc ON nc.application_id = a.id
     JOIN public.caregiver_wallet_credentials cc ON cc.id = nc.credential_id AND cc.worker_id = a.worker_id
@@ -606,8 +620,9 @@ BEGIN
   RETURN (SELECT status FROM public.network_applications WHERE id = a.id);
 END $$;
 
--- Contratación confirmada. Con Care: la cuidadora ya se unió al aceptar (membresía activa) y el turno se asigna con el
--- flujo actual. Sin Care: «confirmada fuera de ETNARA»; ETNARA no gestiona esa relación laboral.
+-- Contratación confirmada. Con Care: aquí se crea la membresía (con el consentimiento expreso que la cuidadora dio al
+-- aceptar) y el turno se asigna con el flujo actual. Sin Care: «confirmada fuera de ETNARA»; ETNARA no gestiona esa
+-- relación laboral ni crea membresía.
 CREATE OR REPLACE FUNCTION public.app_network_org_confirm_hire(p_application uuid)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -616,6 +631,7 @@ DECLARE
   o record;
   v_mode text;
   v_hired integer;
+  v_om uuid;
   r record;
 BEGIN
   SELECT * INTO a FROM public.network_applications WHERE id = p_application AND organization_id = v_org;
@@ -624,13 +640,20 @@ BEGIN
   SELECT * INTO a FROM public.network_applications WHERE id = p_application FOR UPDATE;
   IF a.status <> 'ACCEPTED' THEN RAISE EXCEPTION 'NETWORK_APPLICATION_STATE' USING ERRCODE = 'P0001'; END IF;
   IF public.app_org_has_product(v_org, 'CARE') THEN
-    IF NOT EXISTS (SELECT 1 FROM public.organization_worker_memberships owm
-                    JOIN public.organization_memberships om ON om.user_id = a.user_id AND om.organization_id = v_org AND om.status = 'active'
-                   WHERE owm.worker_id = a.worker_id AND owm.organization_id = v_org AND owm.status = 'active') THEN
-      RAISE EXCEPTION 'NETWORK_MEMBERSHIP_REQUIRED' USING ERRCODE = 'P0001';
-    END IF;
-    UPDATE public.organization_worker_memberships SET hired_at = COALESCE(hired_at, now()), updated_at = now()
-     WHERE worker_id = a.worker_id AND organization_id = v_org;
+    -- La membresía se crea aquí, al confirmar la contratación, y solo con el consentimiento expreso que la cuidadora dio
+    -- al aceptar. Si ya era personal activo de la organización, se reutiliza.
+    IF NOT a.join_consent THEN RAISE EXCEPTION 'NETWORK_JOIN_CONSENT_REQUIRED' USING ERRCODE = 'P0001'; END IF;
+    INSERT INTO public.organization_memberships (user_id, organization_id, status)
+    VALUES (a.user_id, v_org, 'active')
+    ON CONFLICT (user_id, organization_id) DO UPDATE SET status = 'active', revoked_at = NULL, updated_at = now()
+    RETURNING id INTO v_om;
+    INSERT INTO public.user_roles (organization_membership_id, organization_id, role_id)
+    SELECT v_om, v_org, rl.id FROM public.roles rl WHERE rl.code = 'WORKER'
+    ON CONFLICT (organization_membership_id, role_id) DO NOTHING;
+    INSERT INTO public.organization_worker_memberships (worker_id, organization_id, internal_role, status, hired_at)
+    VALUES (a.worker_id, v_org, o.role, 'active', now())
+    ON CONFLICT (worker_id, organization_id) DO UPDATE
+      SET status = 'active', ended_at = NULL, hired_at = COALESCE(organization_worker_memberships.hired_at, now()), updated_at = now();
     v_mode := 'IN_ETNARA';
   ELSE
     v_mode := 'EXTERNAL';
@@ -776,7 +799,8 @@ BEGIN
 END $$;
 
 -- Aceptar o rechazar una selección, antes del plazo (48 h como máximo y nunca después del inicio).
--- Con Care y Network: aceptar exige unirse a la organización en ETNARA (consentimiento expreso, nada marcado).
+-- Con Care y Network: aceptar exige el consentimiento expreso para unirse a la organización (nada marcado). No crea
+-- ninguna membresía: eso ocurre solo si la organización confirma la contratación.
 -- Sin Care: decide si comparte teléfono, correo o ambos (nada marcado). Nunca ambas cosas.
 CREATE OR REPLACE FUNCTION public.app_network_cg_respond(p_application uuid, p_accept boolean, p_share_phone boolean,
   p_share_email boolean, p_join_organization boolean)
@@ -787,7 +811,6 @@ DECLARE
   a record;
   o record;
   v_care boolean;
-  v_om uuid;
 BEGIN
   SELECT * INTO a FROM public.network_applications WHERE id = p_application AND worker_id = v_worker;
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
@@ -806,25 +829,15 @@ BEGIN
   IF v_care THEN
     IF NOT COALESCE(p_join_organization, false) THEN RAISE EXCEPTION 'NETWORK_JOIN_REQUIRED' USING ERRCODE = 'P0001'; END IF;
     IF COALESCE(p_share_phone, false) OR COALESCE(p_share_email, false) THEN RAISE EXCEPTION 'NETWORK_CONTACT_NOT_APPLICABLE' USING ERRCODE = 'P0001'; END IF;
-    -- Se une a la organización en ETNARA con su propia cuenta: membresía, rol WORKER y relación de personal activas.
-    INSERT INTO public.organization_memberships (user_id, organization_id, status)
-    VALUES (v_uid, a.organization_id, 'active')
-    ON CONFLICT (user_id, organization_id) DO UPDATE SET status = 'active', revoked_at = NULL, updated_at = now()
-    RETURNING id INTO v_om;
-    INSERT INTO public.user_roles (organization_membership_id, organization_id, role_id)
-    SELECT v_om, a.organization_id, r.id FROM public.roles r WHERE r.code = 'WORKER'
-    ON CONFLICT (organization_membership_id, role_id) DO NOTHING;
-    INSERT INTO public.organization_worker_memberships (worker_id, organization_id, internal_role, status)
-    VALUES (v_worker, a.organization_id, o.role, 'active')
-    ON CONFLICT (worker_id, organization_id) DO UPDATE SET status = 'active', ended_at = NULL, updated_at = now();
   ELSIF COALESCE(p_join_organization, false) THEN
     RAISE EXCEPTION 'NETWORK_JOIN_NOT_APPLICABLE' USING ERRCODE = 'P0001';
   END IF;
-  UPDATE public.network_applications SET status = 'ACCEPTED', accepted_at = now(), joined_organization = v_care,
+  UPDATE public.network_applications SET status = 'ACCEPTED', accepted_at = now(), join_consent = v_care,
+         join_consented_at = CASE WHEN v_care THEN now() END,
          share_phone = (NOT v_care AND COALESCE(p_share_phone, false)), share_email = (NOT v_care AND COALESCE(p_share_email, false)),
          updated_at = now()
    WHERE id = a.id;
-  PERFORM public.app_network_log(a.organization_id, a.offer_id, a.id, CASE WHEN v_care THEN 'APPLICATION_ACCEPTED_JOINED' ELSE 'APPLICATION_ACCEPTED' END);
+  PERFORM public.app_network_log(a.organization_id, a.offer_id, a.id, CASE WHEN v_care THEN 'APPLICATION_ACCEPTED_JOIN_CONSENT' ELSE 'APPLICATION_ACCEPTED' END);
   PERFORM public.app_network_notify_admins(a.organization_id, 'NETWORK_APPLICATION_ACCEPTED', 'network_application', a.id);
   RETURN 'ACCEPTED';
 END $$;
