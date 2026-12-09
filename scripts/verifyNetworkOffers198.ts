@@ -241,10 +241,12 @@ async function main() {
   const credsN = await call("GET", `/organizations/${N}/network/applications/${app1}/credentials`, tN);
   const noticeA = (await q<{ n: string }>(`SELECT count(*) n FROM notifications WHERE user_id = $1 AND notification_type = 'NETWORK_APPLICATION_RECEIVED'`, [adminA.id])).rows[0].n;
   const ap1Body = JSON.stringify(appsA.body);
-  check("O1. La organización ve el perfil profesional (sin teléfono, correo ni dirección) y lee en vivo la credencial incluida, sin archivos; otra organización no; no se crean accesos 192",
+  check("O1. La organización ve el perfil profesional (sin teléfono, correo ni dirección) y lee en vivo la credencial incluida: solo tipo, emisor, fechas, estado y «verificada» sí/no (sin archivos, concesiones, notas ni quién verificó); otra organización no; no se crean accesos 192",
     appsA.status === 200 && appsA.body.items?.[0]?.displayName === "Ana Ficticia" && !ap1Body.includes("@") && !ap1Body.includes("787555")
       && credsA.status === 200 && credsA.body.items?.length === 1 && credsA.body.items[0].credentialTypeCode === "CPR" && credsA.body.items[0].issuingEntityName === "Cruz Roja"
-      && !JSON.stringify(credsA.body).match(/file|storage|sha256|url/i) && credsN.status === 404 && grantsCreated === "0" && noticeA === "1",
+      && !JSON.stringify(credsA.body).match(/file|storage|sha256|url|grant|note|snap|verified_?by_?(name|user)/i)
+      && JSON.stringify(Object.keys(credsA.body.items[0]).sort()) === JSON.stringify(["credentialTypeCode", "credentialTypeName", "expiresAt", "issuedAt", "issuingEntityName", "status", "verifiedByOrganization"])
+      && credsA.body.items[0].verifiedByOrganization === false && credsN.status === 404 && grantsCreated === "0" && noticeA === "1",
     [appsA.status, credsA.body, credsN.status, grantsCreated, noticeA]);
   await call("PUT", "/platform/network/settings", tC, { maxActiveOffersPerOrg: 30, maxActiveApplicationsPerCaregiver: 1, reportPauseThreshold: 3 });
   const lim2a = await call("POST", `/me/network/offers/${o2}/applications`, tAna, {});
@@ -342,6 +344,47 @@ async function main() {
   const crossRespond = await call("POST", `/me/network/applications/${apN}/respond`, tCora, { accept: false });
   check("X1. Una organización no ve ni decide sobre ofertas o solicitudes de otra; una cuidadora no toca solicitudes ajenas",
     [crossOffer, crossApps, crossDecide, crossWithdraw, crossRespond].every((r) => r.status === 404), [crossOffer.status, crossApps.status, crossDecide.status, crossWithdraw.status, crossRespond.status]);
+
+  // --- Contratación atómica bajo concurrencia (Care y Network) -----------------------------------------------------
+  {
+    const fay = await caregiver("fay", "Fay Ficticia"); const tFay = await login(fay.email);
+    const o5 = (await call("POST", `/organizations/${A}/network/offers`, tA, offerBody({ title: "Oferta concurrente uno", seats: 2 }))).body.id as string;
+    const o6 = (await call("POST", `/organizations/${A}/network/offers`, tA, offerBody({ title: "Oferta concurrente dos", seats: 1, startsAt: day(4, 8), endsAt: day(4, 16) }))).body.id as string;
+    await call("POST", `/organizations/${A}/network/offers/${o5}/publish`, tA, {}); await call("POST", `/organizations/${A}/network/offers/${o6}/publish`, tA, {});
+    const a5 = (await call("POST", `/me/network/offers/${o5}/applications`, tFay, {})).body.id as string;
+    const a6 = (await call("POST", `/me/network/offers/${o6}/applications`, tFay, {})).body.id as string;
+    for (const a of [a5, a6]) {
+      await call("POST", `/organizations/${A}/network/applications/${a}/decision`, tA, { action: "SELECT" });
+      await call("POST", `/me/network/applications/${a}/respond`, tFay, { accept: true, joinOrganization: true });
+    }
+    const hires = await Promise.all([a5, a5, a5, a6, a6, a6].map((a) => call("POST", `/organizations/${A}/network/applications/${a}/hire`, tA)));
+    const rowsHire = (await q<{ om: string; roles: string; owm: string; hired5: string; hired6: string }>(`SELECT
+        (SELECT count(*) FROM organization_memberships WHERE user_id = $1 AND organization_id = $3)::text om,
+        (SELECT count(*) FROM user_roles ur JOIN organization_memberships m ON m.id = ur.organization_membership_id JOIN roles r ON r.id = ur.role_id
+          WHERE m.user_id = $1 AND m.organization_id = $3 AND r.code = 'WORKER')::text roles,
+        (SELECT count(*) FROM organization_worker_memberships WHERE worker_id = $2 AND organization_id = $3)::text owm,
+        (SELECT status FROM network_applications WHERE id = $4) hired5, (SELECT status FROM network_applications WHERE id = $5) hired6`, [fay.id, fay.worker, A, a5, a6])).rows[0];
+    const ok5 = hires.slice(0, 3).filter((r) => r.status === 200).length, ok6 = hires.slice(3).filter((r) => r.status === 200).length;
+    check("O7. 6 confirmaciones simultáneas (3 por solicitud, misma persona en 2 ofertas): exactamente 1 por solicitud; 1 membresía, 1 rol WORKER y 1 relación de personal; las demás 409 sin efectos",
+      ok5 === 1 && ok6 === 1 && hires.filter((r) => r.status === 409 && r.body.error === "NETWORK_APPLICATION_STATE").length === 4
+        && rowsHire.om === "1" && rowsHire.roles === "1" && rowsHire.owm === "1" && rowsHire.hired5 === "HIRED" && rowsHire.hired6 === "HIRED",
+      [hires.map((r) => r.status), rowsHire]);
+    // Atomicidad: si una pieza falla, no queda nada a medias (la membresía, el rol y el personal se deshacen con la transacción).
+    const gina = await caregiver("gina", "Gina Ficticia"); const tGina = await login(gina.email);
+    const a7 = (await call("POST", `/me/network/offers/${o5}/applications`, tGina, {})).body.id as string;
+    await call("POST", `/organizations/${A}/network/applications/${a7}/decision`, tA, { action: "SELECT" });
+    await call("POST", `/me/network/applications/${a7}/respond`, tGina, { accept: true, joinOrganization: true });
+      await q(`CREATE OR REPLACE FUNCTION public.zz_test_198_fail_owm() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'TEST_198_FORCED_FAILURE'; END $f$`);
+    await q(`CREATE TRIGGER zz_test_198_fail_owm BEFORE INSERT ON organization_worker_memberships FOR EACH ROW WHEN (NEW.worker_id = '${gina.worker}') EXECUTE FUNCTION public.zz_test_198_fail_owm()`);
+    const failHire = await call("POST", `/organizations/${A}/network/applications/${a7}/hire`, tA);
+    await q(`DROP TRIGGER zz_test_198_fail_owm ON organization_worker_memberships`); await q(`DROP FUNCTION public.zz_test_198_fail_owm()`);
+    const leftovers = (await q<{ om: string; st: string }>(`SELECT (SELECT count(*) FROM organization_memberships WHERE user_id = $1 AND organization_id = $2)::text om,
+        (SELECT status FROM network_applications WHERE id = $3) st`, [gina.id, A, a7])).rows[0];
+    const errIdx = errors500.findIndex((e) => e.includes("/hire"));
+    if (failHire.status === 500 && errIdx >= 0) errors500.splice(errIdx, 1); // fallo forzado a propósito: no cuenta para Z2
+    check("O8. Atómica: un fallo forzado al crear la relación de personal deshace todo (sin membresía ni rol, la solicitud sigue ACCEPTED)",
+      failHire.status === 500 && leftovers.om === "0" && leftovers.st === "ACCEPTED", [failHire.status, leftovers]);
+  }
 
   // --- Reportes ----------------------------------------------------------------------------------------------------------
   const o3 = (await call("POST", `/organizations/${A}/network/offers`, tA, offerBody({ title: "Oferta para reportar" }))).body.id as string;
