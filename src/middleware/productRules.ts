@@ -4,7 +4,7 @@ import { gatePathCandidates } from "./gatePath.js";
  * 197 · ETNARA Network N0: rutas de organización que SÍ responden a una organización sin Care (solo Network).
  * Es una lista PERMITIDA: cualquier otra ruta /organizations/:id/* queda cerrada para esa organización, incluidas
  * las rutas de Care que se añadan en el futuro (cerrado por defecto). Puro: lo usa productGate.
- * N1 añadirá aquí las rutas de ofertas de trabajo. Cada entrada nueva necesita su prueba en el inventario de rutas.
+ * N1 (198) añadió las rutas de Network. Cada entrada nueva necesita su prueba en el inventario de rutas.
  */
 const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const ORG_PREFIX = new RegExp(`^/organizations/(${UUID})(?:/|$)`, "i");
@@ -13,6 +13,9 @@ export const NETWORK_ONLY_ALLOWED: ReadonlyArray<{ pattern: RegExp; methods: rea
   { pattern: new RegExp(`^/organizations/${UUID}/team$`, "i"), methods: ["GET", "HEAD"], why: "ver a las personas de administración" },
   { pattern: new RegExp(`^/organizations/${UUID}/team/invitations$`, "i"), methods: ["POST"], why: "invitar administración (solo ORGANIZATION_ADMIN)" },
   { pattern: new RegExp(`^/organizations/${UUID}/team/invitations/${UUID}/revoke$`, "i"), methods: ["POST"], why: "revocar una invitación" },
+  // 198 · N1: ETNARA Network (ofertas, solicitudes, identidad). Cada ruta exige además Network en withTenantContext.
+  { pattern: new RegExp(`^/organizations/${UUID}/network/(identity|offers|offers/${UUID}|offers/${UUID}/(publish|resume|close|applications)|applications/${UUID}/(credentials|decision|hire|contact))$`, "i"),
+    methods: ["GET", "HEAD", "POST", "PUT"], why: "ETNARA Network" },
 ];
 
 /** La organización de una ruta /organizations/:id/*, en minúsculas; null si no es una ruta de organización. */

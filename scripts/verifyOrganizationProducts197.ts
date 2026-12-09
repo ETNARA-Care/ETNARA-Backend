@@ -176,9 +176,14 @@ async function main() {
   const filler = randomUUID();
   const concrete = (p: string, o: string) => { let n = 0; return p.replace(/:[A-Za-z]+/g, () => (n++ === 0 ? o : filler)); };
   const ALLOWED = new Set(["GET /organizations/:organizationId/team", "POST /organizations/:organizationId/team/invitations", "POST /organizations/:organizationId/team/invitations/:invitationId/revoke"]);
+  // B8 (R3 de 198): lista exacta de las 13 rutas de Network abiertas a organizaciones sin Care; cualquier otra ruta nueva bajo /network/ se comprueba como el resto.
+  const NETWORK_ROUTES = new Set(["GET /organizations/:organizationId/network/identity", "GET /organizations/:organizationId/network/offers", "POST /organizations/:organizationId/network/offers", "GET /organizations/:organizationId/network/offers/:offerId", "PUT /organizations/:organizationId/network/offers/:offerId", "POST /organizations/:organizationId/network/offers/:offerId/publish", "POST /organizations/:organizationId/network/offers/:offerId/resume", "POST /organizations/:organizationId/network/offers/:offerId/close", "GET /organizations/:organizationId/network/offers/:offerId/applications", "GET /organizations/:organizationId/network/applications/:applicationId/credentials", "POST /organizations/:organizationId/network/applications/:applicationId/decision", "POST /organizations/:organizationId/network/applications/:applicationId/hire", "GET /organizations/:organizationId/network/applications/:applicationId/contact"]);
+  const isNetwork = (r: string) => NETWORK_ROUTES.has(r);
+  check("H0. Las rutas de Network abiertas sin Care son exactamente las 13 previstas", orgRoutes.filter((r) => r.split(" ")[1].startsWith("/organizations/:organizationId/network/")).every(isNetwork) && [...NETWORK_ROUTES].every((r) => orgRoutes.includes(r)), orgRoutes.filter((r) => r.includes("/network/") && !isNetwork(r)));
   const leaks: string[] = []; const outsiders: string[] = []; const anon: string[] = [];
   for (const r of orgRoutes) {
     if (ALLOWED.has(r)) continue;
+    if (isNetwork(r)) continue; // 198: las 13 rutas de Network abiertas sin Care; las cubre verifyNetworkOffers198
     const [m, p] = r.split(" ");
     const asAdmin = await call(m, concrete(p, A), tA, m === "GET" ? undefined : {});
     if (!(asAdmin.status === 403 && asAdmin.body.error === "PRODUCT_NOT_AVAILABLE")) leaks.push(`${r} → ${asAdmin.status} ${asAdmin.body.error ?? ""}`);
@@ -188,7 +193,7 @@ async function main() {
     const moduleOff = /\/(contracts|role-terms)(\/|$)/.test(r) && noToken.status === 404; // 152: módulo contractual apagado responde 404 antes de autenticar (comportamiento previo)
     if (noToken.status !== 401 && !moduleOff) anon.push(`${r} → ${noToken.status}`);
   }
-  check(`H1. Organización sin Care (con residentes, personal y familia): las ${orgRoutes.length - ALLOWED.size} rutas de organización restantes responden 403 PRODUCT_NOT_AVAILABLE a su administración`,
+  check(`H1. Organización sin Care (con residentes, personal y familia): las ${orgRoutes.filter((r) => !isNetwork(r)).length - ALLOWED.size} rutas de organización restantes (las de Network, 198, aparte) responden 403 PRODUCT_NOT_AVAILABLE a su administración`,
     leaks.length === 0 && orgRoutes.length > 300, leaks.slice(0, 10));
   check("H2. A quien no es miembro, el 403 de siempre (no revela qué productos tiene la organización)", outsiders.length === 0, outsiders.slice(0, 10));
   check("H3. Sin token, cada ruta responde su propio 401 (o el 404 previo del módulo contractual apagado)", anon.length === 0, anon.slice(0, 10));
