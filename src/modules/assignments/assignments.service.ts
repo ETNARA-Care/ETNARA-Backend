@@ -216,7 +216,7 @@ export async function createAssignment(
 /**
  * 9-dic-2026 · 500 intermitente al asignar (causa raíz). La elegibilidad se evalúa al principio de la transacción; si
  * una revocación de la concesión de la cartera se confirma entre esa evaluación y el registro de la base de la
- * asignación, app_wallet_record_assignment_basis (193) vuelve a comprobar, ve la verificación ya invalidada y lanza
+ * asignación, la función de registro de la base (193) vuelve a comprobar, ve la verificación ya invalidada y lanza
  * WALLET_BASIS_INVALID. La base no queda apoyada en una verificación revocada (correcto), pero la ruta respondía 500.
  * Ahora es el mismo resultado que si la revocación hubiera llegado antes: la persona no es elegible (409), y la
  * transacción se deshace entera (ni asignación ni base).
