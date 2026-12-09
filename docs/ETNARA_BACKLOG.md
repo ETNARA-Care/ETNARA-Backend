@@ -12,10 +12,15 @@
 - Status: **Plan y maquetas presentados (8-dic-2026); implementación NO autorizada.** Plan: https://claude.ai/artifact/TUq8xeJKatXRTMjQNSWmso
 - 4 PR: N1 backend (migración 197: ofertas, solicitudes, límites configurables, identidad verificada de la organización, elección con bloqueo, avisos), N2 cuidadora, N3 portal administrativo, N4 ETNARA Central. Unas 11 jornadas (con N0: productos por organización). Sin infraestructura nueva.
 - Ajustes del 8-dic (17:25) incorporados al plan: verificación de organizaciones con evidencias y revocación, Wallet intacta (referencias con lectura acotada y consentimiento propio), selección ≠ contratación confirmada, dirección tras la incorporación, reportes, aviso de remuneración. 9 jornadas.
-- Fase 1 consolidada (8-dic, 18:14). **N0 (197) en PR #332, borrador, verificado (27/27); aprobado en lo conceptual; falta el respaldo de volumen (cuota llena) y la aprobación para fusionar.** N1 usará la 198 y no comienza sin aprobación.
+- Fase 1 consolidada (8-dic, 18:14). **N0 (197) DESPLEGADO** (PR #332, merge a6ff081, despliegue 0b2716b8, 9-dic 02:15 UTC). Todas las organizaciones con Care y sin Network; interruptores apagados. **Siguiente: N1 (198), solo con autorización de Rafa.** N1 usará la 198 y no comienza sin aprobación.
 - Decisión 8-dic (17:44): Network con o sin Care (care_enabled/network_enabled por organización, puerta de productos cerrada por defecto, modo solo Network). Nuevo N0 antes de N1; 5 PR; ~11 jornadas. Impacto presentado; pendiente de aprobación.
 - Fase 2 (solo documentada): ETNARA Plus, suscripciones integradas, pagos o nómina externos, prevención de impagos, evaluación legal y financiera. No implementar.
 - Bloqueantes de activación: consulta legal (Ley 417-1947), consentimiento para solicitudes, y textos de ETNARA Network publicados; registro de cuidadoras encendido; respaldo cifrado previo; pruebas de seguridad; al menos una organización verificada.
+### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
+- Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
+- Alcance propuesto: una foto opcional en Perfil → Datos; cambiar/borrar; incluida en «Descargar mis datos»; privada (solo su dueña). Compartirla con organizaciones requeriría aprobación aparte y consentimiento, como la Wallet.
+- Seguridad propuesta: recodificación en el servidor (sin EXIF/GPS ni contenido oculto), JPEG/PNG/HEIC ≤ 5 MB a 512×512, bucket privado existente, lectura solo por el backend con sesión (nunca URL pública), RLS, auditoría y borrado completo al borrar o cerrar la cuenta. Antivirus como pendiente antes de activar. Interruptor propio apagado.
+- Costo: sin infraestructura nueva.
 
 ### PERFIL-PRO-194 — ETNARA Perfil Profesional · PR 4: registro y perfil profesional del cuidador (interfaz)
 

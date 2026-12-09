@@ -40,7 +40,7 @@ export async function residentialGate(req: Request, res: Response, next: NextFun
   }
   let residential: boolean;
   try {
-    residential = await withTenantContext({ userId, organizationId: route.organizationId }, async (trx) => {
+    residential = await withTenantContext({ userId, organizationId: route.organizationId, product: "ANY" }, async (trx) => {
       const r = await sql<{ residential: boolean }>`SELECT public.app_org_is_residential(${route.organizationId}::uuid) AS residential`.execute(trx);
       return r.rows[0]?.residential === true;
     });

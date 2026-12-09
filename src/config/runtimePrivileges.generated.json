@@ -391,6 +391,9 @@
       "INSERT",
       "SELECT"
     ],
+    "organization_product_events": [
+      "SELECT"
+    ],
     "organization_settings": [
       "INSERT"
     ],
@@ -691,6 +694,7 @@
     "app_billing_live_claims",
     "app_can_close_serious_incidents",
     "app_can_review_shift_reports",
+    "app_caregiver_approved_legal_url",
     "app_caregiver_approved_legal_version",
     "app_caregiver_export_my_data",
     "app_caregiver_profile_create_existing",
@@ -750,7 +754,9 @@
     "app_org_admin_gap_notify",
     "app_org_admin_invitation_is_independent",
     "app_org_billing_enabled",
+    "app_org_care_pending_operations",
     "app_org_feature_enabled",
+    "app_org_has_product",
     "app_org_is_independent",
     "app_org_is_residential",
     "app_photo_agency_mode",
@@ -792,6 +798,7 @@
     "app_platform_org_has_legal_holds",
     "app_platform_residential_active_residents",
     "app_platform_set_modality",
+    "app_platform_set_organization_products",
     "app_precheck_activity_photo",
     "app_profile_owner_worker_id",
     "app_progress_coverage_campaign_after_response",

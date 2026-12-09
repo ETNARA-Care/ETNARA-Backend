@@ -914,6 +914,24 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 195 caregiver_availability_slots
 
+      - name: PostgreSQL 196 rollback (no published legal URL column or rule, schema identical to 195, every row unchanged, re-apply, idempotent; the 190 and 194 verifiers cover "no approval without a published document")
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 196 caregiver_legal_document_versions
+
+      - name: PostgreSQL 197 Care/Network product independence N0 (existing organizations keep Care and no Network; only ETNARA Central changes products through an audited function, append-only history; independents always Care-only; an organization without Care that still holds residents, staff and family gets 403 PRODUCT_NOT_AVAILABLE on every Care route by HTTP and in withTenantContext without the gate; only team view, admin invitation and revoke stay open; non-members keep the usual 403; Care organizations unchanged; re-enabling Care restores data; gate cost; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyOrganizationProducts197.ts
+
+      - name: PostgreSQL 197 rollback (refuses without confirmation if any organization lost Care or has Network; schema identical to 196, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 197
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci

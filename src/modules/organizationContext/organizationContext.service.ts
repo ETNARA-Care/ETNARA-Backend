@@ -27,6 +27,8 @@ export interface MeResult {
     roles: string[];
     /** Pilot features enabled for this agency (108, 115, 118): "SMARTMATCH", "EN_CAMINO", "ACTIVITY_PHOTOS", "FINANZAS". */
     features: string[];
+    /** 197: productos de ETNARA que tiene la organización ("CARE", "NETWORK"); ETNARA Central los controla por separado. */
+    products: Array<"CARE" | "NETWORK">;
   }>;
 }
 
@@ -51,6 +53,8 @@ export async function getMe(userId: string): Promise<MeResult> {
       membership_status: string;
       role_code: string | null;
       features: string[] | null;
+      care_enabled: boolean;
+      network_enabled: boolean;
     }>`
       SELECT
         o.id AS organization_id,
@@ -58,13 +62,17 @@ export async function getMe(userId: string): Promise<MeResult> {
         o.organization_type,
         om.status AS membership_status,
         r.code AS role_code,
-        app_my_org_features(o.id) AS features
+        app_my_org_features(o.id) AS features,
+        o.care_enabled,
+        o.network_enabled
       FROM organization_memberships om
       JOIN organizations o ON o.id = om.organization_id
       LEFT JOIN user_roles ur ON ur.organization_membership_id = om.id
       LEFT JOIN roles r ON r.id = ur.role_id
       WHERE om.user_id = ${userId} AND om.status = 'active'
         AND o.status IN ('active', 'trial') AND o.archived_at IS NULL
+        -- 197: sin Care, la organización solo existe para su administración (Network); personal y familia no la ven.
+        AND (o.care_enabled OR r.code = 'ORGANIZATION_ADMIN')
         AND (
           r.code IS NULL
           OR r.code NOT IN ('WORKER', 'FAMILY')
@@ -84,6 +92,7 @@ export async function getMe(userId: string): Promise<MeResult> {
           membershipStatus: row.membership_status,
           roles: [],
           features: row.features ?? [],
+          products: [...(row.care_enabled ? ["CARE" as const] : []), ...(row.network_enabled ? ["NETWORK" as const] : [])],
         });
       }
       if (row.role_code) byOrg.get(row.organization_id)!.roles.push(row.role_code);
@@ -151,11 +160,21 @@ export async function validateOrganizationSelection(userId: string, organization
   const organizationId = parsedOrgId.data;
 
   try {
-    return await withTenantContext({ userId, organizationId }, async (trx) => {
-      const result = await sql<{ id: string; name: string; organization_type: string }>`
-        SELECT id, name, organization_type FROM organizations WHERE id = ${organizationId} LIMIT 1
+    return await withTenantContext({ userId, organizationId, product: "ANY" }, async (trx) => {
+      const result = await sql<{ id: string; name: string; organization_type: string; care_enabled: boolean }>`
+        SELECT id, name, organization_type, care_enabled FROM organizations WHERE id = ${organizationId} LIMIT 1
       `.execute(trx);
-      return result.rows[0];
+      const row = result.rows[0];
+      // 197: igual que /me — sin Care, solo la administración puede elegir la organización (sesiones existentes incluidas).
+      if (row && !row.care_enabled) {
+        const admin = await sql<{ ok: boolean }>`
+          SELECT EXISTS (SELECT 1 FROM organization_memberships om JOIN user_roles ur ON ur.organization_membership_id = om.id
+            JOIN roles r ON r.id = ur.role_id
+            WHERE om.user_id = ${userId} AND om.organization_id = ${organizationId} AND om.status = 'active' AND r.code = 'ORGANIZATION_ADMIN') AS ok
+        `.execute(trx);
+        if (!admin.rows[0]?.ok) throw new OrganizationAccessDeniedError();
+      }
+      return row ? { id: row.id, name: row.name, organization_type: row.organization_type } : row;
     });
   } catch (err) {
     if (err instanceof MembershipNotActiveError) throw new OrganizationAccessDeniedError();

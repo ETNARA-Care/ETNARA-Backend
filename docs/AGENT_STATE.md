@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-08/09 — Ventana controlada: 196 (#320), PR 4 (FE #324), PR 5 Wallet (FE #329) y N0 197 (#332) desplegados
+- Autorizado por Rafa (21:18); él aprobó y fusionó cada PR. Respaldo previo: volumen 8abc02f5-0532-471a-a25d-56d5f664341a (01:15 UTC) + PITR; 5 respaldos cifrados verificados intactos (01:13 UTC).
+- Backend #320 → merge 2c9cda5, despliegue d9cf54c8 (01:27 UTC), SUCCESS. preDeploy: OK 196 (su comprobación final exige todos los interruptores de plataforma apagados). app_runtime restringido; 192 tablas, 185 con RLS; 336 permisos y 227 funciones, nada faltante. Anterior: 809690cc.
+- Frontend #324 (PR 4) → merge b23bb2e; antes se integró main (conflicto solo en RootRedirect: BrandSplash + espera del destino sin organización). Pages: CI y despliegue PASS.
+- Frontend #329 (PR 5 Wallet) → merge 6d0538a; se cerró el espejo #335 y se apuntó a main (sin cambios de código). Pages: CI y despliegue PASS.
+- Backend #332 (N0) → merge a6ff081, despliegue 0b2716b8 (02:15 UTC), SUCCESS. preDeploy: OK 197; su comprobación final (falla cerrada) confirmó que toda organización existente conserva Care y no tiene Network, privilegios exactos y disparadores presentes. app_runtime restringido; 193 tablas, 186 con RLS (+organization_product_events); 337 permisos y 230 funciones (+3), nada faltante. Anterior: d9cf54c8. CI del PR: 150/150 (197 27/27, rollbacks 196/197 4/4, 193 63/63).
+- Después: /health/db ok; 0 respuestas 5xx (683 en la última hora); legal-versions 404 (registro apagado); rutas nuevas sin sesión 401 (incluida /platform/organizations/:id/products); base 2/500 conexiones, 0 bloqueos/deadlocks, disco 21 %; PITR activo; 10/10 respaldos de volumen.
+- Interruptores: todos apagados. N1 NO comenzado (espera autorización). Pendiente aparte: ESTAB-193-K3 (mapear WALLET_BASIS_INVALID a 409), frontend #327 (react-router-dom, avisos altos ya existentes en producción).
+
 ## 2026-12-08 — ETNARA Network · N0 (197) listo para revisión, sin fusionar
 - Rafa consolidó la Fase 1 (18:14): perfil profesional gratuito, Wallet, ofertas con remuneración visible obligatoria, búsqueda por municipio/horario/disponibilidad, solicitudes, selección/aceptación/rechazo, notificaciones básicas, verificación de identidad de la organización, reportes de ofertas sospechosas y controles en Central. Solo autorizó N0.
 - Decisiones confirmadas: aceptación en máx. 48 h y nunca después del inicio del turno (plaza liberada al rechazar o sin respuesta; un solo tipo de plazo); pausa temporal con 3 reportes pendientes de cuentas distintas y verificadas (Central puede intervenir antes); verificación sin guardar copias salvo obligación legal (evidencia mínima, responsable, fecha, vigencia, revocación); contacto compartido voluntariamente al aceptar una selección externa, nada premarcado; varias administraciones por invitación, sin supervisión en solo Network.
@@ -24,6 +33,11 @@
 - Permisos: puerta de productos cerrada por defecto (toda ruta /organizations/:org/* → 403 PRODUCT_NOT_AVAILABLE para una organización sin Care, salvo lista permitida de Network) + prueba de inventario de rutas. Ninguna organización actual cambia. Navegación: modo «ETNARA Network» en el portal administrativo para solo Network; grupo Network dentro de Care; interruptores Care/Network y «Crear organización solo Network» en Central.
 - Impacto: N0 nuevo (productos + puerta, parte de la 197, riesgo medio), 5 PR, ~11 jornadas (antes 9), sin infraestructura ni costos; un texto legal más (términos de Network sin Care). ETNARA Plus, precios, suscripciones integradas y pagos siguen solo en la Fase 2. Sin implementar hasta aprobación.
 - Autorizado SOLO el plan y las maquetas: no implementar, fusionar, desplegar ni encender interruptores.
+## 2026-12-08 — 196 · ningún consentimiento sin documento publicado (rama claude/196-legales-publicados, sobre la 195)
+
+- Pedido por Rafa: no completar el registro ni aceptar consentimientos si el documento legal no está publicado. 196 añade published_url (https) a caregiver_legal_document_versions y el CHECK «aprobada ⇒ publicada»; como TODA aceptación exige la versión vigente aprobada, ninguna puede aceptarse sin documento publicado (registro, alta desde cuenta, novedades, cartera). app_caregiver_approved_legal_url(kind) da la dirección; las rutas legal-versions la devuelven (termsUrl, privacyUrl, marketingUrl).
+- Falla cerrada si ya hubiera versiones aprobadas (hoy ninguna). Pruebas: 190 59/59, 194 30/30, 192 60/60, 193 63/63, rollback 196 y 195 4/4, unitarias 1056, manifiesto +1 función, guardia de exportaciones OK.
+- Foto de perfil: documentada en el backlog como mejora futura (PERFIL-PRO-FOTO), sin implementar.
 
 ## 2026-12-08 — 195 · disponibilidad de 21 franjas (rama claude/195-disponibilidad-21-franjas, PR en revisión)
 

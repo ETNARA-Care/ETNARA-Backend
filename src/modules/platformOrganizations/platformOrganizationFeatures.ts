@@ -142,13 +142,54 @@ export async function designateBillingManager(userId: string, organizationId: st
   });
 }
 
+/**
+ * 197 · ETNARA Network N0: productos de la organización (Care y Network), independientes entre sí. Solo ETNARA Central
+ * los lee o los cambia; cada cambio exige un motivo y queda en organization_product_events (solo se añade). La base
+ * repite todas las reglas (al menos un producto, independiente siempre con Care y sin Network, solo Central).
+ */
+export async function listOrganizationProducts(userId: string, organizationId: string) {
+  return withPlatformContext(userId, async (trx) => {
+    const org = await sql<{ care_enabled: boolean; network_enabled: boolean; organization_type: string }>`
+      SELECT care_enabled, network_enabled, organization_type FROM organizations WHERE id = ${organizationId}`.execute(trx);
+    if (!org.rows[0]) throw new Error("ORGANIZATION_NOT_FOUND");
+    const history = await sql<{ product: string; enabled: boolean; reason: string; occurred_at: string; actor_email: string | null }>`
+      SELECT e.product, e.enabled, e.reason, e.occurred_at, u.email AS actor_email
+      FROM organization_product_events e LEFT JOIN users u ON u.id = e.actor_user_id
+      WHERE e.organization_id = ${organizationId} ORDER BY e.occurred_at DESC LIMIT 50`.execute(trx);
+    const pending = org.rows[0].care_enabled
+      ? (await sql<{ p: Record<string, number> }>`SELECT app_org_care_pending_operations(${organizationId}::uuid) AS p`.execute(trx)).rows[0]?.p ?? null
+      : null;
+    return {
+      care: org.rows[0].care_enabled, network: org.rows[0].network_enabled,
+      networkAvailable: org.rows[0].organization_type !== "INDEPENDENT_PROVIDER",
+      carePendingOperations: pending,
+      history: history.rows.map((h) => ({ product: h.product, enabled: h.enabled, reason: h.reason, occurredAt: h.occurred_at, actorEmail: h.actor_email })),
+    };
+  });
+}
+
+export async function setOrganizationProducts(userId: string, organizationId: string, care: boolean, network: boolean, reason: string) {
+  return withPlatformContext(userId, async (trx) => {
+    const changed = (await sql<{ n: number }>`
+      SELECT app_platform_set_organization_products(${organizationId}::uuid, ${care}, ${network}, ${reason}) AS n`.execute(trx)).rows[0]?.n ?? 0;
+    return { care, network, changed };
+  });
+}
+
 const KNOWN_DB_CODES: Record<string, number> = {
+  PRODUCT_NOT_AVAILABLE_FOR_MODALITY: 409, ORGANIZATION_PRODUCT_REQUIRED: 400, PRODUCT_CHANGE_REASON_REQUIRED: 400,
   FEATURE_REQUIRES_FINANZAS: 409, FEATURE_NOT_ENABLED: 409, FEATURE_NOT_AVAILABLE_FOR_MODALITY: 409, BILLING_PERMISSION_ADMIN_ONLY: 409, REASON_REQUIRED: 400,
 };
 
 function handle(error: unknown, res: Response) {
+  // 197: apagar Care con operaciones vivas → 409 con los conteos (nunca datos) para que Central sepa qué cerrar.
+  if (error instanceof Error && error.message.includes("CARE_HAS_ACTIVE_OPERATIONS")) {
+    let pending: unknown = null;
+    try { pending = JSON.parse(String((error as { detail?: unknown }).detail ?? "null")); } catch { pending = null; }
+    res.status(409).json({ error: "CARE_HAS_ACTIVE_OPERATIONS", pending }); return;
+  }
   if (error instanceof UnauthorizedPlatformAccessError) { res.status(403).json({ error: "PLATFORM_ADMIN_REQUIRED" }); return; }
-  if (error instanceof Error && error.message === "ORGANIZATION_NOT_FOUND") { res.status(404).json({ error: "ORGANIZATION_NOT_FOUND" }); return; }
+  if (error instanceof Error && (error.message === "ORGANIZATION_NOT_FOUND" || error.message.startsWith("ORGANIZATION_NOT_FOUND"))) { res.status(404).json({ error: "ORGANIZATION_NOT_FOUND" }); return; }
   const known = error instanceof Error ? Object.keys(KNOWN_DB_CODES).find((k) => error.message.includes(k)) : undefined;
   if (known) { res.status(KNOWN_DB_CODES[known]).json({ error: known }); return; }
   console.error("Unexpected organization feature failure", error instanceof Error ? { name: error.name } : {});
@@ -167,6 +208,20 @@ router.put("/platform/organizations/:organizationId/features/:featureCode", requ
   const body = setFeatureSchema.safeParse(req.body);
   if (!org.success || !code.success || !body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   try { res.json({ feature: await setOrganizationFeature(req.auth!.userId, org.data, code.data, body.data.enabled, body.data.reason) }); } catch (e) { handle(e, res); }
+});
+const setProductsSchema = z.object({
+  care: z.boolean(), network: z.boolean(), reason: z.string().trim().min(10).max(300),
+}).strict().refine((v) => v.care || v.network, "ORGANIZATION_PRODUCT_REQUIRED");
+router.get("/platform/organizations/:organizationId/products", requireAuth, async (req: AuthenticatedRequest, res) => {
+  const org = uuid.safeParse(req.params.organizationId);
+  if (!org.success) return void res.status(400).json({ error: "INVALID_ORGANIZATION_ID" });
+  try { res.json(await listOrganizationProducts(req.auth!.userId, org.data)); } catch (e) { handle(e, res); }
+});
+router.put("/platform/organizations/:organizationId/products", requireAuth, async (req: AuthenticatedRequest, res) => {
+  const org = uuid.safeParse(req.params.organizationId);
+  const body = setProductsSchema.safeParse(req.body);
+  if (!org.success || !body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  try { res.json({ products: await setOrganizationProducts(req.auth!.userId, org.data, body.data.care, body.data.network, body.data.reason) }); } catch (e) { handle(e, res); }
 });
 router.post("/platform/organizations/:organizationId/features/ACTIVITY_PHOTOS/legal-hold-check", requireAuth, async (req: AuthenticatedRequest, res) => {
   const org = uuid.safeParse(req.params.organizationId);
