@@ -2,6 +2,12 @@
 
 ## In Progress
 
+### ESTAB-193-K3 — Wallet 193: 500 intermitente en la carrera asignación ↔ revocación (estabilizar, sin debilitar la prueba)
+- Visto en la CI del PR #332 (8-dic, commit 3ce5994): `verifyCaregiverWalletVerification193` H1 «Ningún 500» falló una vez con `POST /organizations/:id/shifts/:id/assignments 500`. K3 (integridad) pasó. Pasó al reintentar la CI, 3 veces en local y en 120 carreras en local. No lo causa la 197 (no toca asignaciones ni la cartera).
+- Causa: la asignación evalúa la elegibilidad (verificación vigente), inserta y luego llama a `app_wallet_record_assignment_basis`, que vuelve a comprobar la vigencia. Si la cuidadora revoca el acceso justo entre ambos pasos, la función lanza `WALLET_BASIS_INVALID` (correcto) y la transacción se deshace, pero `assignments.routes.ts` (handleError) no reconoce ese código: responde 500 y no lo registra.
+- Riesgo en producción: bajo. No hay pérdida ni incoherencia de datos (la asignación no se crea y nunca queda apoyada en una verificación revocada). El efecto es un 500 genérico para la administración en una coincidencia de milisegundos, sin registro para diagnosticar. Solo con la verificación de la cartera encendida (hoy apagada).
+- Arreglo propuesto (PR aparte, sin migración, requiere aprobación): mapear `WALLET_BASIS_INVALID` → 409 `WALLET_VERIFICATION_CHANGED` («La verificación cambió; vuelve a evaluar») y registrar con código fijo cualquier 500 no clasificado de esas rutas. La prueba H1 se mantiene igual; se añade una comprobación determinista de que esa carrera responde 409.
+
 ### NETWORK-OFERTAS — ETNARA Network · Ofertas de trabajo (SHIFT_BOARD)
 - Status: **Plan y maquetas presentados (8-dic-2026); implementación NO autorizada.** Plan: https://claude.ai/artifact/TUq8xeJKatXRTMjQNSWmso
 - 4 PR: N1 backend (migración 197: ofertas, solicitudes, límites configurables, identidad verificada de la organización, elección con bloqueo, avisos), N2 cuidadora, N3 portal administrativo, N4 ETNARA Central. Unas 11 jornadas (con N0: productos por organización). Sin infraestructura nueva.
