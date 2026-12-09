@@ -455,6 +455,51 @@ async function main() {
     gA = await grant(cred, A); await download(tAdminA, A, gA); await verify(tAdminA, A, gA, { decision: "approved" });
   }
   check("K3. 6 carreras asignación ↔ revocación: o se asigna antes (con base) o se rechaza; nunca una base posterior a la revocación", races.every((r) => r.ok), races);
+  // K3b (9-dic-2026) · Regresión DETERMINISTA del 500 intermitente que K3 solo provocaba a veces (CI de #336).
+  // Causa raíz: la asignación lee la base de la cartera (app_wallet_eligibility_basis) y más tarde la registra
+  // (app_wallet_record_assignment_basis). Si la revocación se confirma justo entre las dos, el registro ve la verificación
+  // ya invalidada y lanza WALLET_BASIS_INVALID; la ruta respondía 500. La revocación no puede confirmarse más tarde: espera
+  // la fila de worker_eligibility que la asignación actualiza al terminar de evaluar. La ventana es corta y por eso la
+  // carrera de K3 casi nunca la acierta.
+  // Para abrir esa ventana siempre, SOLO en esta base desechable, la función de lectura se envuelve en otra que, tras
+  // devolver la base vigente, espera 2,5 s. Mientras la asignación espera ahí, la cuidadora revoca y se confirma. Después
+  // se restaura la función original. Se exige: 409 WORKER_NOT_ELIGIBLE_NOT_ELIGIBLE (como si la revocación hubiera llegado
+  // antes) y ni asignación ni base. Con el código anterior: 500.
+  {
+    const shift = await newShift();
+    await q(`ALTER FUNCTION public.app_wallet_eligibility_basis(uuid) RENAME TO app_wallet_eligibility_basis_k4_original`);
+    await q(`CREATE FUNCTION public.app_wallet_eligibility_basis(p_membership uuid)
+      RETURNS TABLE (credential_type_id uuid, verification_id uuid, credential_id uuid, expires_at date)
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $f$
+      BEGIN
+        RETURN QUERY SELECT * FROM public.app_wallet_eligibility_basis_k4_original(p_membership);
+        PERFORM pg_sleep(2.5);
+      END $f$`);
+    await q(`GRANT EXECUTE ON FUNCTION public.app_wallet_eligibility_basis(uuid) TO app_runtime`);
+    let k4: Json = {};
+    try {
+      let settled = false;
+      const pendingAssign = assign(shift).then((r) => { settled = true; return r; });
+      let inWindow = false;
+      for (let i = 0; i < 40 && !inWindow; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        inWindow = (await q<{ n: string }>(`SELECT count(*) n FROM pg_stat_activity WHERE usename='app_runtime' AND wait_event='PgSleep'`)).rows[0].n !== "0";
+      }
+      const rev = await call("DELETE", `/me/wallet/grants/${gA}`, tAna);
+      const revokedBeforeBasis = !settled;
+      const ar = await pendingAssign;
+      const left = (await q<{ a: string; b: string }>(`SELECT (SELECT count(*) FROM assignments WHERE shift_id=$1) a,
+        (SELECT count(*) FROM assignment_wallet_basis b JOIN assignments x ON x.id=b.assignment_id WHERE x.shift_id=$1) b`, [shift])).rows[0];
+      k4 = { inWindow, revokedBeforeBasis, rev: rev.status, ar: ar.status, err: ar.body.error, left };
+    } finally {
+      await q(`DROP FUNCTION public.app_wallet_eligibility_basis(uuid)`);
+      await q(`ALTER FUNCTION public.app_wallet_eligibility_basis_k4_original(uuid) RENAME TO app_wallet_eligibility_basis`);
+    }
+    check("K3b. Revocación confirmada entre la lectura y el registro de la base (ventana forzada): 409 WORKER_NOT_ELIGIBLE_NOT_ELIGIBLE, sin asignación ni base (antes 500)",
+      k4.inWindow === true && k4.revokedBeforeBasis === true && k4.rev === 204 && k4.ar === 409 && k4.err === "WORKER_NOT_ELIGIBLE_NOT_ELIGIBLE"
+        && (k4.left as Json).a === "0" && (k4.left as Json).b === "0", k4);
+    gA = await grant(cred, A); await download(tAdminA, A, gA); await verify(tAdminA, A, gA, { decision: "approved" });
+  }
 
   // ------------------------------------------------------------------------------- 10. Apagado = resultado idéntico
   const strip = (r: { body: Json }) => JSON.stringify({ s: r.body.eligibilityStatus, req: r.body.requirements });
@@ -663,6 +708,43 @@ async function main() {
     raceRows.push({ sr: sr.status, rr: rr.status, ok: rr.status === 204 && (sr.status === 201 ? b.length === 1 && (b[0].inv === null || b[0].inv >= b[0].created) : sr.status === 409 && b.length === 0) });
   }
   check("K4. 4 carreras sustitución ↔ revocación en hogares: o la suplencia entra antes (con base) o se rechaza; nunca una base posterior a la revocación", raceRows.every((r) => r.ok), raceRows);
+  // K4b · La misma ventana forzada en la sustitución de un hogar (residentAssignments): 409 RESIDENTIAL_SUBSTITUTION_BLOCKED
+  // con not_eligible, sin asignación nueva ni base. Antes: 500.
+  {
+    const c = await caregiverWithVerification("ventana");
+    const shiftW = await homeShift();
+    await q(`ALTER FUNCTION public.app_wallet_eligibility_basis(uuid) RENAME TO app_wallet_eligibility_basis_k4_original`);
+    await q(`CREATE FUNCTION public.app_wallet_eligibility_basis(p_membership uuid)
+      RETURNS TABLE (credential_type_id uuid, verification_id uuid, credential_id uuid, expires_at date)
+      LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $f$
+      BEGIN
+        RETURN QUERY SELECT * FROM public.app_wallet_eligibility_basis_k4_original(p_membership);
+        PERFORM pg_sleep(2.5);
+      END $f$`);
+    await q(`GRANT EXECUTE ON FUNCTION public.app_wallet_eligibility_basis(uuid) TO app_runtime`);
+    let k4b: Json = {};
+    try {
+      let settled = false;
+      const pendingSub = substituteIn(shiftW, c).then((r) => { settled = true; return r; });
+      let inWindow = false;
+      for (let i = 0; i < 40 && !inWindow; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        inWindow = (await q<{ n: string }>(`SELECT count(*) n FROM pg_stat_activity WHERE usename='app_runtime' AND wait_event='PgSleep'`)).rows[0].n !== "0";
+      }
+      const rev = await call("DELETE", `/me/wallet/grants/${c.grant}`, c.token);
+      const revokedBeforeBasis = !settled;
+      const sr = await pendingSub;
+      const left = (await q<{ a: string; b: string }>(`SELECT (SELECT count(*) FROM assignments WHERE shift_id=$1 AND organization_worker_membership_id=$2) a,
+        (SELECT count(*) FROM assignment_wallet_basis b JOIN assignments x ON x.id=b.assignment_id WHERE x.shift_id=$1 AND x.organization_worker_membership_id=$2) b`, [shiftW, c.owmH])).rows[0];
+      k4b = { inWindow, revokedBeforeBasis, rev: rev.status, sr: sr.status, err: sr.body.error, blocks: sr.body.blocks, left };
+    } finally {
+      await q(`DROP FUNCTION public.app_wallet_eligibility_basis(uuid)`);
+      await q(`ALTER FUNCTION public.app_wallet_eligibility_basis_k4_original(uuid) RENAME TO app_wallet_eligibility_basis`);
+    }
+    check("K4b. Hogares: revocación confirmada entre la lectura y el registro de la base (ventana forzada) → 409 RESIDENTIAL_SUBSTITUTION_BLOCKED sin asignación ni base (antes 500)",
+      k4b.inWindow === true && k4b.revokedBeforeBasis === true && k4b.rev === 204 && k4b.sr === 409 && k4b.err === "RESIDENTIAL_SUBSTITUTION_BLOCKED"
+        && (k4b.left as Json).a === "0" && (k4b.left as Json).b === "0", k4b);
+  }
   process.stdout.write(`PERF ${JSON.stringify(perf)}\n`);
 
   // ------------------------------------------------------------------------------- 12. Higiene

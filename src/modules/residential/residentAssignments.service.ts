@@ -1,7 +1,7 @@
 import { sql, type Transaction } from "kysely";
 import type { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
-import { lockWorkerSchedule } from "../assignments/assignments.service.js";
+import { lockWorkerSchedule, recordWalletBasis } from "../assignments/assignments.service.js";
 import { evaluateWorkerEligibilityInTransaction } from "../eligibility/eligibility.service.js";
 import { ResidentialError, RESIDENTIAL_MANAGER_REQUIRED, RESIDENTIAL_NOT_FOUND } from "./residentialErrors.js";
 import type { assignResidentsSchema, redistributeSchema, substitutionPreviewSchema, substitutionSchema } from "./residentAssignments.schemas.js";
@@ -390,8 +390,9 @@ export function substitute(userId: string, organizationId: string, shiftId: stri
         AND organization_worker_membership_id = ${input.substituteMembershipId} AND organization_id = ${organizationId}
         AND response_status = 'accepted' ORDER BY created_at DESC LIMIT 1`.execute(trx)).rows[0];
       if (assignment) {
-        await sql`SELECT public.app_wallet_record_assignment_basis(${assignment.id}::uuid,
-          ${e.walletBasis.map((b) => b.typeId)}::uuid[], ${e.walletBasis.map((b) => b.verificationId)}::uuid[])`.execute(trx);
+        // Revocada mientras tanto → el mismo 409 que si la revocación hubiera llegado antes (no 500).
+        await recordWalletBasis(trx, assignment.id, e.walletBasis.map((b) => b.typeId), e.walletBasis.map((b) => b.verificationId),
+          () => new AssignmentError("RESIDENTIAL_SUBSTITUTION_BLOCKED", 409, { blocks: ["not_eligible"] }));
       }
     }
     return { id, effectiveAt: e.at.toISOString(), fullReplacement: e.at.getTime() <= new Date(e.shift.scheduled_start).getTime(), transferred: input.transfers.length, uncovered };

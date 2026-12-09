@@ -154,7 +154,9 @@ describe("193: revisión del 7-dic (rendimiento, suplentes, avisos)", () => {
     expect(eligibility).toMatch(/!satisfied && walletOn\)/);
   });
   it("las sustituciones de hogares guardan la base de la nueva asignación (D1)", () => {
-    expect(substitutions).toMatch(/app_residential_substitute_shift[\s\S]{0,1500}app_wallet_record_assignment_basis/);
+    // 9-dic-2026: el registro va por recordWalletBasis (traduce una revocación concurrente a 409); la ejecución real la
+    // prueba K4b de verifyCaregiverWalletVerification193.
+    expect(substitutions).toMatch(/app_residential_substitute_shift[\s\S]{0,1500}recordWalletBasis\(/);
   });
   it("el freno de los ponches solo actúa con base guardada, solo en la entrada y no depende de los interruptores", () => {
     expect(attendance).toMatch(/input\.type === "in"[\s\S]{0,300}app_wallet_shift_basis_blocked/);
