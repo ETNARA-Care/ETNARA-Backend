@@ -424,6 +424,12 @@ async function main() {
     revoke.body.offersPaused >= 1 && st6.status === "PAUSED" && st6.paused_reason === "IDENTITY" && resumeNo.body.error === "NETWORK_IDENTITY_REQUIRED" && resumeOk.status === 200
       && history.body.items?.length >= 2 && history.body.items.some((h: Json) => h.revokeReason === "Documento del representante vencido (prueba)" && h.revokedByEmail === central.email),
     [revoke.body, st6, resumeNo.body.error, resumeOk.status, history.body.items?.length]);
+  // Aviso 30 días antes del vencimiento de la identidad (una sola vez) y pausa al vencer.
+  await q(`UPDATE organization_identity_verifications SET expires_on = (now() AT TIME ZONE 'America/Puerto_Rico')::date + 20 WHERE organization_id = $1 AND revoked_at IS NULL`, [N]);
+  const tickN1 = await networkTickOnce(); const tickN2 = await networkTickOnce();
+  const expNotes = (await q<{ n: string }>(`SELECT count(*) n FROM notifications WHERE user_id = $1 AND notification_type = 'NETWORK_IDENTITY_EXPIRING'`, [adminN.id])).rows[0].n;
+  check("I2. Identidad por vencer: un solo aviso a la administración 30 días antes (no se repite)",
+    (tickN1?.identityExpiryNotices ?? 0) >= 1 && (tickN2?.identityExpiryNotices ?? 0) === 0 && expNotes === "1", [tickN1, tickN2, expNotes]);
   const offN = await call("PUT", `/platform/organizations/${A}/products`, tC, { care: true, network: false, reason: "Apagar Network de prueba" });
   const st7 = (await q<{ status: string; paused_reason: string }>(`SELECT status, paused_reason FROM network_offers WHERE id = $1`, [o4])).rows[0];
   const orgOff = await call("GET", `/organizations/${A}/network/offers`, tA);

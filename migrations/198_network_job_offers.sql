@@ -14,8 +14,8 @@
 --     membresía (+ rol WORKER y relación de personal) se crea SOLO cuando la organización confirma la contratación, y el
 --     turno se asigna con el flujo actual de Care (SmartMatch no cambia).
 --   * Verificación de identidad de la organización por ETNARA Central, sin guardar copias: evidencia mínima (tipo,
---     emisor, últimos 4, vencimiento), responsable, fecha, vigencia y revocación. Al vencer o revocarse, se pausan sus
---     ofertas. «Identidad verificada» no es certificación oficial.
+--     emisor, últimos 4, vencimiento), responsable, fecha, vigencia y revocación. Aviso a la administración 30 días antes
+--     del vencimiento; al vencer o revocarse, se pausan sus ofertas. «Identidad verificada» no es certificación oficial.
 --   * Reportes de ofertas sospechosas: uno por cuenta y oferta; con N reportes pendientes de cuentas distintas y
 --     verificadas (3 por defecto) la oferta se pausa hasta que Central la revise. Central puede intervenir antes.
 --   * Límites configurables en Central: 30 ofertas activas por organización y 20 solicitudes activas por cuidadora.
@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS public.organization_identity_verifications (
   revoked_at          timestamptz NULL,
   revoked_by_user_id  uuid NULL REFERENCES public.users(id),
   revoke_reason       text NULL CHECK (revoke_reason IS NULL OR char_length(btrim(revoke_reason)) BETWEEN 10 AND 300),
+  expiry_notice_sent_at timestamptz NULL,
   CHECK ((revoked_at IS NULL) = (revoked_by_user_id IS NULL) AND (revoked_at IS NULL) = (revoke_reason IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS organization_identity_verifications_one_open
@@ -1104,7 +1105,8 @@ CREATE OR REPLACE FUNCTION public.app_network_tick()
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   o record; a record;
-  v_offers integer := 0; v_selections integer := 0; v_identity integer := 0; v_stale integer := 0;
+  v_offers integer := 0; v_selections integer := 0; v_identity integer := 0; v_stale integer := 0; v_notices integer := 0;
+  v record;
 BEGIN
   FOR o IN SELECT id, organization_id FROM public.network_offers
             WHERE status IN ('PUBLISHED', 'PAUSED') AND (expires_at <= now() OR starts_at <= now())
@@ -1123,6 +1125,17 @@ BEGIN
     PERFORM public.app_network_notify_admins(a.organization_id, 'NETWORK_SELECTION_EXPIRED', 'network_application', a.id);
     v_selections := v_selections + 1;
   END LOOP;
+  -- Aviso a la administración 30 días antes de que venza la identidad verificada (una sola vez por verificación).
+  FOR v IN SELECT id, organization_id FROM public.organization_identity_verifications
+            WHERE revoked_at IS NULL AND expiry_notice_sent_at IS NULL AND expires_on IS NOT NULL
+              AND expires_on <= (now() AT TIME ZONE 'America/Puerto_Rico')::date + 30
+              AND expires_on >= (now() AT TIME ZONE 'America/Puerto_Rico')::date
+            LIMIT 500 FOR UPDATE SKIP LOCKED LOOP
+    UPDATE public.organization_identity_verifications SET expiry_notice_sent_at = now() WHERE id = v.id;
+    PERFORM public.app_network_notify_admins(v.organization_id, 'NETWORK_IDENTITY_EXPIRING', 'organization', v.organization_id);
+    PERFORM public.app_network_log(v.organization_id, NULL, NULL, 'IDENTITY_EXPIRY_NOTICE');
+    v_notices := v_notices + 1;
+  END LOOP;
   -- Identidad vencida: se pausan sus ofertas.
   FOR o IN SELECT DISTINCT organization_id FROM public.network_offers WHERE status = 'PUBLISHED' LOOP
     IF NOT public.app_org_identity_verified(o.organization_id) THEN
@@ -1136,7 +1149,7 @@ BEGIN
     v_stale := v_stale + 1;
   END LOOP;
   RETURN jsonb_build_object('offersExpired', v_offers, 'selectionsExpired', v_selections, 'offersPausedIdentity', v_identity,
-                            'acceptedClosed', v_stale);
+                            'acceptedClosed', v_stale, 'identityExpiryNotices', v_notices);
 END $$;
 
 -- 8. Permisos ---------------------------------------------------------------------------------------------------
