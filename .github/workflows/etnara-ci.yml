@@ -507,6 +507,14 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyResidentialAttendance173.ts
 
+      - name: Historical investigation package (ops/investigacion-historica) is read-only, aggregated and leaves nothing behind (reader cannot read tables, write, create or assume the BYPASSRLS owner; owner cannot log in; no rows change; cleanup even on failure) + permanent mutation controls
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: |
+          npx tsx scripts/verifyHistoricalInvestigationReadOnly.ts
+          bash scripts/ci/historicalInvestigationMutationControl.sh
+
       - name: PostgreSQL 181 residential attendance discrepancy notices (late at punch with tolerance, absence, early leave and open session from the job, several sessions and manual corrections without false notices, nothing for shifts before HOGAR_PONCHES was turned on, one notice per shift, person and kind, pending hours never validated, early leave never blocked, attendance indicator, check-in and non-establishment shifts refused with punches on also for app_runtime, agencies and homes without punches unchanged, rollback refused with data, never 500)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
