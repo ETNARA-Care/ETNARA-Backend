@@ -502,10 +502,9 @@ async function insertManual(trx: Trx, userId: string, organizationId: string, p:
   // (174: an ACCEPTED assignment on a shift that is not cancelled). The membership may have been
   // deactivated since: a retroactive correction for someone who worked and left stays possible.
   // FOR UPDATE: a concurrent removal or decline waits, and if it committed first this is refused.
-  // A manual punch cannot attest a time that has not happened yet.
-  const rel = await sql<{ shift_status: string; accepted: boolean; future: boolean }>`
-    SELECT s.status::text AS shift_status, (a.id IS NOT NULL) AS accepted,
-           (${p.at}::timestamptz > now() + interval '5 minutes') AS future
+  // The declared time is not limited here: the allowed window is a pending business decision (8-dic-2026).
+  const rel = await sql<{ shift_status: string; accepted: boolean }>`
+    SELECT s.status::text AS shift_status, (a.id IS NOT NULL) AS accepted
     FROM shifts s
     LEFT JOIN LATERAL (
       SELECT id FROM assignments
@@ -518,7 +517,6 @@ async function insertManual(trx: Trx, userId: string, organizationId: string, p:
   if (!relation) throw notFound();
   if (relation.shift_status === "cancelled") throw new AttendanceError("ATTENDANCE_SHIFT_CANCELLED", 409);
   if (!relation.accepted) throw new AttendanceError("ATTENDANCE_REQUIRES_ACCEPTED_ASSIGNMENT", 409);
-  if (relation.future) throw new AttendanceError("ATTENDANCE_TIME_IN_FUTURE", 409);
   const r = await sql<{ id: string }>`
     INSERT INTO attendance_punches (organization_id, location_id, shift_id, organization_worker_membership_id, user_id, punch_type, origin, declared_at,
       effective_at, code_method, code_status, location_status, initial_validation, manual_reason, created_by_user_id)
