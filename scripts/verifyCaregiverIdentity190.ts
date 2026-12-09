@@ -110,7 +110,7 @@ async function main() {
             (SELECT count(*) FROM organization_worker_memberships) owm, (SELECT count(*) FROM users) users, (SELECT count(*) FROM workers) workers`)).rows[0];
   const requests = async () => Number((await q<{ c: string }>(`SELECT count(*) c FROM caregiver_signup_requests`)).rows[0].c);
   const setSwitch = (on: boolean) => q(`UPDATE platform_feature_switches SET enabled = $1 WHERE code = 'CAREGIVER_PROFILE_SIGNUP'`, [on]);
-  const approveLegal = () => q(`UPDATE caregiver_legal_document_versions SET legal_approved = true, approved_by = 'Prueba ficticia', approved_at = now() WHERE is_current`);
+  const approveLegal = () => q(`UPDATE caregiver_legal_document_versions SET published_url = 'https://legal.example.invalid/' || lower(document_kind) || '/' || version, legal_approved = true, approved_by = 'Prueba ficticia', approved_at = now() WHERE is_current`);
   const V = "2026-12-borrador";
 
   // Contexto ficticio: agencia y hogar con administración y una cuidadora de agencia SIN perfil profesional.
@@ -156,9 +156,19 @@ async function main() {
   await sleep(300);
   check("L1. Encendido pero SIN aprobación legal: versiones nulas y ninguna solicitud ni correo (el alta no puede empezar)",
     lv0.status === 200 && lv0.body.termsVersion === null && lv0.body.privacyVersion === null && req0.status === 200 && (await requests()) === 0 && mails.length === 0, lv0.body);
+  // 196: una versión no puede aprobarse sin su documento publicado (https), ni siquiera como superusuario.
+  const noUrl = await q(`UPDATE caregiver_legal_document_versions SET legal_approved = true, approved_by = 'Prueba ficticia', approved_at = now() WHERE is_current AND document_kind = 'TERMS'`).then(() => "OK", (e: Error) => e.message);
+  const httpUrl = await q(`UPDATE caregiver_legal_document_versions SET published_url = 'http://legal.example.invalid/t' WHERE is_current AND document_kind = 'TERMS'`).then(() => "OK", (e: Error) => e.message);
+  const lvMid = await call("GET", "/caregiver-signup/legal-versions", "");
+  check("L1b. (196) Sin documento publicado no hay aprobación posible: aprobar sin dirección y una dirección http se rechazan; la API sigue sin versiones ni direcciones",
+    /caregiver_legal_approved_requires_published/.test(noUrl) && /caregiver_legal_published_url_https/.test(httpUrl)
+      && lvMid.body.termsVersion === null && lvMid.body.termsUrl === null && lvMid.body.privacyUrl === null, { noUrl, httpUrl, body: lvMid.body });
   await approveLegal();
   const lv1 = await call("GET", "/caregiver-signup/legal-versions", "");
-  check("L2. Con aprobación legal registrada, el servidor publica las versiones vigentes", lv1.body.termsVersion === V && lv1.body.privacyVersion === V && lv1.body.marketingVersion === V, lv1.body);
+  check("L2. Con aprobación legal registrada, el servidor publica las versiones vigentes y (196) la dirección https de cada documento",
+    lv1.body.termsVersion === V && lv1.body.privacyVersion === V && lv1.body.marketingVersion === V
+      && lv1.body.termsUrl === `https://legal.example.invalid/terms/${V}` && lv1.body.privacyUrl === `https://legal.example.invalid/privacy/${V}`
+      && lv1.body.marketingUrl === `https://legal.example.invalid/marketing/${V}`, lv1.body);
 
   // ---------------------------------------------------------------------------------- 3. Configuración obligatoria
   const savedSecret = env.TURNSTILE_SECRET_KEY;

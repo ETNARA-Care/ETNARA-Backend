@@ -33,7 +33,7 @@ router.get("/caregiver-signup/legal-versions", noStore, async (req: Request, res
   try {
     if (!(await isSignupEnabled())) return notAvailable(res);
     const v = await currentLegalVersions();
-    res.status(200).json({ termsVersion: v.terms, privacyVersion: v.privacy, marketingVersion: v.marketing });
+    res.status(200).json({ termsVersion: v.terms, privacyVersion: v.privacy, marketingVersion: v.marketing, termsUrl: v.termsUrl, privacyUrl: v.privacyUrl, marketingUrl: v.marketingUrl });
   } catch (err) { respondInternalError(res, "caregiver-signup-legal-versions", err, req); }
 });
 

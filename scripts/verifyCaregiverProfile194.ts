@@ -111,7 +111,7 @@ async function main() {
             (SELECT count(*) FROM organization_worker_memberships) owm, (SELECT count(*) FROM users) users, (SELECT count(*) FROM workers) workers`)).rows[0];
   const requests = async () => Number((await q<{ c: string }>(`SELECT count(*) c FROM caregiver_signup_requests`)).rows[0].c);
   const setSwitch = (on: boolean) => q(`UPDATE platform_feature_switches SET enabled = $1 WHERE code = 'CAREGIVER_PROFILE_SIGNUP'`, [on]);
-  const approveLegal = () => q(`UPDATE caregiver_legal_document_versions SET legal_approved = true, approved_by = 'Prueba ficticia', approved_at = now() WHERE is_current`);
+  const approveLegal = () => q(`UPDATE caregiver_legal_document_versions SET published_url = 'https://legal.example.invalid/' || lower(document_kind) || '/' || version, legal_approved = true, approved_by = 'Prueba ficticia', approved_at = now() WHERE is_current`);
   const V = "2026-12-borrador";
 
   const logged: string[] = [];
@@ -166,6 +166,9 @@ async function main() {
   check("E2. Encendido pero sin aprobación legal: versiones nulas y el alta se rechaza (409 LEGAL_VERSION_MISMATCH)",
     lv1.status === 200 && lv1.body.terms === null && noLegal.status === 409 && noLegal.body.error === "LEGAL_VERSION_MISMATCH" && (await profileCount()) === 0, [lv1.body, noLegal.status]);
   await approveLegal();
+  const lvUrl = await call("GET", "/me/professional-profile/legal-versions", tAna);
+  check("E2b. (196) Con aprobación, las versiones llegan con la dirección https publicada de cada documento",
+    lvUrl.status === 200 && lvUrl.body.terms === V && lvUrl.body.termsUrl === `https://legal.example.invalid/terms/${V}` && lvUrl.body.privacyUrl === `https://legal.example.invalid/privacy/${V}`, lvUrl.body);
   const badV = await create(tAna, { residenceMunicipality: "Caguas", termsVersion: "otra-version", privacyVersion: V });
   const badM = await create(tAna, { residenceMunicipality: "Atlantis", termsVersion: V, privacyVersion: V });
   const extra = await create(tAna, { residenceMunicipality: "Caguas", termsVersion: V, privacyVersion: V, organizationId: agency });
