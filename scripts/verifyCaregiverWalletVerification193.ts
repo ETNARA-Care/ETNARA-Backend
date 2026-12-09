@@ -455,6 +455,21 @@ async function main() {
     gA = await grant(cred, A); await download(tAdminA, A, gA); await verify(tAdminA, A, gA, { decision: "approved" });
   }
   check("K3. 6 carreras asignación ↔ revocación: o se asigna antes (con base) o se rechaza; nunca una base posterior a la revocación", races.every((r) => r.ok), races);
+  // ESTAB-193-K3: la carrera perdida la señala la base con WALLET_BASIS_INVALID (P0001), que la ruta traduce a 409
+  // WALLET_VERIFICATION_CHANGED (prueba unitaria tests/walletBasisRace193K3.test.ts). Aquí se fuerza esa señal sin
+  // depender del azar: una verificación ya invalidada nunca puede servir de base.
+  {
+    const stale = (await q<{ v: string; t: string; a: string }>(`SELECT v.id v, v.credential_type_id t, a.id a FROM caregiver_wallet_org_verifications v
+        JOIN organization_worker_memberships owm ON owm.worker_id = v.worker_id AND owm.organization_id = v.organization_id
+        JOIN assignments a ON a.organization_worker_membership_id = owm.id AND a.organization_id = v.organization_id
+       WHERE v.organization_id = $1 AND v.invalidated_at IS NOT NULL ORDER BY v.invalidated_at DESC, a.created_at DESC LIMIT 1`, [A])).rows[0];
+    const c = await rtPool.connect();
+    let code = "", message = "";
+    try { await asCtx(c, adminA.id, `SELECT public.app_wallet_record_assignment_basis($1::uuid, ARRAY[$2]::uuid[], ARRAY[$3]::uuid[])`, [stale?.a, stale?.t, stale?.v], A); }
+    catch (e) { code = (e as { code?: string }).code ?? ""; message = (e as Error).message; }
+    finally { c.release(); }
+    check("K3b. Forzada: base con una verificación invalidada → WALLET_BASIS_INVALID (P0001), la señal que la ruta convierte en 409", !!stale && code === "P0001" && message === "WALLET_BASIS_INVALID", { stale: !!stale, code, message });
+  }
 
   // ------------------------------------------------------------------------------- 10. Apagado = resultado idéntico
   const strip = (r: { body: Json }) => JSON.stringify({ s: r.body.eligibilityStatus, req: r.body.requirements });

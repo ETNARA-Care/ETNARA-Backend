@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { WALLET_VERIFICATION_CHANGED_BODY, isWalletBasisChanged } from "../caregiverWallet/walletBasisRace.js";
 import { z } from "zod";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import { InvalidTenantContextError, MembershipNotActiveError } from "../../context/errors.js";
@@ -24,6 +25,8 @@ const S = "/organizations/:organizationId/residential/substitutions";
 
 function fail(error: unknown, res: Response, operation: string) {
   if (isTenantAccessDenied(error)) return void res.status(403).json(TENANT_ACCESS_DENIED_BODY);
+  // ESTAB-193-K3: la verificación de la cartera dejó de estar vigente entre la evaluación y la sustitución.
+  if (isWalletBasisChanged(error)) return void res.status(409).json(WALLET_VERIFICATION_CHANGED_BODY);
   if (error instanceof AssignmentError) return void res.status(error.status).json({ error: error.code, ...(error.details ? { details: error.details } : {}) });
   if (error instanceof ResidentialError) return void res.status(error.status).json({ error: error.code });
   const code = residentialDbErrorCode(error);
