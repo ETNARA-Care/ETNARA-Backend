@@ -213,6 +213,27 @@ export async function createAssignment(
  * overlap checks. Callers that also lock a SmartMatch opportunity row take that
  * row lock FIRST, then this one (consistent order: no deadlock).
  */
+/**
+ * 9-dic-2026 · 500 intermitente al asignar (causa raíz). La elegibilidad se evalúa al principio de la transacción; si
+ * una revocación de la concesión de la cartera se confirma entre esa evaluación y el registro de la base de la
+ * asignación, app_wallet_record_assignment_basis (193) vuelve a comprobar, ve la verificación ya invalidada y lanza
+ * WALLET_BASIS_INVALID. La base no queda apoyada en una verificación revocada (correcto), pero la ruta respondía 500.
+ * Ahora es el mismo resultado que si la revocación hubiera llegado antes: la persona no es elegible (409), y la
+ * transacción se deshace entera (ni asignación ni base).
+ */
+export function isWalletBasisInvalid(error: unknown): boolean {
+  return (error as { message?: string })?.message === "WALLET_BASIS_INVALID";
+}
+
+export async function recordWalletBasis(trx: Trx, assignmentId: string, typeIds: string[], verificationIds: string[], onInvalid: () => Error): Promise<void> {
+  try {
+    await sql`SELECT public.app_wallet_record_assignment_basis(${assignmentId}::uuid, ${typeIds}::uuid[], ${verificationIds}::uuid[])`.execute(trx);
+  } catch (error) {
+    if (isWalletBasisInvalid(error)) throw onInvalid();
+    throw error;
+  }
+}
+
 export async function lockWorkerSchedule(trx: Trx, organizationWorkerMembershipId: string): Promise<void> {
   await sql`SELECT pg_advisory_xact_lock(hashtextextended(${"worker-schedule:" + organizationWorkerMembershipId}, 0))`.execute(trx);
 }
@@ -307,8 +328,8 @@ export async function assignWorkerToShiftInTransaction(
     const walletBasis = eligibility.requirements.filter((r) => r.source === "wallet" && r.reason === "OK_WALLET_VERIFIED"
       && r.walletCredentialTypeId && r.walletVerificationId);
     if (walletBasis.length > 0) {
-      await sql`SELECT public.app_wallet_record_assignment_basis(${result.rows[0].id}::uuid,
-        ${walletBasis.map((r) => r.walletCredentialTypeId!)}::uuid[], ${walletBasis.map((r) => r.walletVerificationId!)}::uuid[])`.execute(trx);
+      await recordWalletBasis(trx, result.rows[0].id, walletBasis.map((r) => r.walletCredentialTypeId!), walletBasis.map((r) => r.walletVerificationId!),
+        () => new WorkerNotEligibleError("not_eligible"));
     }
 
     await sql`UPDATE shifts SET status = 'confirmed', updated_at = now() WHERE id = ${shiftId} AND status = 'unassigned'`.execute(
