@@ -40,6 +40,21 @@ inspección del contenido.
 12. **El CI en verde no certifica.** Un módulo no se declara seguro porque su CI pase; se declara según la tabla de
     niveles y los criterios de cierre.
 
+## 1 bis. Cómo lo hace cumplir el CI
+
+`scripts/ci/securityProtocolGate.ts` corre en cada ejecución del CI y lo falla si:
+
+- G1: un verificador (`scripts/verify*.ts`) no se ejecuta en el CI y no está justificado en `docs/security/protocol-baseline.json`.
+- G2: un control de mutación (`scripts/ci/*MutationControl.sh`) no se ejecuta en el CI.
+- G3: un verificador que hace peticiones HTTP no comprueba que no hubo respuestas 5xx (los anteriores al protocolo
+  están congelados en la línea base, que solo puede encogerse).
+- G4: una prueba o verificador acepta un 5xx como válido sin la marca `protocolo: 5xx esperado` y su motivo.
+- G5: el registro `docs/security/control-levels.json` tiene un nivel fuera de 1–6, un nivel 1, 5 o 6 sin evidencia
+  existente, o un nivel 1 sin control negativo o sin evidencia que corra en el CI.
+- G6: un PR cambia código de `src/modules` o una migración sin cambiar ninguna prueba, verificador o control.
+
+`tests/securityProtocolGate.test.ts` demuestra que cada regla falla con un repositorio que la incumple.
+
 ## 2. Niveles de cada control
 
 | Nivel | Significado |
