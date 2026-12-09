@@ -560,6 +560,37 @@ async function main() {
     check("A2c. Reanudada: tras revocar, el contacto ya no se divulga (404) y la contratación externa se confirma sin datos de contacto",
       contactRevoked.status === 404 && hireRevoked.body.hireMode === "EXTERNAL", [contactRevoked.status, hireRevoked.body]);
 
+    // F1 y F2 (R3-4): reportes sobre una vencida con aceptación viva; Central retiene una pausada por otro motivo.
+    {
+      const vc = await caregiver("vc", "Vc Ficticia"); const tVc = await login(vc.email);
+      const oF = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta vencida con aceptación viva", seats: 2 }))).body.id as string;
+      await call("POST", `/organizations/${N}/network/offers/${oF}/publish`, tN, {});
+      const aVc = (await apply(oF, tVc)).body.id as string;
+      await call("POST", `/organizations/${N}/network/applications/${aVc}/decision`, tN, { action: "SELECT" });
+      await call("POST", `/me/network/applications/${aVc}/respond`, tVc, { accept: true, shareEmail: true });
+      await q(`UPDATE network_offers SET expires_at = now() - interval '1 minute' WHERE id = $1`, [oF]);
+      await networkTickOnce();
+      const fExpired = await st(oF);
+      const fOpen = await call("GET", `/organizations/${N}/network/applications/${aVc}/contact`, tN);
+      const fr = [await caregiver("fr1", "Fr Uno"), await caregiver("fr2", "Fr Dos"), await caregiver("fr3", "Fr Tres")];
+      const frs: number[] = []; for (const r of fr) frs.push((await call("POST", `/me/network/offers/${oF}/flags`, await login(r.email), { reason: "ASKS_FOR_MONEY" })).status);
+      const fHeld = await st(oF);
+      const fBlocked = await call("GET", `/organizations/${N}/network/applications/${aVc}/contact`, tN);
+      const fRelease = await call("POST", `/platform/network/offers/${oF}/action`, tC, { action: "RESUME", reason: "Liberar tras revisión (R3-4)" });
+      const fAfter = await st(oF);
+      check("F1 (R3-4). Una oferta vencida con una aceptación viva se puede reportar; al umbral queda en retención por reportes y el contacto se bloquea; liberada por Central vuelve a EXPIRED",
+        fExpired.status === "EXPIRED" && fOpen.status === 200 && frs.every((x) => x === 201) && fHeld.status === "PAUSED" && fHeld.paused_reason === "REPORTS"
+          && fBlocked.status === 409 && fRelease.status === 200 && fAfter.status === "EXPIRED", [fExpired, fOpen.status, frs, fHeld, fBlocked.status, fRelease.status, fAfter]);
+      const oG = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta pausada por identidad que Central retiene" }))).body.id as string;
+      await call("POST", `/organizations/${N}/network/offers/${oG}/publish`, tN, {});
+      await q(`UPDATE network_offers SET status = 'PAUSED', paused_reason = 'IDENTITY', paused_at = now() WHERE id = $1`, [oG]);
+      const gPause = await call("POST", `/platform/network/offers/${oG}/action`, tC, { action: "PAUSE", reason: "Retención de Central sobre pausada (R3-4)" });
+      const gSt = await st(oG);
+      const gResume = await call("POST", `/organizations/${N}/network/offers/${oG}/resume`, tN);
+      check("F2 (R3-4). Central retiene una oferta ya pausada por otro motivo (pasa a CENTRAL) y la organización no puede reanudarla",
+        gPause.status === 200 && gSt.status === "PAUSED" && gSt.paused_reason === "CENTRAL" && gResume.status === 409, [gPause.status, gSt, gResume.status]);
+    }
+
     // R3-2 N1: una pausa de Central no se pierde al vencer la oferta.
     {
       const sa = await caregiver("sa", "Sa Ficticia"), ta = await caregiver("ta", "Ta Ficticia"); const [tSa, tTa] = [await login(sa.email), await login(ta.email)];
@@ -761,6 +792,9 @@ async function main() {
       check("R2 (R3-3). Oferta pausada por identidad que alcanza el umbral de reportes: pasa a retención por reportes; restaurada la identidad, la organización no la reanuda (409)",
         qPaused.paused_reason === "IDENTITY" && rq.every((x) => x === 201) && qAfter.status === "PAUSED" && qAfter.paused_reason === "REPORTS"
           && qResume.status === 409 && qResume.body.error === "NETWORK_OFFER_NOT_RESUMABLE", [qPaused, rq, qAfter, qResume.status, qResume.body.error]);
+      const qClose = await call("POST", `/organizations/${Z}/network/offers/${oQ}/close`, tZ, {});
+      const qRow = (await q<{ status: string; closed_reason: string }>(`SELECT status, closed_reason FROM network_offers WHERE id = $1`, [oQ])).rows[0];
+      check("R1b (R3-4). La organización cierra una oferta en retención por reportes: queda «cerrada por Central»", qClose.status === 200 && qRow.status === "CLOSED" && qRow.closed_reason === "CENTRAL", [qClose.status, qRow]);
     }
 
     // R3-2 N2: revocar la unión (dentro de ETNARA) termina la solicitud y libera la plaza.
@@ -803,6 +837,9 @@ async function main() {
       check("N4 (R3-2). Organización archivada: sus ofertas se pausan (SUSPENDED), dejan de verse y quedan bloqueadas",
         !!pubZ && stZ.status === "PAUSED" && stZ.paused_reason === "SUSPENDED" && !(listZ.body.items ?? []).some((x: Json) => x.organizationId === Z || x.id === pubZ)
           && blockZ === "NETWORK_ORGANIZATION_UNAVAILABLE", [pubZ, stZ, blockZ]);
+      const peItem = ((await call("GET", "/me/network/applications", tPe)).body.items ?? []).find((x: Json) => x.id === aPe) ?? {};
+      check("R4 (R3-3). En la lista de la cuidadora, la oferta de una organización archivada figura como pausada y no accionable",
+        peItem.offerPaused === true && peItem.offerActionable === false, [peItem.offerPaused, peItem.offerActionable]);
     }
 
     // M2: organización suspendida (con solicitudes en curso).

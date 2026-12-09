@@ -1028,7 +1028,11 @@ BEGIN
   IF NOT public.app_network_email_verified(v_uid) THEN RAISE EXCEPTION 'NETWORK_EMAIL_NOT_VERIFIED' USING ERRCODE = 'P0001'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('network-reporter:' || v_uid::text, 198));
   SELECT * INTO o FROM public.network_offers WHERE id = p_offer FOR UPDATE;
-  IF NOT FOUND OR o.status NOT IN ('PUBLISHED', 'PAUSED') THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
+  -- F1 (R3-4): también se reporta una vencida que conserva aceptaciones vivas (aún daría contacto o contratación).
+  IF NOT FOUND OR NOT (o.status IN ('PUBLISHED', 'PAUSED')
+                       OR (o.status = 'EXPIRED' AND EXISTS (SELECT 1 FROM public.network_applications x WHERE x.offer_id = o.id AND x.status = 'ACCEPTED'))) THEN
+    RAISE EXCEPTION 'NETWORK_OFFER_NOT_FOUND' USING ERRCODE = 'P0002';
+  END IF;
   v_problem := public.app_network_text_problem(p_note, NULL);
   IF v_problem IS NOT NULL THEN RAISE EXCEPTION 'NETWORK_TEXT_NOT_ALLOWED' USING ERRCODE = 'P0001', DETAIL = v_problem; END IF;
   IF EXISTS (SELECT 1 FROM public.network_offer_reports r WHERE r.offer_id = p_offer AND r.reporter_user_id = v_uid) THEN
@@ -1048,7 +1052,8 @@ BEGIN
    WHERE r.offer_id = p_offer AND r.status = 'PENDING' AND r.counts_for_pause;
   -- R2 (R3-3): también si ya estaba pausada por otro motivo (identidad, Network apagado, suspensión): pasa a retención por
   -- reportes y no se reanuda sin Central. R3: una publicada ya vencida no se pausa (la tarea la vence).
-  IF v_pending >= v_threshold AND ((o.status = 'PUBLISHED' AND o.expires_at > now() AND o.starts_at > now())
+  -- F1 (R3-4): una publicada o vencida con aceptaciones vivas también se retiene; al liberarla, Central la vence.
+  IF v_pending >= v_threshold AND (o.status IN ('PUBLISHED', 'EXPIRED')
                                   OR (o.status = 'PAUSED' AND o.paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED'))) THEN
     UPDATE public.network_offers SET status = 'PAUSED', paused_reason = 'REPORTS', paused_at = now(), updated_at = now() WHERE id = p_offer;
     INSERT INTO public.network_events (organization_id, offer_id, application_id, actor_user_id, event)
@@ -1258,7 +1263,9 @@ BEGIN
   IF p_reason IS NULL OR char_length(btrim(p_reason)) NOT BETWEEN 10 AND 300 THEN RAISE EXCEPTION 'REASON_REQUIRED' USING ERRCODE = 'P0001'; END IF;
   SELECT * INTO o FROM public.network_offers WHERE id = p_offer FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
-  IF p_action = 'PAUSE' AND o.status = 'PUBLISHED' THEN
+  -- F2 (R3-4): Central retiene también una pausada por otro motivo (no se reanuda sola) o una vencida con aceptaciones vivas.
+  IF p_action = 'PAUSE' AND (o.status = 'PUBLISHED' OR (o.status = 'PAUSED' AND o.paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED'))
+                             OR (o.status = 'EXPIRED' AND EXISTS (SELECT 1 FROM public.network_applications x WHERE x.offer_id = o.id AND x.status = 'ACCEPTED'))) THEN
     UPDATE public.network_offers SET status = 'PAUSED', paused_reason = 'CENTRAL', paused_at = now(), updated_at = now() WHERE id = p_offer;
     PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFERS_PAUSED', 'network_offer', p_offer);
   ELSIF p_action = 'RESUME' AND o.status = 'PAUSED' AND o.paused_reason IN ('CENTRAL', 'REPORTS') AND o.expires_at > now()
