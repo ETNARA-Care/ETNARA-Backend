@@ -1,5 +1,13 @@
 # ETNARA Agent State
 
+## 2026-12-08/09 — N1 (198) ETNARA Network: backend de ofertas en PR borrador #339; ESTAB-193-K3 (#338) y react-router (FE #327) listos
+- Autorizado por Rafa (22:20): N1 con el alcance aprobado; atender ESTAB-193-K3 y frontend #327 en PR aparte (priorizar React Router). No fusionar ni desplegar N1; no comenzar N2.
+- Frontend #327 (react-router-dom 7.18.7): integrado main, npm audit --omit=dev 0 vulnerabilidades, 629 pruebas, CI; listo para aprobación.
+- Backend #338 (ESTAB-193-K3, sin migración): WALLET_BASIS_INVALID → 409 WALLET_VERIFICATION_CHANGED en asignaciones y sustituciones; 500 no clasificados registrados; prueba unitaria determinista + K3b forzada en la 193 (64/64). H1 «Ningún 500» intacta.
+- Backend #339 (N1, migración 198, rama claude/198-network-ofertas): ofertas, solicitudes, selección concurrente sin sobreasignación, 48 h, unión (Care) o contacto voluntario (sin Care), contratación, vencimientos, credenciales por referencia con consentimiento NETWORK_APPLICATIONS, identidad de la organización por Central sin copias, reportes con pausa a 3, límites configurables, tarea NETWORK_JOB (apagada). app_runtime sin acceso a las tablas; todo por funciones SECURITY DEFINER. Verificador 198 30/30, rollback 4/4, 197 27/27, cross-tenant 13/13, unitarias 1074. $0.
+- Desviaciones: la selección hace de invitación y aceptar crea la membresía (Care y Network); oferta = un turno; logo solo con Care y sin probar contra almacenamiento real; términos de Network sin Care pendientes (bloqueante).
+- Siguiente: revisión de Rafa de N1. No fusionar/desplegar; N2 no comenzado. Interruptores apagados.
+
 ## 2026-12-08/09 — Ventana controlada: 196 (#320), PR 4 (FE #324), PR 5 Wallet (FE #329) y N0 197 (#332) desplegados
 - Autorizado por Rafa (21:18); él aprobó y fusionó cada PR. Respaldo previo: volumen 8abc02f5-0532-471a-a25d-56d5f664341a (01:15 UTC) + PITR; 5 respaldos cifrados verificados intactos (01:13 UTC).
 - Backend #320 → merge 2c9cda5, despliegue d9cf54c8 (01:27 UTC), SUCCESS. preDeploy: OK 196 (su comprobación final exige todos los interruptores de plataforma apagados). app_runtime restringido; 192 tablas, 185 con RLS; 336 permisos y 227 funciones, nada faltante. Anterior: 809690cc.

@@ -2,7 +2,7 @@
 
 ## In Progress
 
-### ESTAB-193-K3 — Wallet 193: 500 intermitente en la carrera asignación ↔ revocación (estabilizar, sin debilitar la prueba)
+### ESTAB-193-K3 — [PR #338 listo] Wallet 193: 500 intermitente en la carrera asignación ↔ revocación (estabilizar, sin debilitar la prueba)
 - Visto en la CI del PR #332 (8-dic, commit 3ce5994): `verifyCaregiverWalletVerification193` H1 «Ningún 500» falló una vez con `POST /organizations/:id/shifts/:id/assignments 500`. K3 (integridad) pasó. Pasó al reintentar la CI, 3 veces en local y en 120 carreras en local. No lo causa la 197 (no toca asignaciones ni la cartera).
 - Causa: la asignación evalúa la elegibilidad (verificación vigente), inserta y luego llama a `app_wallet_record_assignment_basis`, que vuelve a comprobar la vigencia. Si la cuidadora revoca el acceso justo entre ambos pasos, la función lanza `WALLET_BASIS_INVALID` (correcto) y la transacción se deshace, pero `assignments.routes.ts` (handleError) no reconoce ese código: responde 500 y no lo registra.
 - Riesgo en producción: bajo. No hay pérdida ni incoherencia de datos (la asignación no se crea y nunca queda apoyada en una verificación revocada). El efecto es un 500 genérico para la administración en una coincidencia de milisegundos, sin registro para diagnosticar. Solo con la verificación de la cartera encendida (hoy apagada).
@@ -12,7 +12,7 @@
 - Status: **Plan y maquetas presentados (8-dic-2026); implementación NO autorizada.** Plan: https://claude.ai/artifact/TUq8xeJKatXRTMjQNSWmso
 - 4 PR: N1 backend (migración 197: ofertas, solicitudes, límites configurables, identidad verificada de la organización, elección con bloqueo, avisos), N2 cuidadora, N3 portal administrativo, N4 ETNARA Central. Unas 11 jornadas (con N0: productos por organización). Sin infraestructura nueva.
 - Ajustes del 8-dic (17:25) incorporados al plan: verificación de organizaciones con evidencias y revocación, Wallet intacta (referencias con lectura acotada y consentimiento propio), selección ≠ contratación confirmada, dirección tras la incorporación, reportes, aviso de remuneración. 9 jornadas.
-- Fase 1 consolidada (8-dic, 18:14). **N0 (197) DESPLEGADO** (PR #332, merge a6ff081, despliegue 0b2716b8, 9-dic 02:15 UTC). Todas las organizaciones con Care y sin Network; interruptores apagados. **Siguiente: N1 (198), solo con autorización de Rafa.** N1 usará la 198 y no comienza sin aprobación.
+- Fase 1 consolidada (8-dic, 18:14). **N0 (197) DESPLEGADO** (PR #332, merge a6ff081, despliegue 0b2716b8, 9-dic 02:15 UTC). Todas las organizaciones con Care y sin Network; interruptores apagados. **N1 (198) en PR borrador #339** (backend completo, verificado 30/30; desviaciones documentadas). Siguiente: revisión de Rafa; N2 no comienza sin aprobación. N1 usará la 198 y no comienza sin aprobación.
 - Decisión 8-dic (17:44): Network con o sin Care (care_enabled/network_enabled por organización, puerta de productos cerrada por defecto, modo solo Network). Nuevo N0 antes de N1; 5 PR; ~11 jornadas. Impacto presentado; pendiente de aprobación.
 - Fase 2 (solo documentada): ETNARA Plus, suscripciones integradas, pagos o nómina externos, prevención de impagos, evaluación legal y financiera. No implementar.
 - Bloqueantes de activación: consulta legal (Ley 417-1947), consentimiento para solicitudes, y textos de ETNARA Network publicados; registro de cuidadoras encendido; respaldo cifrado previo; pruebas de seguridad; al menos una organización verificada.
