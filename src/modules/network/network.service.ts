@@ -96,7 +96,8 @@ export function withdraw(userId: string, applicationId: string) {
 }
 
 export function revokeConsent(userId: string, applicationId: string) {
-  return run(() => withUserContext(userId, async (trx) => { await sql`SELECT public.app_network_cg_revoke_consent(${applicationId}::uuid)`.execute(trx); }));
+  return run(() => withUserContext(userId, async (trx) => (await sql<{ status: string }>`
+    SELECT public.app_network_cg_revoke_consent(${applicationId}::uuid) AS status`.execute(trx)).rows[0].status));
 }
 
 export function respond(userId: string, applicationId: string, input: { accept: boolean; sharePhone?: boolean; shareEmail?: boolean; joinOrganization?: boolean }) {

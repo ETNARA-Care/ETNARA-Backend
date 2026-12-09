@@ -481,10 +481,11 @@ async function main() {
 
     // B2: filtro de contenido reforzado (correos deletreados, @usuario, separadores, siglas de salud como palabra completa).
     const b2bad = await Promise.all(["Escribe a ana arroba gmail punto com", "Sígueme en @cuidadora_pr", "Llama al 787/555/1234", "Llama al 787_555_1234",
-      "Paciente con ELA", "Persona con VIH en casa", "Antecedente de ACV"].map(textProblem));
-    const b2ok = await Promise.all(["Elaborar comidas sencillas y acompañar", "Vela por su seguridad durante la noche", "Relevo de fin de semana"].map(textProblem));
-    check("B2. Filtro: rechaza correo deletreado, @usuario, teléfonos con / o _ y siglas de salud (ELA, VIH, ACV) como palabra completa; «elaborar» y «vela» pasan",
-      JSON.stringify(b2bad) === JSON.stringify(["EMAIL", "HANDLE", "PHONE", "PHONE", "HEALTH", "HEALTH", "HEALTH"]) && b2ok.every((x) => x === null), [b2bad, b2ok]);
+      "Paciente con ELA", "Persona con VIH en casa", "Antecedente de ACV",
+      "Contacto ana@gmail", "ana [at] gmail [dot] com", "ana(at)gmail(dot)com", "ana @ gmail . com", "IG: cuidadora_pr", "Paciente con E.L.A."].map(textProblem));
+    const b2ok = await Promise.all(["Elaborar comidas sencillas y acompañar", "Vela por su seguridad durante la noche", "Relevo de fin de semana", "Horario de 8 a.m. a 4 p.m."].map(textProblem));
+    check("B2. Filtro: rechaza correo deletreado, espaciado o entre corchetes, @usuario y «IG:», teléfonos con / o _ y siglas de salud (ELA, E.L.A., VIH, ACV) como palabra completa; «elaborar», «vela» y «a.m.» pasan",
+      JSON.stringify(b2bad) === JSON.stringify(["EMAIL", "HANDLE", "PHONE", "PHONE", "HEALTH", "HEALTH", "HEALTH", "EMAIL", "EMAIL", "EMAIL", "EMAIL", "HANDLE", "HEALTH"]) && b2ok.every((x) => x === null), [b2bad, b2ok]);
 
     // B5: la tarea periódica no hace nada con SHIFT_BOARD apagado, aunque se llame directamente.
     await setSwitch("SHIFT_BOARD", false);
@@ -551,13 +552,35 @@ async function main() {
     const ivyRow = await appSt(aI);
     const revokeOther = await call("POST", `/me/network/applications/${aI}/revoke-consent`, tKim);
     check("A2b. Con la oferta pausada la cuidadora sí retira su solicitud, declina la selección y revoca el consentimiento (contacto ya no compartido); nadie revoca por otra",
-      pRevoke.status === 200 && pWithdraw.status === 200 && pDecline.body.status === "DECLINED" && ivyRow.status === "ACCEPTED" && ivyRow.share_phone === false
+      pRevoke.status === 200 && pRevoke.body.status === "CONSENT_REVOKED" && pWithdraw.status === 200 && pDecline.body.status === "DECLINED" && ivyRow.status === "ACCEPTED" && ivyRow.share_phone === false
         && ivyRow.share_email === false && revokeOther.status === 404, [pRevoke.status, pWithdraw.status, pDecline.body, ivyRow, revokeOther.status]);
     await call("POST", `/platform/network/offers/${oP}/action`, tC, { action: "RESUME", reason: "Reanudar tras la prueba (R3)" });
     const contactRevoked = await call("GET", `/organizations/${N}/network/applications/${aI}/contact`, tN);
     const hireRevoked = await call("POST", `/organizations/${N}/network/applications/${aI}/hire`, tN);
     check("A2c. Reanudada: tras revocar, el contacto ya no se divulga (404) y la contratación externa se confirma sin datos de contacto",
       contactRevoked.status === 404 && hireRevoked.body.hireMode === "EXTERNAL", [contactRevoked.status, hireRevoked.body]);
+
+    // R3-2 N1: una pausa de Central no se pierde al vencer la oferta.
+    {
+      const sa = await caregiver("sa", "Sa Ficticia"), ta = await caregiver("ta", "Ta Ficticia"); const [tSa, tTa] = [await login(sa.email), await login(ta.email)];
+      const oX = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta pausada que vence", seats: 2 }))).body.id as string;
+      await call("POST", `/organizations/${N}/network/offers/${oX}/publish`, tN, {});
+      const aSa = (await apply(oX, tSa)).body.id as string, aTa = (await apply(oX, tTa)).body.id as string;
+      await call("POST", `/organizations/${N}/network/applications/${aSa}/decision`, tN, { action: "SELECT" });
+      await call("POST", `/me/network/applications/${aSa}/respond`, tSa, { accept: true, shareEmail: true });
+      await call("POST", `/platform/network/offers/${oX}/action`, tC, { action: "PAUSE", reason: "Posible fraude: pausa de Central (R3-2)" });
+      await q(`UPDATE network_offers SET expires_at = now() - interval '1 minute' WHERE id = $1`, [oX]);
+      const tickX = await networkTickOnce();
+      const stX = await st(oX);
+      const xContact = await call("GET", `/organizations/${N}/network/applications/${aSa}/contact`, tN);
+      const xHire = await call("POST", `/organizations/${N}/network/applications/${aSa}/hire`, tN);
+      const taSt = (await appSt(aTa)).status;
+      const xClose = await call("POST", `/platform/network/offers/${oX}/action`, tC, { action: "CLOSE", reason: "Cierre por fraude tras revisión (R3-2)" });
+      const stX2 = await st(oX);
+      check("N1 (R3-2). Pausada por Central y vencida: sigue PAUSADA; el contacto y la contratación siguen bloqueados; las solicitudes abiertas se liberan; Central la cierra",
+        stX.status === "PAUSED" && stX.paused_reason === "CENTRAL" && xContact.status === 409 && xContact.body.error === "NETWORK_OFFER_PAUSED"
+          && xHire.status === 409 && taSt === "EXPIRED" && xClose.status === 200 && stX2.status === "CLOSED", [tickX, stX, xContact.status, xHire.status, taSt, xClose.status, stX2]);
+    }
 
     // M1: vencimientos en vivo, sin esperar a la tarea periódica.
     const lu = await caregiver("lu", "Lu Ficticia"), mo = await caregiver("mo", "Mo Ficticia"), nu = await caregiver("nu", "Nu Ficticia");
@@ -581,16 +604,23 @@ async function main() {
       [fullNow.body.error, freedLive.body, applyE.body.error, selectE.body.error, nuItem.offerStatus]);
 
     // A2 / M1: identidad vencida en vivo (antes de que la tarea pause): no se lista ni admite solicitudes.
-    const oL = await mk({ title: "Oferta con identidad que vence" });
+    const oL = await mk({ title: "Oferta con identidad que vence", seats: 3 });
+    const va = await caregiver("va", "Va Ficticia"), wi = await caregiver("wi", "Wi Ficticia"); const [tVa, tWi] = [await login(va.email), await login(wi.email)];
+    const vaCred = (await q<{ id: string }>(`INSERT INTO caregiver_wallet_credentials (worker_id, credential_type_id, issuing_entity_name, expires_at) SELECT $1, id, 'Cruz Roja', '2030-01-01' FROM credential_types WHERE code='CPR' RETURNING id`, [va.worker])).rows[0].id;
+    const aVa = (await apply(oL, tVa, { credentialIds: [vaCred], consentVersion: "2027-01" })).body.id as string, aWi = (await apply(oL, tWi)).body.id as string;
+    await call("POST", `/organizations/${Z}/network/applications/${aWi}/decision`, tZ, { action: "SELECT" });
     await q(`UPDATE organization_identity_verifications SET expires_on = (now() AT TIME ZONE 'America/Puerto_Rico')::date - 1 WHERE organization_id = $1 AND revoked_at IS NULL`, [Z]);
     const listL = await call("GET", "/me/network/offers", tKim);
     const applyL = await apply(oL, tKim);
+    const lapsed = [await call("GET", `/organizations/${Z}/network/applications/${aVa}/credentials`, tZ),
+      await call("POST", `/me/network/applications/${aWi}/respond`, tWi, { accept: true, joinOrganization: true }),
+      await call("POST", `/organizations/${Z}/network/applications/${aVa}/decision`, tZ, { action: "SELECT" })];
     const tickL = await networkTickOnce();
     const stL = await st(oL);
     await q(`UPDATE organization_identity_verifications SET expires_on = '2030-06-30' WHERE organization_id = $1 AND revoked_at IS NULL`, [Z]);
     const resumeL = await call("POST", `/organizations/${Z}/network/offers/${oL}/resume`, tZ);
-    check("A2d. Identidad vencida: la oferta deja de verse y no admite solicitudes al instante (409 NETWORK_IDENTITY_REQUIRED); la tarea la pausa; con identidad vigente se reanuda",
-      !(listL.body.items ?? []).some((x: Json) => x.id === oL) && applyL.body.error === "NETWORK_IDENTITY_REQUIRED" && (tickL?.offersPausedIdentity ?? tickL?.identityPaused ?? 1) >= 1
+    check("A2d. Identidad vencida: la oferta deja de verse y al instante no admite solicitudes, lectura de credenciales, aceptación ni selección (409 NETWORK_IDENTITY_REQUIRED); la tarea la pausa; con identidad vigente se reanuda",
+      !(listL.body.items ?? []).some((x: Json) => x.id === oL) && applyL.body.error === "NETWORK_IDENTITY_REQUIRED" && lapsed.every((r) => r.status === 409 && r.body.error === "NETWORK_IDENTITY_REQUIRED") && (tickL?.offersPausedIdentity ?? tickL?.identityPaused ?? 1) >= 1
         && stL.status === "PAUSED" && stL.paused_reason === "IDENTITY" && resumeL.status === 200, [applyL.body.error, tickL, stL, resumeL.status]);
 
     // M3 y B4: credenciales con la Wallet apagada; perfil oculto al terminar.
@@ -673,8 +703,30 @@ async function main() {
     check("A1c. Sin teléfono de contacto en el perfil no se puede marcar «compartir teléfono» (409 NETWORK_CONTACT_PHONE_MISSING); el correo sí se comparte",
       teaPhone.status === 409 && teaPhone.body.error === "NETWORK_CONTACT_PHONE_MISSING" && teaEmail.body.status === "ACCEPTED" && cTea.body.contact?.phone === null && cTea.body.contact?.email === tea.email,
       [teaPhone.body, teaEmail.body, cTea.body]);
+    const hireSol = await call("POST", `/organizations/${N}/network/applications/${aSol}/hire`, tN);
+    const closeA = await call("POST", `/organizations/${N}/network/offers/${oA}/close`, tN, {});
+    const cSolClosed = await call("GET", `/organizations/${N}/network/applications/${aSol}/contact`, tN);
+    const cTeaClosed = await call("GET", `/organizations/${N}/network/applications/${aTea}/contact`, tN);
+    check("B4b (R3-2). La organización cierra la oferta tras contratar: el contacto de la contratación sigue disponible (30 días); el de una aceptada no contratada no",
+      hireSol.body.hireMode === "EXTERNAL" && closeA.status === 200 && cSolClosed.status === 200 && cTeaClosed.status === 404, [hireSol.body, closeA.status, cSolClosed.status, cTeaClosed.status]);
     check("M4c. Una cuenta nueva de alta propia (correo verificado al darse de alta) puede reportar; su reporte llega a Central sin contar para la pausa",
       solReport.status === 201 && solCounts === false, [solReport.status, solCounts]);
+
+    // R3-2 N2: revocar la unión (dentro de ETNARA) termina la solicitud y libera la plaza.
+    {
+      const xa = await caregiver("xa", "Xa Ficticia"), ye = await caregiver("ye", "Ye Ficticia"); const [tXa, tYe] = [await login(xa.email), await login(ye.email)];
+      const oV = await mk({ title: "Una plaza y revocación", seats: 1 });
+      const aXa = (await apply(oV, tXa)).body.id as string, aYe = (await apply(oV, tYe)).body.id as string;
+      await call("POST", `/organizations/${Z}/network/applications/${aXa}/decision`, tZ, { action: "SELECT" });
+      await call("POST", `/me/network/applications/${aXa}/respond`, tXa, { accept: true, joinOrganization: true });
+      const rv = await call("POST", `/me/network/applications/${aXa}/revoke-consent`, tXa);
+      const xaRow = await appSt(aXa);
+      const selYe = await call("POST", `/organizations/${Z}/network/applications/${aYe}/decision`, tZ, { action: "SELECT" });
+      const hireXa = await call("POST", `/organizations/${Z}/network/applications/${aXa}/hire`, tZ);
+      check("N2 (R3-2). Revocar la unión «dentro de ETNARA» retira la solicitud (WITHDRAWN, sin consentimiento) y libera la plaza; ya no se puede contratar",
+        rv.body.status === "WITHDRAWN" && xaRow.status === "WITHDRAWN" && xaRow.join_consent === false && selYe.body.status === "SELECTED" && hireXa.status === 409,
+        [rv.body, xaRow, selYe.body, hireXa.status]);
+    }
 
     // B6: el modo de contratación queda fijado al aceptar.
     const pe = await caregiver("pe", "Pe Ficticia"); const tPe = await login(pe.email);
@@ -690,10 +742,31 @@ async function main() {
       modePe === "IN_ETNARA" && hireChanged.status === 409 && hireChanged.body.error === "NETWORK_HIRE_MODE_CHANGED" && membPe === "0" && (await appSt(aPe)).status === "ACCEPTED",
       [modePe, hireChanged.body, membPe]);
 
-    // M2: organización suspendida.
-    const oM = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta de organización a suspender" }))).body.id as string;
+    // R3-2 N4: archivar la organización equivale a suspenderla.
+    {
+      const pubZ = (await q<{ id: string }>(`SELECT id FROM network_offers WHERE organization_id = $1 AND status = 'PUBLISHED' LIMIT 1`, [Z])).rows[0]?.id ?? "";
+      await q(`UPDATE organizations SET archived_at = now() WHERE id = $1`, [Z]);
+      const stZ = await st(pubZ);
+      const listZ = await call("GET", "/me/network/offers", tKim);
+      const blockZ = (await q<{ b: string | null }>(`SELECT app_network_offer_block($1, false) b`, [pubZ])).rows[0].b;
+      check("N4 (R3-2). Organización archivada: sus ofertas se pausan (SUSPENDED), dejan de verse y quedan bloqueadas",
+        !!pubZ && stZ.status === "PAUSED" && stZ.paused_reason === "SUSPENDED" && !(listZ.body.items ?? []).some((x: Json) => x.organizationId === Z || x.id === pubZ)
+          && blockZ === "NETWORK_ORGANIZATION_UNAVAILABLE", [pubZ, stZ, blockZ]);
+    }
+
+    // M2: organización suspendida (con solicitudes en curso).
+    const oM = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta de organización a suspender", seats: 3 }))).body.id as string;
     await call("POST", `/organizations/${N}/network/offers/${oM}/publish`, tN, {});
+    const zo = await caregiver("zo", "Zo Ficticia"), ab = await caregiver("ab", "Ab Ficticia"); const [tZo, tAb] = [await login(zo.email), await login(ab.email)];
+    const aZo = (await apply(oM, tZo)).body.id as string, aAb = (await apply(oM, tAb)).body.id as string;
+    for (const a of [aZo, aAb]) await call("POST", `/organizations/${N}/network/applications/${a}/decision`, tN, { action: "SELECT" });
+    await call("POST", `/me/network/applications/${aZo}/respond`, tZo, { accept: true, shareEmail: true });
     await q(`UPDATE organizations SET status = 'suspended' WHERE id = $1`, [N]);
+    const sAccept = await call("POST", `/me/network/applications/${aAb}/respond`, tAb, { accept: true, shareEmail: true });
+    const sContact = await call("GET", `/organizations/${N}/network/applications/${aZo}/contact`, tN);
+    const sHire = await call("POST", `/organizations/${N}/network/applications/${aZo}/hire`, tN);
+    const sContactDb = await err(() => asUser(adminN.id, `SELECT * FROM app_network_org_contact($1)`, [aZo], N));
+    const sWithdraw = await call("POST", `/me/network/applications/${aZo}/withdraw`, tZo);
     const stM = await st(oM);
     const listM = await call("GET", "/me/network/offers", tKim);
     const applyM = await apply(oM, tKim);
@@ -701,6 +774,9 @@ async function main() {
     await q(`UPDATE organizations SET status = 'active' WHERE id = $1`, [N]);
     const resumeM = await call("POST", `/organizations/${N}/network/offers/${oM}/resume`, tN);
     const listM2 = await call("GET", "/me/network/offers", tKim);
+    check("M2b. Organización suspendida: la cuidadora no puede aceptar (409); la organización no ve el contacto ni confirma la contratación (ni por la base); la cuidadora sí se retira",
+      sAccept.status === 409 && sContact.status >= 400 && sContact.status < 500 && sHire.status >= 400 && sHire.status < 500 && sContactDb !== "OK" && sWithdraw.status === 200,
+      [sAccept.body.error, sContact.status, sContact.body.error, sHire.status, sHire.body.error, sContactDb, sWithdraw.status]);
     check("M2. Organización suspendida: sus ofertas se pausan (SUSPENDED), dejan de verse y no admiten solicitudes; ni Central las reanuda; al reactivarla se reanudan",
       stM.status === "PAUSED" && stM.paused_reason === "SUSPENDED" && !(listM.body.items ?? []).some((x: Json) => x.id === oM) && applyM.status === 409
         && centralResumeNo.status === 400 && centralResumeNo.body.error === "NETWORK_ACTION_INVALID" && resumeM.status === 200 && (listM2.body.items ?? []).some((x: Json) => x.id === oM),

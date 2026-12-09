@@ -290,10 +290,19 @@ CREATE OR REPLACE FUNCTION public.app_network_text_problem(p_text text, p_org uu
 RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   t text := lower(COALESCE(p_text, ''));
+  c text;
 BEGIN
   IF t = '' THEN RETURN NULL; END IF;
-  IF t ~ '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' OR t ~ '\marroba\M' OR t ~ '\m(punto|dot)[[:space:]]+(com|net|org)\M' THEN RETURN 'EMAIL'; END IF;
+  -- N3 (R3-2): versión compacta para formas espaciadas o con signos («ana @ gmail . com», «e.l.a.»).
+  c := regexp_replace(t, '[[:space:]]*([@.])[[:space:]]*', '\1', 'g');
+  c := regexp_replace(c, '\m([[:alpha:]])\.(?=[[:alpha:]]\M\.?)', '\1', 'g');
+  IF t ~ '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' THEN RETURN 'EMAIL'; END IF;
   IF t ~ '(^|[^[:alnum:]])@[[:alnum:]_.]{2,}' THEN RETURN 'HANDLE'; END IF;
+  IF c ~ '[[:alnum:]._%+-]+@[[:alnum:]-]{2,}' OR t ~ '[\[(<{][[:space:]]*(at|arroba)[[:space:]]*[\])>}]' OR t ~ '[\[(<{][[:space:]]*(dot|punto)[[:space:]]*[\])>}]'
+     OR c ~ '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' THEN RETURN 'EMAIL'; END IF;
+  IF t ~ '\m(ig|insta|instagram|fb|facebook|tiktok|tik tok|twitter|telegram|whatsapp|whats app|wa|snap|snapchat)\M[[:space:]]*[:=@-]' THEN RETURN 'HANDLE'; END IF;
+  IF c ~ '\m(ela|acv|vih|hiv|sida|epoc)\M' THEN RETURN 'HEALTH'; END IF;
+  IF t ~ '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' OR t ~ '\marroba\M' OR t ~ '\m(punto|dot)[[:space:]]+(com|net|org)\M' THEN RETURN 'EMAIL'; END IF;
   IF t ~ '(https?://|www\.)' OR t ~ '\m[[:alnum:]-]+\.(com|net|org|pr|io|co|info|app|me|ly)\M' THEN RETURN 'LINK'; END IF;
   IF regexp_replace(t, '[^0-9]', '', 'g') ~ '[0-9]{7,}' AND t ~ '[0-9][0-9 ()./_+-]{5,}[0-9]' THEN RETURN 'PHONE'; END IF;
   IF t ~ '\m(calle|c/|ave|avenida|carr|carretera|urb|urbanizaci[oó]n|bo|barrio|apt|apartamento|edif|edificio|km|parcela|res|residencial|cond|condominio)\M\.?[^,;\n]{0,40}[0-9]'
@@ -340,10 +349,13 @@ CREATE OR REPLACE FUNCTION public.app_network_offer_block(p_offer uuid, p_open b
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
   SELECT CASE
     WHEN o.id IS NULL THEN 'NETWORK_OFFER_NOT_FOUND'
-    WHEN org.status NOT IN ('active', 'trial') OR NOT org.network_enabled THEN 'NETWORK_ORGANIZATION_UNAVAILABLE'
+    -- N4 (R3-2): archivada cuenta como suspendida.
+    WHEN org.status NOT IN ('active', 'trial') OR org.archived_at IS NOT NULL OR NOT org.network_enabled THEN 'NETWORK_ORGANIZATION_UNAVAILABLE'
+    -- N1 (R3-2): una pausa de Central o por reportes sigue bloqueando aunque la oferta haya vencido.
     WHEN o.status = 'PAUSED' THEN 'NETWORK_OFFER_PAUSED'
     WHEN NOT public.app_org_identity_verified(o.organization_id) THEN 'NETWORK_IDENTITY_REQUIRED'
-    WHEN o.status = 'CLOSED' THEN 'NETWORK_OFFER_NOT_OPEN'
+    -- Cerrada por Central: nada más. Cerrada por la organización (p. ej. tras cubrirse): solo el contacto de una contratación de menos de 30 días.
+    WHEN o.status = 'CLOSED' AND (p_open OR o.closed_reason = 'CENTRAL') THEN 'NETWORK_OFFER_NOT_OPEN'
     WHEN p_open AND (o.status <> 'PUBLISHED' OR o.expires_at <= now() OR o.starts_at <= now()) THEN 'NETWORK_OFFER_NOT_OPEN'
     ELSE NULL END
     FROM (SELECT p_offer AS id) x
@@ -390,13 +402,14 @@ BEGIN
   IF OLD.network_enabled AND NOT NEW.network_enabled THEN
     PERFORM public.app_network_pause_org_offers(NEW.id, 'NETWORK_OFF');
   END IF;
-  IF OLD.status IS DISTINCT FROM NEW.status AND NEW.status NOT IN ('active', 'trial') THEN
+  IF (OLD.status IS DISTINCT FROM NEW.status AND NEW.status NOT IN ('active', 'trial'))
+     OR (OLD.archived_at IS NULL AND NEW.archived_at IS NOT NULL) THEN
     PERFORM public.app_network_pause_org_offers(NEW.id, 'SUSPENDED');
   END IF;
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS organizations_network_off_pause ON public.organizations;
-CREATE TRIGGER organizations_network_off_pause AFTER UPDATE OF network_enabled, status ON public.organizations
+CREATE TRIGGER organizations_network_off_pause AFTER UPDATE OF network_enabled, status, archived_at ON public.organizations
   FOR EACH ROW EXECUTE FUNCTION public.app_network_on_product_change();
 
 DO $$
@@ -528,7 +541,7 @@ BEGIN
   UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now()
    WHERE id = p_offer AND organization_id = v_org AND status = 'PAUSED' AND paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED')
      AND expires_at > now() AND starts_at > now()
-     AND EXISTS (SELECT 1 FROM public.organizations org WHERE org.id = v_org AND org.status IN ('active', 'trial'));
+     AND EXISTS (SELECT 1 FROM public.organizations org WHERE org.id = v_org AND org.status IN ('active', 'trial') AND org.archived_at IS NULL);
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_RESUMABLE' USING ERRCODE = 'P0001'; END IF;
   PERFORM public.app_network_log(v_org, p_offer, NULL, 'OFFER_RESUMED');
 END $$;
@@ -538,7 +551,7 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pub
 DECLARE a record; v_org uuid;
 BEGIN
   UPDATE public.network_offers SET status = 'CLOSED', paused_reason = NULL, paused_at = NULL, closed_at = now(), closed_reason = p_reason, updated_at = now()
-   WHERE id = p_offer AND status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED')
+   WHERE id = p_offer AND (status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED') OR (status = 'EXPIRED' AND p_reason = 'CENTRAL'))
   RETURNING organization_id INTO v_org;
   IF v_org IS NULL THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_CLOSABLE' USING ERRCODE = 'P0001'; END IF;
   FOR a IN SELECT id FROM public.network_applications WHERE offer_id = p_offer AND status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED') LOOP
@@ -779,7 +792,7 @@ BEGIN
     SELECT o.*, org.name AS org_name, org.care_enabled AS org_care,
            (SELECT cp.preferred_municipalities FROM public.caregiver_preferences cp WHERE cp.worker_id = v_worker) AS pref_munis
       FROM public.network_offers o
-      JOIN public.organizations org ON org.id = o.organization_id AND org.network_enabled AND org.status IN ('active', 'trial')
+      JOIN public.organizations org ON org.id = o.organization_id AND org.network_enabled AND org.status IN ('active', 'trial') AND org.archived_at IS NULL
      WHERE o.status = 'PUBLISHED' AND o.expires_at > now() AND o.starts_at > now() AND public.app_org_identity_verified(o.organization_id)
        AND (p_offer IS NULL OR o.id = p_offer)
        AND (COALESCE(cardinality(p_municipalities), 0) = 0 OR o.municipality = ANY (p_municipalities))
@@ -929,17 +942,26 @@ END $$;
 -- Revocar consentimientos (unión a la organización y contacto compartido) antes de la contratación. Se puede siempre,
 -- también con la oferta pausada o la organización suspendida.
 CREATE OR REPLACE FUNCTION public.app_network_cg_revoke_consent(p_application uuid)
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE v_worker uuid := public.app_network_require_caregiver(); a record;
 BEGIN
-  SELECT * INTO a FROM public.network_applications WHERE id = p_application AND worker_id = v_worker FOR UPDATE;
+  SELECT * INTO a FROM public.network_applications WHERE id = p_application AND worker_id = v_worker;
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
+  PERFORM 1 FROM public.network_offers WHERE id = a.offer_id FOR UPDATE;
+  SELECT * INTO a FROM public.network_applications WHERE id = p_application FOR UPDATE;
   IF a.status <> 'ACCEPTED' THEN RAISE EXCEPTION 'NETWORK_APPLICATION_STATE' USING ERRCODE = 'P0001'; END IF;
-  UPDATE public.network_applications SET join_consent = false, join_consented_at = NULL, share_phone = false, share_email = false,
-         updated_at = now()
-   WHERE id = a.id;
+  IF a.accept_mode = 'IN_ETNARA' THEN
+    -- N2 (R3-2): sin el consentimiento de unión no hay contratación posible; la solicitud termina y la plaza se libera.
+    UPDATE public.network_applications SET join_consent = false, join_consented_at = NULL, updated_at = now() WHERE id = a.id;
+    PERFORM public.app_network_end_application(a.id, 'WITHDRAWN', NULL);
+    PERFORM public.app_network_log(a.organization_id, a.offer_id, a.id, 'APPLICATION_CONSENT_REVOKED_WITHDRAWN');
+    PERFORM public.app_network_notify_admins(a.organization_id, 'NETWORK_CONSENT_REVOKED', 'network_application', a.id);
+    RETURN 'WITHDRAWN';
+  END IF;
+  UPDATE public.network_applications SET share_phone = false, share_email = false, updated_at = now() WHERE id = a.id;
   PERFORM public.app_network_log(a.organization_id, a.offer_id, a.id, 'APPLICATION_CONSENT_REVOKED');
   PERFORM public.app_network_notify_admins(a.organization_id, 'NETWORK_CONSENT_REVOKED', 'network_application', a.id);
+  RETURN 'CONSENT_REVOKED';
 END $$;
 
 CREATE OR REPLACE FUNCTION public.app_network_cg_applications()
@@ -1025,7 +1047,9 @@ BEGIN
     FROM public.network_offers o
     JOIN public.organizations org ON org.id = o.organization_id AND org.care_enabled AND org.network_enabled
     JOIN public.billing_settings bs ON bs.organization_id = o.organization_id AND bs.logo_object_key IS NOT NULL
-   WHERE o.id = p_offer AND (o.status = 'PUBLISHED' OR EXISTS (SELECT 1 FROM public.network_applications a WHERE a.offer_id = o.id AND a.worker_id = v_worker));
+   WHERE o.id = p_offer AND org.status IN ('active', 'trial') AND org.archived_at IS NULL
+     AND ((o.status = 'PUBLISHED' AND public.app_org_identity_verified(o.organization_id))
+          OR EXISTS (SELECT 1 FROM public.network_applications a WHERE a.offer_id = o.id AND a.worker_id = v_worker));
 END $$;
 
 -- 6. ETNARA Central ---------------------------------------------------------------------------------------------------
@@ -1182,7 +1206,7 @@ BEGIN
   IF p_decision = 'UPHELD' THEN
     UPDATE public.network_offer_reports SET status = 'UPHELD', reviewed_at = now(), reviewed_by_user_id = v_actor
      WHERE offer_id = r.offer_id AND status = 'PENDING';
-    IF o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED') THEN
+    IF o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED', 'EXPIRED') THEN
       PERFORM public.app_network_close_offer_internal(o.id, 'CENTRAL');
       PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFER_CLOSED_BY_CENTRAL', 'network_offer', o.id);
     END IF;
@@ -1191,8 +1215,9 @@ BEGIN
     SELECT report_pause_threshold INTO v_threshold FROM public.network_settings WHERE id = 1;
     SELECT count(DISTINCT x.reporter_user_id) INTO v_pending FROM public.network_offer_reports x
      WHERE x.offer_id = o.id AND x.status = 'PENDING' AND x.counts_for_pause;
-    IF o.status = 'PAUSED' AND o.paused_reason = 'REPORTS' AND v_pending < v_threshold AND o.expires_at > now()
-       AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK') THEN
+    IF o.status = 'PAUSED' AND o.paused_reason = 'REPORTS' AND v_pending < v_threshold AND o.expires_at > now() AND o.starts_at > now()
+       AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK')
+       AND EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = o.organization_id AND g.status IN ('active', 'trial') AND g.archived_at IS NULL) THEN
       UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now() WHERE id = o.id;
     END IF;
   END IF;
@@ -1212,9 +1237,9 @@ BEGIN
     PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFERS_PAUSED', 'network_offer', p_offer);
   ELSIF p_action = 'RESUME' AND o.status = 'PAUSED' AND o.paused_reason IN ('CENTRAL', 'REPORTS') AND o.expires_at > now()
         AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK')
-        AND EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = o.organization_id AND g.status IN ('active', 'trial')) THEN
+        AND EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = o.organization_id AND g.status IN ('active', 'trial') AND g.archived_at IS NULL) THEN
     UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now() WHERE id = p_offer;
-  ELSIF p_action = 'CLOSE' AND o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED') THEN
+  ELSIF p_action = 'CLOSE' AND o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED', 'EXPIRED') THEN
     PERFORM public.app_network_close_offer_internal(p_offer, 'CENTRAL');
     PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFER_CLOSED_BY_CENTRAL', 'network_offer', p_offer);
   ELSE
@@ -1235,7 +1260,8 @@ BEGIN
   -- B5: sin SHIFT_BOARD no hace nada, aunque la llame app_runtime directamente.
   IF NOT public.app_platform_feature_enabled('SHIFT_BOARD') THEN RETURN jsonb_build_object('skipped', true); END IF;
   FOR o IN SELECT id, organization_id FROM public.network_offers
-            WHERE status IN ('PUBLISHED', 'PAUSED') AND (expires_at <= now() OR starts_at <= now())
+            WHERE (status = 'PUBLISHED' OR (status = 'PAUSED' AND paused_reason NOT IN ('CENTRAL', 'REPORTS')))
+              AND (expires_at <= now() OR starts_at <= now())
             ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED LOOP
     UPDATE public.network_offers SET status = 'EXPIRED', paused_reason = NULL, paused_at = NULL, updated_at = now() WHERE id = o.id;
     FOR a IN SELECT id FROM public.network_applications WHERE offer_id = o.id AND status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED') LOOP
@@ -1243,6 +1269,13 @@ BEGIN
     END LOOP;
     PERFORM public.app_network_log(o.organization_id, o.id, NULL, 'OFFER_EXPIRED');
     v_offers := v_offers + 1;
+  END LOOP;
+  -- N1 (R3-2): pausadas por Central o por reportes que ya vencieron siguen PAUSADAS (bloqueadas, pendientes de Central);
+  -- solo se liberan sus solicitudes abiertas para que no ocupen el límite de la cuidadora.
+  FOR a IN SELECT na.id FROM public.network_applications na JOIN public.network_offers no ON no.id = na.offer_id
+            WHERE no.status = 'PAUSED' AND no.paused_reason IN ('CENTRAL', 'REPORTS') AND (no.expires_at <= now() OR no.starts_at <= now())
+              AND na.status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED') LIMIT 500 FOR UPDATE OF na SKIP LOCKED LOOP
+    PERFORM public.app_network_end_application(a.id, 'EXPIRED', 'NETWORK_APPLICATION_EXPIRED');
   END LOOP;
   -- Selecciones sin respuesta a tiempo: la plaza se libera.
   FOR a IN SELECT id, organization_id FROM public.network_applications

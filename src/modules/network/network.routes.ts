@@ -122,8 +122,8 @@ router.post("/me/network/applications/:applicationId/withdraw", requireAuth, ena
 // Revocar consentimientos antes de la contratación: siempre disponible, también con la oferta pausada.
 router.post("/me/network/applications/:applicationId/revoke-consent", requireAuth, enabled, route("network-revoke-consent", async (req, res) => {
   const p = ids(req, "applicationId"); if (!p) return bad(res, "INVALID_ID");
-  await svc.revokeConsent(req.auth!.userId, p[0]);
-  res.json({ status: "CONSENT_REVOKED" });
+  // Dentro de ETNARA, revocar la unión termina la solicitud (WITHDRAWN); en contratación externa deja de compartir el contacto.
+  res.json({ status: await svc.revokeConsent(req.auth!.userId, p[0]) });
 }));
 
 const respondSchema = z.object({
