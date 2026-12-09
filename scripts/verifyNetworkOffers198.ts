@@ -580,6 +580,36 @@ async function main() {
       check("N1 (R3-2). Pausada por Central y vencida: sigue PAUSADA; el contacto y la contratación siguen bloqueados; las solicitudes abiertas se liberan; Central la cierra",
         stX.status === "PAUSED" && stX.paused_reason === "CENTRAL" && xContact.status === 409 && xContact.body.error === "NETWORK_OFFER_PAUSED"
           && xHire.status === 409 && taSt === "EXPIRED" && xClose.status === 200 && stX2.status === "CLOSED", [tickX, stX, xContact.status, xHire.status, taSt, xClose.status, stX2]);
+      // R3 (R3-3): Central libera una pausada ya vencida → vence (no se reabre).
+      const oY = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta pausada vencida que se libera" }))).body.id as string;
+      await call("POST", `/organizations/${N}/network/offers/${oY}/publish`, tN, {});
+      await call("POST", `/platform/network/offers/${oY}/action`, tC, { action: "PAUSE", reason: "Pausa de Central antes de vencer (R3-3)" });
+      await q(`UPDATE network_offers SET expires_at = now() - interval '1 minute' WHERE id = $1`, [oY]);
+      const yResume = await call("POST", `/platform/network/offers/${oY}/action`, tC, { action: "RESUME", reason: "Liberar tras revisión (R3-3)" });
+      const stY = await st(oY);
+      check("R3 (R3-3). Central libera una oferta pausada que ya venció: pasa a EXPIRED (no se reabre ni queda pausada para siempre)",
+        yResume.status === 200 && stY.status === "EXPIRED", [yResume.status, stY]);
+      // R1 (R3-3): la organización no puede deshacer una pausa de Central cerrando la oferta.
+      const ub = await caregiver("ub", "Ub Ficticia"); const tUb = await login(ub.email);
+      const oW = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta en retención que la organización cierra", seats: 2 }))).body.id as string;
+      await call("POST", `/organizations/${N}/network/offers/${oW}/publish`, tN, {});
+      const aUb = (await apply(oW, tUb)).body.id as string;
+      await call("POST", `/organizations/${N}/network/applications/${aUb}/decision`, tN, { action: "SELECT" });
+      await call("POST", `/me/network/applications/${aUb}/respond`, tUb, { accept: true, sharePhone: true });
+      const ubHire = await call("POST", `/organizations/${N}/network/applications/${aUb}/hire`, tN);
+      const wOpen = await call("GET", `/organizations/${N}/network/applications/${aUb}/contact`, tN);
+      await call("POST", `/platform/network/offers/${oW}/action`, tC, { action: "PAUSE", reason: "Retención de Central (R3-3)" });
+      const wClose = await call("POST", `/organizations/${N}/network/offers/${oW}/close`, tN, {});
+      const wRow = (await q<{ status: string; closed_reason: string }>(`SELECT status, closed_reason FROM network_offers WHERE id = $1`, [oW])).rows[0];
+      const wContact = await call("GET", `/organizations/${N}/network/applications/${aUb}/contact`, tN);
+      const oV2 = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta cerrada por la organización" }))).body.id as string;
+      await call("POST", `/organizations/${N}/network/offers/${oV2}/publish`, tN, {});
+      await call("POST", `/organizations/${N}/network/offers/${oV2}/close`, tN, {});
+      const v2Central = await call("POST", `/platform/network/offers/${oV2}/action`, tC, { action: "CLOSE", reason: "Central toma la oferta cerrada (R3-3)" });
+      const v2Row = (await q<{ closed_reason: string }>(`SELECT closed_reason FROM network_offers WHERE id = $1`, [oV2])).rows[0];
+      check("R1 (R3-3). Cerrar una oferta en retención de Central la deja «cerrada por Central» y el contacto sigue bloqueado; Central puede tomar una oferta ya cerrada por la organización",
+        ubHire.body.hireMode === "EXTERNAL" && wOpen.status === 200 && wClose.status === 200 && wRow.status === "CLOSED" && wRow.closed_reason === "CENTRAL"
+          && wContact.status === 409 && v2Central.status === 200 && v2Row.closed_reason === "CENTRAL", [ubHire.body, wOpen.status, wClose.status, wRow, wContact.status, v2Central.status, v2Row]);
     }
 
     // M1: vencimientos en vivo, sin esperar a la tarea periódica.
@@ -609,9 +639,14 @@ async function main() {
     const vaCred = (await q<{ id: string }>(`INSERT INTO caregiver_wallet_credentials (worker_id, credential_type_id, issuing_entity_name, expires_at) SELECT $1, id, 'Cruz Roja', '2030-01-01' FROM credential_types WHERE code='CPR' RETURNING id`, [va.worker])).rows[0].id;
     const aVa = (await apply(oL, tVa, { credentialIds: [vaCred], consentVersion: "2027-01" })).body.id as string, aWi = (await apply(oL, tWi)).body.id as string;
     await call("POST", `/organizations/${Z}/network/applications/${aWi}/decision`, tZ, { action: "SELECT" });
+    await q(`INSERT INTO billing_settings (organization_id, updated_by_user_id, logo_object_key, logo_sha256, logo_content_type) VALUES ($1,$2,'logos/z.png',$3,'image/png')
+             ON CONFLICT (organization_id) DO UPDATE SET logo_object_key = EXCLUDED.logo_object_key, logo_sha256 = EXCLUDED.logo_sha256, logo_content_type = EXCLUDED.logo_content_type`, [Z, adminZ.id, "a".repeat(64)]);
+    const logoQ = `SELECT count(*)::text n FROM app_network_offer_logo($1)`;
+    const logoBefore = (await asUser(kim.id, logoQ, [oL])).rows[0].n;
     await q(`UPDATE organization_identity_verifications SET expires_on = (now() AT TIME ZONE 'America/Puerto_Rico')::date - 1 WHERE organization_id = $1 AND revoked_at IS NULL`, [Z]);
     const listL = await call("GET", "/me/network/offers", tKim);
     const applyL = await apply(oL, tKim);
+    const logoLapsed = (await asUser(kim.id, logoQ, [oL])).rows[0].n;
     const lapsed = [await call("GET", `/organizations/${Z}/network/applications/${aVa}/credentials`, tZ),
       await call("POST", `/me/network/applications/${aWi}/respond`, tWi, { accept: true, joinOrganization: true }),
       await call("POST", `/organizations/${Z}/network/applications/${aVa}/decision`, tZ, { action: "SELECT" })];
@@ -620,8 +655,9 @@ async function main() {
     await q(`UPDATE organization_identity_verifications SET expires_on = '2030-06-30' WHERE organization_id = $1 AND revoked_at IS NULL`, [Z]);
     const resumeL = await call("POST", `/organizations/${Z}/network/offers/${oL}/resume`, tZ);
     check("A2d. Identidad vencida: la oferta deja de verse y al instante no admite solicitudes, lectura de credenciales, aceptación ni selección (409 NETWORK_IDENTITY_REQUIRED); la tarea la pausa; con identidad vigente se reanuda",
-      !(listL.body.items ?? []).some((x: Json) => x.id === oL) && applyL.body.error === "NETWORK_IDENTITY_REQUIRED" && lapsed.every((r) => r.status === 409 && r.body.error === "NETWORK_IDENTITY_REQUIRED") && (tickL?.offersPausedIdentity ?? tickL?.identityPaused ?? 1) >= 1
+      !(listL.body.items ?? []).some((x: Json) => x.id === oL) && applyL.body.error === "NETWORK_IDENTITY_REQUIRED" && lapsed.every((r) => r.status === 409 && r.body.error === "NETWORK_IDENTITY_REQUIRED") && (tickL?.offersPausedIdentity ?? 0) >= 1
         && stL.status === "PAUSED" && stL.paused_reason === "IDENTITY" && resumeL.status === 200, [applyL.body.error, tickL, stL, resumeL.status]);
+    check("N5 (R3-2). El logo de la oferta deja de servirse cuando la identidad de la organización no está vigente", logoBefore === "1" && logoLapsed === "0", [logoBefore, logoLapsed]);
 
     // M3 y B4: credenciales con la Wallet apagada; perfil oculto al terminar.
     const kimCred = (await q<{ id: string }>(`INSERT INTO caregiver_wallet_credentials (worker_id, credential_type_id, issuing_entity_name, expires_at) SELECT $1, id, 'Cruz Roja', '2030-01-01' FROM credential_types WHERE code='CPR' RETURNING id`, [kim.worker])).rows[0].id;
@@ -711,6 +747,21 @@ async function main() {
       hireSol.body.hireMode === "EXTERNAL" && closeA.status === 200 && cSolClosed.status === 200 && cTeaClosed.status === 404, [hireSol.body, closeA.status, cSolClosed.status, cTeaClosed.status]);
     check("M4c. Una cuenta nueva de alta propia (correo verificado al darse de alta) puede reportar; su reporte llega a Central sin contar para la pausa",
       solReport.status === 201 && solCounts === false, [solReport.status, solCounts]);
+
+    // R2 (R3-3): reportes sobre una oferta ya pausada por identidad: pasa a retención por reportes y no se reanuda sola.
+    {
+      const oQ = await mk({ title: "Oferta pausada por identidad y reportada" });
+      await call("POST", `/platform/organizations/${Z}/network-identity/revoke`, tC, { reason: "Revocación temporal de prueba (R3-3)" });
+      const qPaused = await st(oQ);
+      const reps = [await caregiver("rq1", "Rq Uno"), await caregiver("rq2", "Rq Dos"), await caregiver("rq3", "Rq Tres")];
+      const rq: number[] = []; for (const r of reps) rq.push((await call("POST", `/me/network/offers/${oQ}/flags`, await login(r.email), { reason: "ASKS_FOR_MONEY" })).status);
+      const qAfter = await st(oQ);
+      await call("POST", `/platform/organizations/${Z}/network-identity`, tC, { evidence });
+      const qResume = await call("POST", `/organizations/${Z}/network/offers/${oQ}/resume`, tZ);
+      check("R2 (R3-3). Oferta pausada por identidad que alcanza el umbral de reportes: pasa a retención por reportes; restaurada la identidad, la organización no la reanuda (409)",
+        qPaused.paused_reason === "IDENTITY" && rq.every((x) => x === 201) && qAfter.status === "PAUSED" && qAfter.paused_reason === "REPORTS"
+          && qResume.status === 409 && qResume.body.error === "NETWORK_OFFER_NOT_RESUMABLE", [qPaused, rq, qAfter, qResume.status, qResume.body.error]);
+    }
 
     // R3-2 N2: revocar la unión (dentro de ETNARA) termina la solicitud y libera la plaza.
     {

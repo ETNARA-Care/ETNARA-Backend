@@ -44,6 +44,7 @@ DROP FUNCTION IF EXISTS public.app_network_org_applications(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_offers(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_close(uuid);
 DROP FUNCTION IF EXISTS public.app_network_close_offer_internal(uuid, text);
+DROP FUNCTION IF EXISTS public.app_network_expire_offer_internal(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_resume(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_publish(uuid, timestamptz);
 DROP FUNCTION IF EXISTS public.app_network_org_save_offer(uuid, text, text, text, text, text, timestamptz, timestamptz, text, integer, integer, text[]);

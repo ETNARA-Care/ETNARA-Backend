@@ -541,17 +541,38 @@ BEGIN
   UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now()
    WHERE id = p_offer AND organization_id = v_org AND status = 'PAUSED' AND paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED')
      AND expires_at > now() AND starts_at > now()
-     AND EXISTS (SELECT 1 FROM public.organizations org WHERE org.id = v_org AND org.status IN ('active', 'trial') AND org.archived_at IS NULL);
+     AND EXISTS (SELECT 1 FROM public.organizations org WHERE org.id = v_org AND org.status IN ('active', 'trial') AND org.archived_at IS NULL)
+     AND (SELECT count(DISTINCT r.reporter_user_id) FROM public.network_offer_reports r WHERE r.offer_id = p_offer AND r.status = 'PENDING' AND r.counts_for_pause)
+         < (SELECT report_pause_threshold FROM public.network_settings WHERE id = 1);
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_RESUMABLE' USING ERRCODE = 'P0001'; END IF;
   PERFORM public.app_network_log(v_org, p_offer, NULL, 'OFFER_RESUMED');
+END $$;
+
+-- R3-3: vencer una oferta (misma lógica que la tarea) cuando Central la libera ya vencida.
+CREATE OR REPLACE FUNCTION public.app_network_expire_offer_internal(p_offer uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE a record; v_org uuid;
+BEGIN
+  UPDATE public.network_offers SET status = 'EXPIRED', paused_reason = NULL, paused_at = NULL, updated_at = now()
+   WHERE id = p_offer AND status IN ('PUBLISHED', 'PAUSED') RETURNING organization_id INTO v_org;
+  IF v_org IS NULL THEN RETURN; END IF;
+  FOR a IN SELECT id FROM public.network_applications WHERE offer_id = p_offer AND status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED') LOOP
+    PERFORM public.app_network_end_application(a.id, 'EXPIRED', 'NETWORK_APPLICATION_EXPIRED');
+  END LOOP;
+  PERFORM public.app_network_log(v_org, p_offer, NULL, 'OFFER_EXPIRED');
 END $$;
 
 CREATE OR REPLACE FUNCTION public.app_network_close_offer_internal(p_offer uuid, p_reason text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE a record; v_org uuid;
 BEGIN
-  UPDATE public.network_offers SET status = 'CLOSED', paused_reason = NULL, paused_at = NULL, closed_at = now(), closed_reason = p_reason, updated_at = now()
-   WHERE id = p_offer AND (status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED') OR (status = 'EXPIRED' AND p_reason = 'CENTRAL'))
+  -- R1 (R3-3): si estaba en retención de Central o por reportes, cerrarla no la libera: queda cerrada por Central.
+  -- Central puede además llevar a «cerrada por Central» una oferta que la organización ya había cerrado.
+  UPDATE public.network_offers
+     SET closed_reason = CASE WHEN p_reason = 'CENTRAL' OR (status = 'PAUSED' AND paused_reason IN ('CENTRAL', 'REPORTS')) THEN 'CENTRAL' ELSE p_reason END,
+         status = 'CLOSED', paused_reason = NULL, paused_at = NULL, closed_at = COALESCE(closed_at, now()), updated_at = now()
+   WHERE id = p_offer AND (status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED')
+          OR (p_reason = 'CENTRAL' AND (status = 'EXPIRED' OR (status = 'CLOSED' AND closed_reason = 'ORGANIZATION'))))
   RETURNING organization_id INTO v_org;
   IF v_org IS NULL THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_CLOSABLE' USING ERRCODE = 'P0001'; END IF;
   FOR a IN SELECT id FROM public.network_applications WHERE offer_id = p_offer AND status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED') LOOP
@@ -980,7 +1001,7 @@ BEGIN
          (SELECT count(*)::integer FROM public.network_application_credentials c WHERE c.application_id = a.id),
          a.join_consent,
          CASE WHEN o.status IN ('PUBLISHED', 'PAUSED') AND o.expires_at <= now() THEN 'EXPIRED' ELSE o.status END,
-         (o.status = 'PAUSED' OR org.status NOT IN ('active', 'trial') OR NOT org.network_enabled OR NOT public.app_org_identity_verified(o.organization_id)),
+         (o.status = 'PAUSED' OR org.status NOT IN ('active', 'trial') OR org.archived_at IS NOT NULL OR NOT org.network_enabled OR NOT public.app_org_identity_verified(o.organization_id)),
          public.app_network_offer_block(o.id, false) IS NULL
     FROM public.network_applications a
     JOIN public.network_offers o ON o.id = a.offer_id
@@ -1025,7 +1046,10 @@ BEGIN
   SELECT report_pause_threshold INTO v_threshold FROM public.network_settings WHERE id = 1;
   SELECT count(DISTINCT r.reporter_user_id) INTO v_pending FROM public.network_offer_reports r
    WHERE r.offer_id = p_offer AND r.status = 'PENDING' AND r.counts_for_pause;
-  IF v_pending >= v_threshold AND o.status = 'PUBLISHED' THEN
+  -- R2 (R3-3): también si ya estaba pausada por otro motivo (identidad, Network apagado, suspensión): pasa a retención por
+  -- reportes y no se reanuda sin Central. R3: una publicada ya vencida no se pausa (la tarea la vence).
+  IF v_pending >= v_threshold AND ((o.status = 'PUBLISHED' AND o.expires_at > now() AND o.starts_at > now())
+                                  OR (o.status = 'PAUSED' AND o.paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED'))) THEN
     UPDATE public.network_offers SET status = 'PAUSED', paused_reason = 'REPORTS', paused_at = now(), updated_at = now() WHERE id = p_offer;
     INSERT INTO public.network_events (organization_id, offer_id, application_id, actor_user_id, event)
     VALUES (o.organization_id, p_offer, NULL, NULL, 'OFFER_PAUSED_REPORTS');
@@ -1206,7 +1230,7 @@ BEGIN
   IF p_decision = 'UPHELD' THEN
     UPDATE public.network_offer_reports SET status = 'UPHELD', reviewed_at = now(), reviewed_by_user_id = v_actor
      WHERE offer_id = r.offer_id AND status = 'PENDING';
-    IF o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED', 'EXPIRED') THEN
+    IF o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED', 'EXPIRED') OR (o.status = 'CLOSED' AND o.closed_reason = 'ORGANIZATION') THEN
       PERFORM public.app_network_close_offer_internal(o.id, 'CENTRAL');
       PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFER_CLOSED_BY_CENTRAL', 'network_offer', o.id);
     END IF;
@@ -1219,6 +1243,8 @@ BEGIN
        AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK')
        AND EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = o.organization_id AND g.status IN ('active', 'trial') AND g.archived_at IS NULL) THEN
       UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now() WHERE id = o.id;
+    ELSIF o.status = 'PAUSED' AND o.paused_reason = 'REPORTS' AND v_pending < v_threshold AND (o.expires_at <= now() OR o.starts_at <= now()) THEN
+      PERFORM public.app_network_expire_offer_internal(o.id);
     END IF;
   END IF;
   PERFORM public.app_network_log(o.organization_id, o.id, NULL, 'REPORT_' || p_decision);
@@ -1239,7 +1265,10 @@ BEGIN
         AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK')
         AND EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = o.organization_id AND g.status IN ('active', 'trial') AND g.archived_at IS NULL) THEN
     UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now() WHERE id = p_offer;
-  ELSIF p_action = 'CLOSE' AND o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED', 'EXPIRED') THEN
+  ELSIF p_action = 'RESUME' AND o.status = 'PAUSED' AND o.paused_reason IN ('CENTRAL', 'REPORTS') AND (o.expires_at <= now() OR o.starts_at <= now()) THEN
+    -- R3 (R3-3): liberada ya vencida: vence como cualquier otra (sin reabrir nada).
+    PERFORM public.app_network_expire_offer_internal(p_offer);
+  ELSIF p_action = 'CLOSE' AND (o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED', 'EXPIRED') OR (o.status = 'CLOSED' AND o.closed_reason = 'ORGANIZATION')) THEN
     PERFORM public.app_network_close_offer_internal(p_offer, 'CENTRAL');
     PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFER_CLOSED_BY_CENTRAL', 'network_offer', p_offer);
   ELSE
@@ -1318,7 +1347,7 @@ END $$;
 DO $$
 DECLARE f text;
 BEGIN
-  FOREACH f IN ARRAY ARRAY['public.app_network_close_offer_internal(uuid, text)', 'public.app_network_require_central()'] LOOP
+  FOREACH f IN ARRAY ARRAY['public.app_network_close_offer_internal(uuid, text)', 'public.app_network_expire_offer_internal(uuid)', 'public.app_network_require_central()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM app_runtime', f);
   END LOOP;
@@ -1357,6 +1386,7 @@ BEGIN
   END IF;
   IF has_function_privilege('app_runtime', 'public.app_network_end_application(uuid, text, text)', 'EXECUTE')
      OR has_function_privilege('app_runtime', 'public.app_network_close_offer_internal(uuid, text)', 'EXECUTE')
+     OR has_function_privilege('app_runtime', 'public.app_network_expire_offer_internal(uuid)', 'EXECUTE')
      OR NOT has_function_privilege('app_runtime', 'public.app_network_cg_apply(uuid, uuid[], text)', 'EXECUTE')
      OR NOT has_function_privilege('app_runtime', 'public.app_network_org_decide(uuid, text)', 'EXECUTE') THEN
     RAISE EXCEPTION '198 final check: unexpected function privileges';
