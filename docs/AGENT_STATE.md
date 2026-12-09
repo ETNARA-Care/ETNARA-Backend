@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-09 (mediodía) — N1 #339: verificaciones previas a la fusión (commit 912f575, CI 152/152)
+- «Verificada» probada sobre el flujo real de la cartera (193 N1a–N1i, 73/73): true solo con verificación vigente y aprobada de la misma organización; false para otra organización, revocada, anulada, vencida, datos cambiados, documento reemplazado, rechazada, credencial eliminada o inexistente; app_runtime no la ejecuta. Lectura de credenciales con campos exactos (O1).
+- Contratación atómica: 6 confirmaciones simultáneas → 1 por solicitud, 1 membresía, 1 rol, 1 relación de personal (O7); fallo forzado a mitad → nada a medias (O8).
+- Faltaba del alcance aprobado y se añadió: aviso 30 días antes del vencimiento de la identidad (I2). Verificador 198 34/34.
+- Plan actualizado (estado, membresía al confirmar, rutas permitidas, decisiones, dependencias, respaldo).
+- Respaldo para la 198: hace falta uno de volumen NUEVO justo antes; cuota 10/10 → Rafa decide cuál borrar (no se borra nada sin autorización). PITR activo.
+- ESDS (propuesto): N1 evaluado como R3 (revisión técnica independiente reforzada + aprobación humana antes de desplegar).
+- No fusionar ni desplegar #339; N2 no comenzado; interruptores apagados.
+
 ## 2026-12-09 (mañana) — #327 y #338 en producción; N1 (#339) corregido y en verde, sin fusionar
 - FE #327 (react-router 7.18.7) fusionado por Rafa: Pages PASS; npm audit 0 (producción y total); 629 pruebas.
 - BE #338 (ESTAB-193-K3) fusionado por Rafa: despliegue 1e1587b5 (merge 749f2f1) SUCCESS, sin migración; app_runtime restringido, 230 funciones, nada faltante; 0 respuestas 5xx.
