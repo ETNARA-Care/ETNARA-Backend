@@ -4,7 +4,7 @@ import { gatePathCandidates } from "./gatePath.js";
 
 /**
  * Per-session write limit for the SmartMatch / service-location / arrival /
- * «En camino» routes (security audit L4). Existing routes are untouched so the
+ * «En camino» / Network routes (security audit L4; Network desde 198). Existing routes are untouched so the
  * caregiver's offline queue can still flush in a burst. Single-instance memory
  * store, same caveat as auth.rateLimit.ts: move to Postgres/Redis before
  * running more than one replica.
@@ -13,7 +13,7 @@ const WINDOW_MS = 60_000;
 const LIMIT = 120;
 const MAX_KEYS = 10_000;
 // Seguridad 25-nov: sin distinguir mayúsculas y comparando también la forma canónica (Express enruta igual /SMARTMATCH/).
-const PATTERN = /\/(smartmatch|service-locations|service-location-options|location-change-requests|family-location-permissions|arrival|journey|activity-photos|photo-consents|photo-receipt|billing|finance)(\/|$)|\/confirm-gps$|\/care-events\/[^/]+\/photo$/i;
+const PATTERN = /\/(smartmatch|service-locations|service-location-options|location-change-requests|family-location-permissions|arrival|journey|activity-photos|photo-consents|photo-receipt|billing|finance)(\/|$)|\/network(\/|$)|\/confirm-gps$|\/care-events\/[^/]+\/photo$/i;
 const hits = new Map<string, number[]>();
 
 export function featureWriteLimit(req: Request, res: Response, next: NextFunction): void {

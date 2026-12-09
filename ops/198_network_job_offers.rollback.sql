@@ -30,6 +30,7 @@ DROP FUNCTION IF EXISTS public.app_network_require_central();
 DROP FUNCTION IF EXISTS public.app_network_offer_logo(uuid);
 DROP FUNCTION IF EXISTS public.app_network_cg_report(uuid, text, text);
 DROP FUNCTION IF EXISTS public.app_network_cg_applications();
+DROP FUNCTION IF EXISTS public.app_network_cg_revoke_consent(uuid);
 DROP FUNCTION IF EXISTS public.app_network_cg_respond(uuid, boolean, boolean, boolean, boolean);
 DROP FUNCTION IF EXISTS public.app_network_cg_withdraw(uuid);
 DROP FUNCTION IF EXISTS public.app_network_cg_apply(uuid, uuid[], text);
@@ -49,6 +50,8 @@ DROP FUNCTION IF EXISTS public.app_network_org_save_offer(uuid, text, text, text
 DROP FUNCTION IF EXISTS public.app_network_on_product_change();
 DROP FUNCTION IF EXISTS public.app_network_pause_org_offers(uuid, text);
 DROP FUNCTION IF EXISTS public.app_network_end_application(uuid, text, text);
+DROP FUNCTION IF EXISTS public.app_network_offer_block(uuid, boolean);
+DROP FUNCTION IF EXISTS public.app_network_email_verified(uuid);
 DROP FUNCTION IF EXISTS public.app_network_seats_taken(uuid);
 DROP FUNCTION IF EXISTS public.app_network_text_problem(text, uuid);
 DROP FUNCTION IF EXISTS public.app_org_identity_verified(uuid);

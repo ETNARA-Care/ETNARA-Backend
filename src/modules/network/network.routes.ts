@@ -119,6 +119,13 @@ router.post("/me/network/applications/:applicationId/withdraw", requireAuth, ena
   res.json({ status: "WITHDRAWN" });
 }));
 
+// Revocar consentimientos antes de la contratación: siempre disponible, también con la oferta pausada.
+router.post("/me/network/applications/:applicationId/revoke-consent", requireAuth, enabled, route("network-revoke-consent", async (req, res) => {
+  const p = ids(req, "applicationId"); if (!p) return bad(res, "INVALID_ID");
+  await svc.revokeConsent(req.auth!.userId, p[0]);
+  res.json({ status: "CONSENT_REVOKED" });
+}));
+
 const respondSchema = z.object({
   accept: z.boolean(), sharePhone: z.boolean().optional(), shareEmail: z.boolean().optional(), joinOrganization: z.boolean().optional(),
 }).strict();

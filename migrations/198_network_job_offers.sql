@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS public.organization_identity_verifications (
   id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id     uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
   evidence            jsonb NOT NULL CHECK (jsonb_typeof(evidence) = 'array' AND jsonb_array_length(evidence) BETWEEN 1 AND 6),
-  expires_on          date NULL,
+  expires_on          date NOT NULL,
   verified_at         timestamptz NOT NULL DEFAULT now(),
   verified_by_user_id uuid NOT NULL REFERENCES public.users(id),
   revoked_at          timestamptz NULL,
@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS public.network_offers (
   required_credential_codes text[] NOT NULL DEFAULT '{}'::text[] CHECK (cardinality(required_credential_codes) <= 10),
   published_at          timestamptz NULL,
   expires_at            timestamptz NULL,
-  paused_reason         text NULL CHECK (paused_reason IS NULL OR paused_reason IN ('REPORTS', 'CENTRAL', 'IDENTITY', 'NETWORK_OFF')),
+  paused_reason         text NULL CHECK (paused_reason IS NULL OR paused_reason IN ('REPORTS', 'CENTRAL', 'IDENTITY', 'NETWORK_OFF', 'SUSPENDED')),
   paused_at             timestamptz NULL,
   closed_at             timestamptz NULL,
   closed_reason         text NULL CHECK (closed_reason IS NULL OR closed_reason IN ('ORGANIZATION', 'CENTRAL')),
@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS public.network_applications (
   share_phone          boolean NOT NULL DEFAULT false,
   share_email          boolean NOT NULL DEFAULT false,
   join_consent         boolean NOT NULL DEFAULT false,
+  accept_mode          text NULL CHECK (accept_mode IS NULL OR accept_mode IN ('IN_ETNARA', 'EXTERNAL')),
   join_consented_at    timestamptz NULL,
   hired_at             timestamptz NULL,
   hire_mode            text NULL CHECK (hire_mode IS NULL OR hire_mode IN ('IN_ETNARA', 'EXTERNAL')),
@@ -125,7 +126,7 @@ CREATE TABLE IF NOT EXISTS public.network_applications (
   UNIQUE (offer_id, worker_id),
   CHECK ((status = 'HIRED') = (hired_at IS NOT NULL AND hire_mode IS NOT NULL)),
   CHECK (status NOT IN ('SELECTED', 'ACCEPTED', 'HIRED') OR (selected_at IS NOT NULL AND acceptance_deadline IS NOT NULL)),
-  CHECK (status NOT IN ('ACCEPTED', 'HIRED') OR accepted_at IS NOT NULL),
+  CHECK (status NOT IN ('ACCEPTED', 'HIRED') OR (accepted_at IS NOT NULL AND accept_mode IS NOT NULL)),
   CHECK (join_consent = (join_consented_at IS NOT NULL)),
   CHECK (NOT (join_consent AND (share_phone OR share_email)))
 );
@@ -149,6 +150,8 @@ CREATE TABLE IF NOT EXISTS public.network_offer_reports (
   reason              text NOT NULL CHECK (reason IN ('PAY_MISLEADING', 'FAKE_ORGANIZATION', 'ASKS_FOR_MONEY', 'PERSONAL_DATA', 'INAPPROPRIATE', 'OTHER')),
   note                text NULL CHECK (note IS NULL OR char_length(note) BETWEEN 1 AND 300),
   status              text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'UPHELD', 'DISMISSED')),
+  -- Solo cuentas con 48 h de antigüedad cuentan para la pausa automática; todas llegan a Central (M4).
+  counts_for_pause    boolean NOT NULL DEFAULT false,
   created_at          timestamptz NOT NULL DEFAULT now(),
   reviewed_at         timestamptz NULL,
   reviewed_by_user_id uuid NULL REFERENCES public.users(id),
@@ -166,6 +169,7 @@ CREATE TABLE IF NOT EXISTS public.network_events (
   event           text NOT NULL CHECK (event ~ '^[A-Z_]{3,60}$'),
   occurred_at     timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX IF NOT EXISTS network_offer_reports_reporter_idx ON public.network_offer_reports (reporter_user_id, created_at);
 CREATE INDEX IF NOT EXISTS network_events_org_idx ON public.network_events (organization_id, occurred_at);
 
 CREATE OR REPLACE FUNCTION public.app_network_events_append_only()
@@ -288,14 +292,17 @@ DECLARE
   t text := lower(COALESCE(p_text, ''));
 BEGIN
   IF t = '' THEN RETURN NULL; END IF;
-  IF t ~ '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' THEN RETURN 'EMAIL'; END IF;
+  IF t ~ '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' OR t ~ '\marroba\M' OR t ~ '\m(punto|dot)[[:space:]]+(com|net|org)\M' THEN RETURN 'EMAIL'; END IF;
+  IF t ~ '(^|[^[:alnum:]])@[[:alnum:]_.]{2,}' THEN RETURN 'HANDLE'; END IF;
   IF t ~ '(https?://|www\.)' OR t ~ '\m[[:alnum:]-]+\.(com|net|org|pr|io|co|info|app|me|ly)\M' THEN RETURN 'LINK'; END IF;
-  IF regexp_replace(t, '[^0-9]', '', 'g') ~ '[0-9]{7,}' AND t ~ '[0-9][0-9 ().+-]{5,}[0-9]' THEN RETURN 'PHONE'; END IF;
+  IF regexp_replace(t, '[^0-9]', '', 'g') ~ '[0-9]{7,}' AND t ~ '[0-9][0-9 ()./_+-]{5,}[0-9]' THEN RETURN 'PHONE'; END IF;
   IF t ~ '\m(calle|c/|ave|avenida|carr|carretera|urb|urbanizaci[oó]n|bo|barrio|apt|apartamento|edif|edificio|km|parcela|res|residencial|cond|condominio)\M\.?[^,;\n]{0,40}[0-9]'
      OR t ~ '#[[:space:]]*[0-9]+' THEN
     RETURN 'ADDRESS';
   END IF;
-  IF t ~ '\m(alzheimer|demencia|parkinson|diabet|c[aá]ncer|vih|hiv|sida|esquizofren|bipolar|autis|epoc|derrame|encamad|[uú]lcera|colostom|sonda|di[aá]lisis|hepatitis|covid|amputa|convuls|epilep|depresi|ela|acv|insuficiencia)' THEN
+  -- Términos cortos solo como palabra completa («ela» no debe atrapar «elaborar»).
+  IF t ~ '\m(alzheimer|demencia|parkinson|diabet|c[aá]ncer|esquizofren|bipolar|autis|derrame|encamad|[uú]lcera|colostom|sonda|di[aá]lisis|hepatitis|covid|amputa|convuls|epilep|depresi|insuficiencia)'
+     OR t ~ '\m(ela|acv|vih|hiv|sida|epoc)\M' THEN
     RETURN 'HEALTH';
   END IF;
   IF p_org IS NOT NULL AND EXISTS (
@@ -310,7 +317,38 @@ END $$;
 -- Plazas ocupadas de una oferta (seleccionada, aceptada o contratada).
 CREATE OR REPLACE FUNCTION public.app_network_seats_taken(p_offer uuid)
 RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-  SELECT count(*)::integer FROM public.network_applications a WHERE a.offer_id = p_offer AND a.status IN ('SELECTED', 'ACCEPTED', 'HIRED')
+  -- En vivo (M1): una selección cuyo plazo ya venció no ocupa plaza aunque la tarea periódica no haya corrido.
+  SELECT count(*)::integer FROM public.network_applications a
+   WHERE a.offer_id = p_offer AND (a.status IN ('ACCEPTED', 'HIRED') OR (a.status = 'SELECTED' AND a.acceptance_deadline > now()))
+$$;
+
+-- Correo verificado (M4): cuenta creada con el enlace de un solo uso del autorregistro, invitación aceptada por correo o
+-- restablecimiento de contraseña completado por correo.
+CREATE OR REPLACE FUNCTION public.app_network_email_verified(p_user uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.caregiver_signup_requests r WHERE r.user_id = p_user AND r.kind = 'NEW_ACCOUNT' AND r.used_at IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM public.access_invitations ai JOIN public.users u ON u.id = p_user
+                  WHERE lower(ai.email) = lower(u.email) AND ai.accepted_at IS NOT NULL)
+      OR EXISTS (SELECT 1 FROM public.password_reset_tokens pr WHERE pr.user_id = p_user AND pr.used_at IS NOT NULL)
+$$;
+
+-- Estado de la organización y de la oferta para actuar (A2, M1, M2). Devuelve NULL si se puede, o el código del motivo.
+--   p_open = true: solicitar y seleccionar (oferta publicada, sin vencer y con el turno por delante).
+--   p_open = false: aceptar, ver contacto, leer credenciales y confirmar la contratación (no pausada ni cerrada).
+-- Siempre: organización activa o en prueba, con Network y con la identidad verificada vigente.
+CREATE OR REPLACE FUNCTION public.app_network_offer_block(p_offer uuid, p_open boolean)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT CASE
+    WHEN o.id IS NULL THEN 'NETWORK_OFFER_NOT_FOUND'
+    WHEN org.status NOT IN ('active', 'trial') OR NOT org.network_enabled THEN 'NETWORK_ORGANIZATION_UNAVAILABLE'
+    WHEN o.status = 'PAUSED' THEN 'NETWORK_OFFER_PAUSED'
+    WHEN NOT public.app_org_identity_verified(o.organization_id) THEN 'NETWORK_IDENTITY_REQUIRED'
+    WHEN o.status = 'CLOSED' THEN 'NETWORK_OFFER_NOT_OPEN'
+    WHEN p_open AND (o.status <> 'PUBLISHED' OR o.expires_at <= now() OR o.starts_at <= now()) THEN 'NETWORK_OFFER_NOT_OPEN'
+    ELSE NULL END
+    FROM (SELECT p_offer AS id) x
+    LEFT JOIN public.network_offers o ON o.id = x.id
+    LEFT JOIN public.organizations org ON org.id = o.organization_id
 $$;
 
 -- Cierra una solicitud: estado final, fin del acceso a credenciales y aviso a la cuidadora si corresponde.
@@ -345,17 +383,20 @@ BEGIN
   RETURN n;
 END $$;
 
--- Network apagado por Central → las ofertas publicadas se pausan (no se reanudan solas).
+-- Network apagado por Central o la organización suspendida → las ofertas publicadas se pausan (no se reanudan solas).
 CREATE OR REPLACE FUNCTION public.app_network_on_product_change()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
   IF OLD.network_enabled AND NOT NEW.network_enabled THEN
     PERFORM public.app_network_pause_org_offers(NEW.id, 'NETWORK_OFF');
   END IF;
+  IF OLD.status IS DISTINCT FROM NEW.status AND NEW.status NOT IN ('active', 'trial') THEN
+    PERFORM public.app_network_pause_org_offers(NEW.id, 'SUSPENDED');
+  END IF;
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS organizations_network_off_pause ON public.organizations;
-CREATE TRIGGER organizations_network_off_pause AFTER UPDATE OF network_enabled ON public.organizations
+CREATE TRIGGER organizations_network_off_pause AFTER UPDATE OF network_enabled, status ON public.organizations
   FOR EACH ROW EXECUTE FUNCTION public.app_network_on_product_change();
 
 DO $$
@@ -367,6 +408,7 @@ BEGIN
       'public.app_network_require_caregiver()', 'public.app_network_text_problem(text, uuid)',
       'public.app_network_seats_taken(uuid)', 'public.app_network_end_application(uuid, text, text)',
       'public.app_network_pause_org_offers(uuid, text)', 'public.app_network_on_product_change()',
+      'public.app_network_email_verified(uuid)', 'public.app_network_offer_block(uuid, boolean)',
       'public.app_network_events_append_only()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM app_runtime', f);
@@ -407,6 +449,10 @@ BEGIN
                   THEN round(p_pay_amount_cents * extract(epoch FROM (p_ends_at - p_starts_at)) / 3600.0)::integer
                   ELSE p_pay_amount_cents END;
   IF p_offer IS NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended('network-org-offers:' || v_org::text, 198));
+    IF (SELECT count(*) FROM public.network_offers WHERE organization_id = v_org AND status = 'DRAFT') >= 100 THEN
+      RAISE EXCEPTION 'NETWORK_DRAFT_LIMIT' USING ERRCODE = 'P0001';
+    END IF;
     INSERT INTO public.network_offers (organization_id, created_by_user_id, title, description, role, care_setting, municipality,
                                        starts_at, ends_at, pay_type, pay_amount_cents, estimated_total_cents, seats, required_credential_codes)
     VALUES (v_org, public.app_network_uid(), btrim(p_title), NULLIF(btrim(COALESCE(p_description, '')), ''), p_role, p_care_setting,
@@ -480,8 +526,9 @@ BEGIN
     RAISE EXCEPTION 'NETWORK_IDENTITY_REQUIRED' USING ERRCODE = 'P0001';
   END IF;
   UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now()
-   WHERE id = p_offer AND organization_id = v_org AND status = 'PAUSED' AND paused_reason IN ('IDENTITY', 'NETWORK_OFF')
-     AND expires_at > now();
+   WHERE id = p_offer AND organization_id = v_org AND status = 'PAUSED' AND paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED')
+     AND expires_at > now() AND starts_at > now()
+     AND EXISTS (SELECT 1 FROM public.organizations org WHERE org.id = v_org AND org.status IN ('active', 'trial'));
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_RESUMABLE' USING ERRCODE = 'P0001'; END IF;
   PERFORM public.app_network_log(v_org, p_offer, NULL, 'OFFER_RESUMED');
 END $$;
@@ -543,7 +590,13 @@ BEGIN
   END IF;
   RETURN QUERY
   SELECT a.id, a.status, a.created_at, a.selected_at, a.acceptance_deadline, a.accepted_at, a.hired_at, a.hire_mode, a.join_consent,
-         w.display_name, pp.residence_municipality, pp.headline_role, pp.experience_band, pp.languages, pp.bio,
+         -- B4: al terminar la solicitud (retirada, rechazada, declinada, vencida o cerrada) el perfil deja de verse.
+         CASE WHEN a.status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED', 'HIRED') THEN w.display_name END,
+         CASE WHEN a.status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED', 'HIRED') THEN pp.residence_municipality END,
+         CASE WHEN a.status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED', 'HIRED') THEN pp.headline_role END,
+         CASE WHEN a.status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED', 'HIRED') THEN pp.experience_band END,
+         CASE WHEN a.status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED', 'HIRED') THEN pp.languages END,
+         CASE WHEN a.status IN ('SUBMITTED', 'SHORTLISTED', 'SELECTED', 'ACCEPTED', 'HIRED') THEN pp.bio END,
          (SELECT count(*)::integer FROM public.network_application_credentials c WHERE c.application_id = a.id),
          (a.status IN ('ACCEPTED', 'HIRED') AND (a.share_phone OR a.share_email))
     FROM public.network_applications a
@@ -570,11 +623,14 @@ CREATE OR REPLACE FUNCTION public.app_network_org_application_credentials(p_appl
 RETURNS TABLE (credential_type_code text, credential_type_name text, issuing_entity_name text, issued_at date, expires_at date,
                status text, verified_by_organization boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE v_org uuid := public.app_network_require_org_admin();
+DECLARE v_org uuid := public.app_network_require_org_admin(); v_offer uuid; v_block text;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.network_applications a WHERE a.id = p_application AND a.organization_id = v_org) THEN
-    RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002';
-  END IF;
+  SELECT offer_id INTO v_offer FROM public.network_applications a WHERE a.id = p_application AND a.organization_id = v_org;
+  IF v_offer IS NULL THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
+  v_block := public.app_network_offer_block(v_offer, false);
+  IF v_block IS NOT NULL THEN RAISE EXCEPTION '%', v_block USING ERRCODE = 'P0001'; END IF;
+  -- M3: con la Wallet apagada no se lee nada, tampoco lo ya incluido.
+  IF NOT public.app_platform_feature_enabled('CAREGIVER_WALLET') THEN RAISE EXCEPTION 'NETWORK_CREDENTIALS_UNAVAILABLE' USING ERRCODE = 'P0001'; END IF;
   RETURN QUERY
   SELECT t.code, t.name, cc.issuing_entity_name, cc.issued_at, cc.expires_at, cc.status,
          public.app_wallet_org_credential_verified(v_org, cc.id)
@@ -592,6 +648,7 @@ DECLARE
   v_org uuid := public.app_network_require_org_admin();
   a record;
   o record;
+  v_block text;
 BEGIN
   SELECT * INTO a FROM public.network_applications WHERE id = p_application AND organization_id = v_org;
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
@@ -603,7 +660,8 @@ BEGIN
     UPDATE public.network_applications SET status = 'SHORTLISTED', decided_by_user_id = public.app_network_uid(), updated_at = now() WHERE id = a.id;
   ELSIF p_action = 'SELECT' THEN
     IF a.status NOT IN ('SUBMITTED', 'SHORTLISTED') THEN RAISE EXCEPTION 'NETWORK_APPLICATION_STATE' USING ERRCODE = 'P0001'; END IF;
-    IF o.status <> 'PUBLISHED' OR o.starts_at <= now() THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_OPEN' USING ERRCODE = 'P0001'; END IF;
+    v_block := public.app_network_offer_block(o.id, true);
+    IF v_block IS NOT NULL THEN RAISE EXCEPTION '%', v_block USING ERRCODE = 'P0001'; END IF;
     IF public.app_network_seats_taken(o.id) >= o.seats THEN RAISE EXCEPTION 'NETWORK_OFFER_FULL' USING ERRCODE = 'P0001'; END IF;
     UPDATE public.network_applications SET status = 'SELECTED', selected_at = now(),
            acceptance_deadline = LEAST(now() + interval '48 hours', o.starts_at), decided_by_user_id = public.app_network_uid(), updated_at = now()
@@ -633,6 +691,7 @@ DECLARE
   v_mode text;
   v_hired integer;
   v_om uuid;
+  v_block text;
   r record;
 BEGIN
   SELECT * INTO a FROM public.network_applications WHERE id = p_application AND organization_id = v_org;
@@ -640,7 +699,13 @@ BEGIN
   SELECT * INTO o FROM public.network_offers WHERE id = a.offer_id FOR UPDATE;
   SELECT * INTO a FROM public.network_applications WHERE id = p_application FOR UPDATE;
   IF a.status <> 'ACCEPTED' THEN RAISE EXCEPTION 'NETWORK_APPLICATION_STATE' USING ERRCODE = 'P0001'; END IF;
-  IF public.app_org_has_product(v_org, 'CARE') THEN
+  v_block := public.app_network_offer_block(o.id, false);
+  IF v_block IS NOT NULL THEN RAISE EXCEPTION '%', v_block USING ERRCODE = 'P0001'; END IF;
+  -- B6: el modo se fija al aceptar. Si era «dentro de ETNARA» y la organización ya no tiene Care, no se adivina.
+  IF a.accept_mode = 'IN_ETNARA' AND NOT public.app_org_has_product(v_org, 'CARE') THEN
+    RAISE EXCEPTION 'NETWORK_HIRE_MODE_CHANGED' USING ERRCODE = 'P0001';
+  END IF;
+  IF a.accept_mode = 'IN_ETNARA' THEN
     -- La membresía se crea aquí, al confirmar la contratación, y solo con el consentimiento expreso que la cuidadora dio
     -- al aceptar. Si ya era personal activo de la organización, se reutiliza.
     IF NOT a.join_consent THEN RAISE EXCEPTION 'NETWORK_JOIN_CONSENT_REQUIRED' USING ERRCODE = 'P0001'; END IF;
@@ -680,12 +745,21 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_network_org_contact(p_application uuid)
 RETURNS TABLE (phone text, email text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE v_org uuid := public.app_network_require_org_admin();
+DECLARE v_org uuid := public.app_network_require_org_admin(); v_offer uuid; v_block text;
 BEGIN
+  SELECT offer_id INTO v_offer FROM public.network_applications a WHERE a.id = p_application AND a.organization_id = v_org;
+  IF v_offer IS NULL THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
+  v_block := public.app_network_offer_block(v_offer, false);
+  IF v_block IS NOT NULL THEN RAISE EXCEPTION '%', v_block USING ERRCODE = 'P0001'; END IF;
+  -- A1: el teléfono que se comparte es el de contacto del perfil profesional (194), nunca el de la cuenta.
+  -- B4: con la contratación confirmada, el contacto se puede leer 30 días.
   RETURN QUERY
-  SELECT CASE WHEN a.share_phone THEN u.phone END, CASE WHEN a.share_email THEN u.email END
-    FROM public.network_applications a JOIN public.users u ON u.id = a.user_id
-   WHERE a.id = p_application AND a.organization_id = v_org AND a.status IN ('ACCEPTED', 'HIRED') AND (a.share_phone OR a.share_email);
+  SELECT CASE WHEN a.share_phone THEN pp.contact_phone END, CASE WHEN a.share_email THEN u.email END
+    FROM public.network_applications a
+    JOIN public.users u ON u.id = a.user_id
+    LEFT JOIN public.worker_professional_profiles pp ON pp.worker_id = a.worker_id
+   WHERE a.id = p_application AND a.organization_id = v_org AND (a.share_phone OR a.share_email)
+     AND (a.status = 'ACCEPTED' OR (a.status = 'HIRED' AND a.hired_at > now() - interval '30 days'));
 END $$;
 
 -- 5. Portal de la cuidadora ---------------------------------------------------------------------------------------
@@ -704,8 +778,9 @@ BEGIN
   WITH base AS (
     SELECT o.*, org.name AS org_name, org.care_enabled AS org_care,
            (SELECT cp.preferred_municipalities FROM public.caregiver_preferences cp WHERE cp.worker_id = v_worker) AS pref_munis
-      FROM public.network_offers o JOIN public.organizations org ON org.id = o.organization_id AND org.network_enabled
-     WHERE o.status = 'PUBLISHED' AND o.expires_at > now() AND o.starts_at > now()
+      FROM public.network_offers o
+      JOIN public.organizations org ON org.id = o.organization_id AND org.network_enabled AND org.status IN ('active', 'trial')
+     WHERE o.status = 'PUBLISHED' AND o.expires_at > now() AND o.starts_at > now() AND public.app_org_identity_verified(o.organization_id)
        AND (p_offer IS NULL OR o.id = p_offer)
        AND (COALESCE(cardinality(p_municipalities), 0) = 0 OR o.municipality = ANY (p_municipalities))
        AND (p_care_setting IS NULL OR o.care_setting = p_care_setting)
@@ -744,13 +819,13 @@ DECLARE
   v_limit integer;
   v_id uuid;
   v_creds uuid[] := COALESCE((SELECT array_agg(DISTINCT c) FROM unnest(p_credentials) c WHERE c IS NOT NULL), '{}'::uuid[]);
+  v_block text;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('network-worker-applications:' || v_worker::text, 198));
   SELECT * INTO o FROM public.network_offers WHERE id = p_offer FOR SHARE;
-  IF NOT FOUND OR o.status <> 'PUBLISHED' OR o.expires_at <= now() OR o.starts_at <= now()
-     OR NOT public.app_org_has_product(o.organization_id, 'NETWORK') THEN
-    RAISE EXCEPTION 'NETWORK_OFFER_NOT_OPEN' USING ERRCODE = 'P0001';
-  END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
+  v_block := public.app_network_offer_block(p_offer, true);
+  IF v_block IS NOT NULL THEN RAISE EXCEPTION '%', v_block USING ERRCODE = 'P0001'; END IF;
   IF EXISTS (SELECT 1 FROM public.network_applications a WHERE a.offer_id = p_offer AND a.worker_id = v_worker) THEN
     RAISE EXCEPTION 'NETWORK_ALREADY_APPLIED' USING ERRCODE = 'P0001';
   END IF;
@@ -808,10 +883,10 @@ CREATE OR REPLACE FUNCTION public.app_network_cg_respond(p_application uuid, p_a
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   v_worker uuid := public.app_network_require_caregiver();
-  v_uid uuid := public.app_network_uid();
   a record;
   o record;
   v_care boolean;
+  v_block text;
 BEGIN
   SELECT * INTO a FROM public.network_applications WHERE id = p_application AND worker_id = v_worker;
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
@@ -821,20 +896,28 @@ BEGIN
   IF now() >= a.acceptance_deadline THEN
     RAISE EXCEPTION 'NETWORK_ACCEPTANCE_EXPIRED' USING ERRCODE = 'P0001';
   END IF;
+  -- Rechazar siempre se puede, también con la oferta pausada.
   IF NOT COALESCE(p_accept, false) THEN
     PERFORM public.app_network_end_application(a.id, 'DECLINED', NULL);
     PERFORM public.app_network_notify_admins(a.organization_id, 'NETWORK_APPLICATION_DECLINED', 'network_application', a.id);
     RETURN 'DECLINED';
   END IF;
+  -- A2: no se acepta (ni se comparte nada) con la oferta pausada, la organización suspendida o la identidad no vigente.
+  v_block := public.app_network_offer_block(o.id, false);
+  IF v_block IS NOT NULL THEN RAISE EXCEPTION '%', v_block USING ERRCODE = 'P0001'; END IF;
   v_care := public.app_org_has_product(a.organization_id, 'CARE');
   IF v_care THEN
     IF NOT COALESCE(p_join_organization, false) THEN RAISE EXCEPTION 'NETWORK_JOIN_REQUIRED' USING ERRCODE = 'P0001'; END IF;
     IF COALESCE(p_share_phone, false) OR COALESCE(p_share_email, false) THEN RAISE EXCEPTION 'NETWORK_CONTACT_NOT_APPLICABLE' USING ERRCODE = 'P0001'; END IF;
   ELSIF COALESCE(p_join_organization, false) THEN
     RAISE EXCEPTION 'NETWORK_JOIN_NOT_APPLICABLE' USING ERRCODE = 'P0001';
+  ELSIF COALESCE(p_share_phone, false) AND NOT EXISTS (
+          SELECT 1 FROM public.worker_professional_profiles pp WHERE pp.worker_id = v_worker AND pp.contact_phone IS NOT NULL) THEN
+    -- A1: se comparte el teléfono de contacto del perfil profesional; sin él no se puede marcar.
+    RAISE EXCEPTION 'NETWORK_CONTACT_PHONE_MISSING' USING ERRCODE = 'P0001';
   END IF;
   UPDATE public.network_applications SET status = 'ACCEPTED', accepted_at = now(), join_consent = v_care,
-         join_consented_at = CASE WHEN v_care THEN now() END,
+         join_consented_at = CASE WHEN v_care THEN now() END, accept_mode = CASE WHEN v_care THEN 'IN_ETNARA' ELSE 'EXTERNAL' END,
          share_phone = (NOT v_care AND COALESCE(p_share_phone, false)), share_email = (NOT v_care AND COALESCE(p_share_email, false)),
          updated_at = now()
    WHERE id = a.id;
@@ -843,11 +926,28 @@ BEGIN
   RETURN 'ACCEPTED';
 END $$;
 
+-- Revocar consentimientos (unión a la organización y contacto compartido) antes de la contratación. Se puede siempre,
+-- también con la oferta pausada o la organización suspendida.
+CREATE OR REPLACE FUNCTION public.app_network_cg_revoke_consent(p_application uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE v_worker uuid := public.app_network_require_caregiver(); a record;
+BEGIN
+  SELECT * INTO a FROM public.network_applications WHERE id = p_application AND worker_id = v_worker FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
+  IF a.status <> 'ACCEPTED' THEN RAISE EXCEPTION 'NETWORK_APPLICATION_STATE' USING ERRCODE = 'P0001'; END IF;
+  UPDATE public.network_applications SET join_consent = false, join_consented_at = NULL, share_phone = false, share_email = false,
+         updated_at = now()
+   WHERE id = a.id;
+  PERFORM public.app_network_log(a.organization_id, a.offer_id, a.id, 'APPLICATION_CONSENT_REVOKED');
+  PERFORM public.app_network_notify_admins(a.organization_id, 'NETWORK_CONSENT_REVOKED', 'network_application', a.id);
+END $$;
+
 CREATE OR REPLACE FUNCTION public.app_network_cg_applications()
 RETURNS TABLE (id uuid, offer_id uuid, status text, organization_name text, care_and_network boolean, title text, municipality text,
                starts_at timestamptz, ends_at timestamptz, pay_type text, pay_amount_cents integer, estimated_total_cents integer,
                created_at timestamptz, selected_at timestamptz, acceptance_deadline timestamptz, accepted_at timestamptz,
-               hired_at timestamptz, hire_mode text, share_phone boolean, share_email boolean, credentials_included integer)
+               hired_at timestamptz, hire_mode text, share_phone boolean, share_email boolean, credentials_included integer,
+               join_consent boolean, offer_status text, offer_paused boolean, offer_actionable boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE v_worker uuid := public.app_network_require_caregiver();
 BEGIN
@@ -855,7 +955,11 @@ BEGIN
   SELECT a.id, a.offer_id, a.status, org.name, org.care_enabled, o.title, o.municipality, o.starts_at, o.ends_at, o.pay_type,
          o.pay_amount_cents, o.estimated_total_cents, a.created_at, a.selected_at, a.acceptance_deadline, a.accepted_at, a.hired_at,
          a.hire_mode, a.share_phone, a.share_email,
-         (SELECT count(*)::integer FROM public.network_application_credentials c WHERE c.application_id = a.id)
+         (SELECT count(*)::integer FROM public.network_application_credentials c WHERE c.application_id = a.id),
+         a.join_consent,
+         CASE WHEN o.status IN ('PUBLISHED', 'PAUSED') AND o.expires_at <= now() THEN 'EXPIRED' ELSE o.status END,
+         (o.status = 'PAUSED' OR org.status NOT IN ('active', 'trial') OR NOT org.network_enabled OR NOT public.app_org_identity_verified(o.organization_id)),
+         public.app_network_offer_block(o.id, false) IS NULL
     FROM public.network_applications a
     JOIN public.network_offers o ON o.id = a.offer_id
     JOIN public.organizations org ON org.id = a.organization_id
@@ -874,7 +978,12 @@ DECLARE
   v_pending integer;
   v_threshold integer;
   v_problem text;
+  v_counts boolean;
 BEGIN
+  -- M4: correo verificado y perfil profesional (require_caregiver); máximo 5 por cuenta cada 24 h; una por oferta;
+  -- solo cuentas con 48 h de antigüedad cuentan para la pausa automática; todas llegan a Central.
+  IF NOT public.app_network_email_verified(v_uid) THEN RAISE EXCEPTION 'NETWORK_EMAIL_NOT_VERIFIED' USING ERRCODE = 'P0001'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('network-reporter:' || v_uid::text, 198));
   SELECT * INTO o FROM public.network_offers WHERE id = p_offer FOR UPDATE;
   IF NOT FOUND OR o.status NOT IN ('PUBLISHED', 'PAUSED') THEN RAISE EXCEPTION 'NETWORK_OFFER_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
   v_problem := public.app_network_text_problem(p_note, NULL);
@@ -882,14 +991,22 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.network_offer_reports r WHERE r.offer_id = p_offer AND r.reporter_user_id = v_uid) THEN
     RAISE EXCEPTION 'NETWORK_ALREADY_REPORTED' USING ERRCODE = 'P0001';
   END IF;
-  INSERT INTO public.network_offer_reports (offer_id, organization_id, reporter_user_id, reason, note)
-  VALUES (p_offer, o.organization_id, v_uid, p_reason, NULLIF(btrim(COALESCE(p_note, '')), ''));
-  PERFORM public.app_network_log(o.organization_id, p_offer, NULL, 'OFFER_REPORTED');
+  IF (SELECT count(*) FROM public.network_offer_reports r WHERE r.reporter_user_id = v_uid AND r.created_at > now() - interval '24 hours') >= 5 THEN
+    RAISE EXCEPTION 'NETWORK_REPORT_LIMIT' USING ERRCODE = 'P0001';
+  END IF;
+  SELECT u.created_at <= now() - interval '48 hours' INTO v_counts FROM public.users u WHERE u.id = v_uid;
+  INSERT INTO public.network_offer_reports (offer_id, organization_id, reporter_user_id, reason, note, counts_for_pause)
+  VALUES (p_offer, o.organization_id, v_uid, p_reason, NULLIF(btrim(COALESCE(p_note, '')), ''), COALESCE(v_counts, false));
+  -- B3: la auditoría general no guarda quién reportó (solo la tabla de reportes, sin acceso para nadie salvo Central).
+  INSERT INTO public.network_events (organization_id, offer_id, application_id, actor_user_id, event)
+  VALUES (o.organization_id, p_offer, NULL, NULL, 'OFFER_REPORTED');
   SELECT report_pause_threshold INTO v_threshold FROM public.network_settings WHERE id = 1;
-  SELECT count(DISTINCT r.reporter_user_id) INTO v_pending FROM public.network_offer_reports r WHERE r.offer_id = p_offer AND r.status = 'PENDING';
+  SELECT count(DISTINCT r.reporter_user_id) INTO v_pending FROM public.network_offer_reports r
+   WHERE r.offer_id = p_offer AND r.status = 'PENDING' AND r.counts_for_pause;
   IF v_pending >= v_threshold AND o.status = 'PUBLISHED' THEN
     UPDATE public.network_offers SET status = 'PAUSED', paused_reason = 'REPORTS', paused_at = now(), updated_at = now() WHERE id = p_offer;
-    PERFORM public.app_network_log(o.organization_id, p_offer, NULL, 'OFFER_PAUSED_REPORTS');
+    INSERT INTO public.network_events (organization_id, offer_id, application_id, actor_user_id, event)
+    VALUES (o.organization_id, p_offer, NULL, NULL, 'OFFER_PAUSED_REPORTS');
     PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFERS_PAUSED', 'network_offer', p_offer);
   END IF;
   INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
@@ -950,7 +1067,11 @@ BEGIN
          LEAST(p_expires_on, min(NULLIF(e ->> 'expiresOn', '')::date))
     INTO v_clean, v_expires
     FROM jsonb_array_elements(p_evidence) e;
-  IF v_expires IS NOT NULL AND v_expires < (now() AT TIME ZONE 'America/Puerto_Rico')::date THEN
+  -- B7: toda verificación tiene vencimiento (de la evidencia o explícito), como máximo a 5 años.
+  IF v_expires IS NULL OR v_expires > (now() AT TIME ZONE 'America/Puerto_Rico')::date + 1826 THEN
+    RAISE EXCEPTION 'NETWORK_IDENTITY_EXPIRY_REQUIRED' USING ERRCODE = 'P0001';
+  END IF;
+  IF v_expires < (now() AT TIME ZONE 'America/Puerto_Rico')::date THEN
     RAISE EXCEPTION 'NETWORK_IDENTITY_EXPIRED' USING ERRCODE = 'P0001';
   END IF;
   UPDATE public.organization_identity_verifications SET revoked_at = now(), revoked_by_user_id = v_actor,
@@ -1026,13 +1147,14 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.app_platform_network_reports(p_status text)
 RETURNS TABLE (id uuid, offer_id uuid, organization_name text, offer_title text, offer_status text, reason text, note text, status text,
-               created_at timestamptz, pending_for_offer integer)
+               created_at timestamptz, pending_for_offer integer, counts_for_pause boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
   PERFORM public.app_network_require_central();
   RETURN QUERY
   SELECT r.id, r.offer_id, org.name, o.title, o.status, r.reason, r.note, r.status, r.created_at,
-         (SELECT count(*)::integer FROM public.network_offer_reports x WHERE x.offer_id = r.offer_id AND x.status = 'PENDING')
+         (SELECT count(*)::integer FROM public.network_offer_reports x WHERE x.offer_id = r.offer_id AND x.status = 'PENDING'),
+         r.counts_for_pause
     FROM public.network_offer_reports r
     JOIN public.network_offers o ON o.id = r.offer_id
     JOIN public.organizations org ON org.id = r.organization_id
@@ -1067,7 +1189,8 @@ BEGIN
   ELSE
     UPDATE public.network_offer_reports SET status = 'DISMISSED', reviewed_at = now(), reviewed_by_user_id = v_actor WHERE id = p_report;
     SELECT report_pause_threshold INTO v_threshold FROM public.network_settings WHERE id = 1;
-    SELECT count(DISTINCT x.reporter_user_id) INTO v_pending FROM public.network_offer_reports x WHERE x.offer_id = o.id AND x.status = 'PENDING';
+    SELECT count(DISTINCT x.reporter_user_id) INTO v_pending FROM public.network_offer_reports x
+     WHERE x.offer_id = o.id AND x.status = 'PENDING' AND x.counts_for_pause;
     IF o.status = 'PAUSED' AND o.paused_reason = 'REPORTS' AND v_pending < v_threshold AND o.expires_at > now()
        AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK') THEN
       UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now() WHERE id = o.id;
@@ -1088,7 +1211,8 @@ BEGIN
     UPDATE public.network_offers SET status = 'PAUSED', paused_reason = 'CENTRAL', paused_at = now(), updated_at = now() WHERE id = p_offer;
     PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFERS_PAUSED', 'network_offer', p_offer);
   ELSIF p_action = 'RESUME' AND o.status = 'PAUSED' AND o.paused_reason IN ('CENTRAL', 'REPORTS') AND o.expires_at > now()
-        AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK') THEN
+        AND public.app_org_identity_verified(o.organization_id) AND public.app_org_has_product(o.organization_id, 'NETWORK')
+        AND EXISTS (SELECT 1 FROM public.organizations g WHERE g.id = o.organization_id AND g.status IN ('active', 'trial')) THEN
     UPDATE public.network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL, updated_at = now() WHERE id = p_offer;
   ELSIF p_action = 'CLOSE' AND o.status IN ('DRAFT', 'PUBLISHED', 'PAUSED', 'FILLED') THEN
     PERFORM public.app_network_close_offer_internal(p_offer, 'CENTRAL');
@@ -1108,6 +1232,8 @@ DECLARE
   v_offers integer := 0; v_selections integer := 0; v_identity integer := 0; v_stale integer := 0; v_notices integer := 0;
   v record;
 BEGIN
+  -- B5: sin SHIFT_BOARD no hace nada, aunque la llame app_runtime directamente.
+  IF NOT public.app_platform_feature_enabled('SHIFT_BOARD') THEN RETURN jsonb_build_object('skipped', true); END IF;
   FOR o IN SELECT id, organization_id FROM public.network_offers
             WHERE status IN ('PUBLISHED', 'PAUSED') AND (expires_at <= now() OR starts_at <= now())
             ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED LOOP
@@ -1137,10 +1263,13 @@ BEGIN
     v_notices := v_notices + 1;
   END LOOP;
   -- Identidad vencida: se pausan sus ofertas.
-  FOR o IN SELECT DISTINCT organization_id FROM public.network_offers WHERE status = 'PUBLISHED' LOOP
-    IF NOT public.app_org_identity_verified(o.organization_id) THEN
-      v_identity := v_identity + public.app_network_pause_org_offers(o.organization_id, 'IDENTITY');
-    END IF;
+  FOR o IN SELECT id, organization_id FROM public.network_offers
+            WHERE status = 'PUBLISHED' AND NOT public.app_org_identity_verified(organization_id)
+            LIMIT 500 FOR UPDATE SKIP LOCKED LOOP
+    UPDATE public.network_offers SET status = 'PAUSED', paused_reason = 'IDENTITY', paused_at = now(), updated_at = now() WHERE id = o.id;
+    PERFORM public.app_network_log(o.organization_id, o.id, NULL, 'OFFER_PAUSED_IDENTITY');
+    PERFORM public.app_network_notify_admins(o.organization_id, 'NETWORK_OFFERS_PAUSED', 'network_offer', o.id);
+    v_identity := v_identity + 1;
   END LOOP;
   -- Aceptadas sin contratación confirmada una semana después del turno: se cierran (fin del acceso a credenciales).
   FOR a IN SELECT na.id FROM public.network_applications na JOIN public.network_offers no ON no.id = na.offer_id
@@ -1169,6 +1298,7 @@ BEGIN
       'public.app_network_cg_offers(uuid, text[], text, timestamptz, timestamptz, boolean, integer, integer)',
       'public.app_network_cg_apply(uuid, uuid[], text)', 'public.app_network_cg_withdraw(uuid)',
       'public.app_network_cg_respond(uuid, boolean, boolean, boolean, boolean)', 'public.app_network_cg_applications()',
+      'public.app_network_cg_revoke_consent(uuid)',
       'public.app_network_cg_report(uuid, text, text)', 'public.app_network_offer_logo(uuid)',
       'public.app_platform_network_verify_identity(uuid, jsonb, date)', 'public.app_platform_network_revoke_identity(uuid, text)',
       'public.app_platform_network_identity(uuid)', 'public.app_platform_network_settings()',

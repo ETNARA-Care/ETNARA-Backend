@@ -26,7 +26,9 @@ const STATUS: Record<string, number> = {
   NETWORK_JOIN_CONSENT_REQUIRED: 409, NETWORK_ALREADY_APPLIED: 409, NETWORK_APPLICATION_LIMIT: 409, NETWORK_CREDENTIALS_NOT_ALLOWED: 409,
   NETWORK_CONSENT_REQUIRED: 409, NETWORK_ACCEPTANCE_EXPIRED: 409, NETWORK_JOIN_REQUIRED: 409, NETWORK_CONTACT_NOT_APPLICABLE: 409,
   NETWORK_JOIN_NOT_APPLICABLE: 409, NETWORK_ALREADY_REPORTED: 409, NETWORK_REPORT_ALREADY_REVIEWED: 409, NETWORK_IDENTITY_EXPIRED: 409,
-  PRODUCT_NOT_AVAILABLE_FOR_MODALITY: 409,
+  PRODUCT_NOT_AVAILABLE_FOR_MODALITY: 409, NETWORK_OFFER_PAUSED: 409, NETWORK_ORGANIZATION_UNAVAILABLE: 409,
+  NETWORK_CREDENTIALS_UNAVAILABLE: 409, NETWORK_HIRE_MODE_CHANGED: 409, NETWORK_CONTACT_PHONE_MISSING: 409, NETWORK_REPORT_LIMIT: 429,
+  NETWORK_DRAFT_LIMIT: 409, NETWORK_IDENTITY_EXPIRY_REQUIRED: 400, NETWORK_EMAIL_NOT_VERIFIED: 403,
 };
 
 /** Error de la base → NetworkError con código fijo (nunca el texto de PostgreSQL). */
@@ -91,6 +93,10 @@ export function apply(userId: string, offerId: string, credentialIds: string[], 
 
 export function withdraw(userId: string, applicationId: string) {
   return run(() => withUserContext(userId, async (trx) => { await sql`SELECT public.app_network_cg_withdraw(${applicationId}::uuid)`.execute(trx); }));
+}
+
+export function revokeConsent(userId: string, applicationId: string) {
+  return run(() => withUserContext(userId, async (trx) => { await sql`SELECT public.app_network_cg_revoke_consent(${applicationId}::uuid)`.execute(trx); }));
 }
 
 export function respond(userId: string, applicationId: string, input: { accept: boolean; sharePhone?: boolean; shareEmail?: boolean; joinOrganization?: boolean }) {

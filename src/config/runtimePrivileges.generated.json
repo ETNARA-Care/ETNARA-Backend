@@ -743,6 +743,7 @@
     "app_network_cg_offers",
     "app_network_cg_report",
     "app_network_cg_respond",
+    "app_network_cg_revoke_consent",
     "app_network_cg_withdraw",
     "app_network_offer_logo",
     "app_network_org_application_credentials",
