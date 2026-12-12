@@ -135,9 +135,17 @@ describe("review, finance and payroll", () => {
 
   it("the billed amount of a sheet and of the payroll close never exceeds the recorded minutes (VERIF-A O-2)", () => {
     expect(timesheets).toContain("Math.round((Math.min(minutes, Number(current.recorded_minutes)) * Number(billRate)) / 60)");
-    expect(payPeriods).toContain("round(${t}.recorded_minutes*${t}.bill_rate_cents_snapshot/60.0)::int");
+    expect(timesheets).toContain("round(${t}.recorded_minutes * ${t}.bill_rate_cents_snapshot / 60.0)::int");
+    expect(payPeriods).toContain('import { billCapped, isResidentialOrganization, TimesheetForbiddenError } from "./timesheets.service.js";');
+    expect(payPeriods).not.toContain("const billCapped");
     expect(payPeriods).toContain('${billCapped("t")} bill_amount_cents');
     expect(payPeriods).toContain('CASE WHEN ${residential} THEN 0 ELSE ${billCapped("timesheets")} END');
+  });
+
+  it("the timesheet list shows and sums the same capped billed amount as payroll (one ceiling everywhere)", () => {
+    expect(timesheets).toContain('${billCapped("timesheet")} AS bill_amount_cents');
+    expect(timesheets).not.toMatch(/^\s*timesheet\.bill_amount_cents,\s*$/m);
+    expect(timesheets).toContain("approvedBillCents: residential ? null : rows.reduce((total, row) => total + Number(row.bill_amount_cents ?? 0), 0)");
   });
 
   it("a timesheet of a shift not served stays out of payroll and shows as an exception (A-013)", () => {

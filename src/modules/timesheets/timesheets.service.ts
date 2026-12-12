@@ -245,6 +245,16 @@ export async function upsertFinancialRate(
   });
 }
 
+// C9.05 / DUET-B-007: what is billed to the client never exceeds the recorded minutes (the part of
+// the visit inside the shift), the same ceiling the invoice applies; minutes paid above it are the
+// agency's cost. Sheets approved before migration 200 may hold a larger bill_amount_cents, so every
+// place that shows or sums it (timesheet list and its total, payroll preview and close) reads it
+// through this expression and they all show the amount that is actually billed.
+export const billCapped = (t: string) =>
+  sql.raw(
+    `(CASE WHEN ${t}.bill_amount_cents IS NOT NULL AND ${t}.approved_minutes > ${t}.recorded_minutes AND ${t}.bill_rate_cents_snapshot IS NOT NULL THEN round(${t}.recorded_minutes * ${t}.bill_rate_cents_snapshot / 60.0)::int ELSE ${t}.bill_amount_cents END)`,
+  );
+
 export async function listTimesheets(
   userId: string,
   organizationId: string,
@@ -275,7 +285,7 @@ export async function listTimesheets(
         timesheet.bill_rate_cents_snapshot,
         timesheet.currency,
         timesheet.pay_amount_cents,
-        timesheet.bill_amount_cents,
+        ${billCapped("timesheet")} AS bill_amount_cents,
         timesheet.status,
         timesheet.review_note,
         timesheet.reviewed_at,

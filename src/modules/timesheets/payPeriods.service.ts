@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
-import { isResidentialOrganization, TimesheetForbiddenError } from "./timesheets.service.js";
+import { billCapped, isResidentialOrganization, TimesheetForbiddenError } from "./timesheets.service.js";
 import { AGENCY_TIME_ZONE, recordFinanceEvent, recordFinancialAudit } from "../finance/financeEvents.js";
 
 export const payPeriodSchema=z.object({dateFrom:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),dateTo:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),cadence:z.enum(["weekly","biweekly","custom"]).default("biweekly")}).refine(v=>v.dateFrom<=v.dateTo);
@@ -10,10 +10,6 @@ async function manager(trx:unknown){const r=await sql<{ok:boolean}>`SELECT app_i
 // rectified) never goes to payroll on its own: the preview shows it as an exception and the close
 // leaves it out (and says how many), the same rule billing drafts already apply.
 const notServed=(t:string)=>sql.raw(`(EXISTS(SELECT 1 FROM shifts ns WHERE ns.id=${t}.shift_id AND ns.organization_id=${t}.organization_id AND ns.status='cancelled') OR EXISTS(SELECT 1 FROM shift_attention_closures nc WHERE nc.shift_id=${t}.shift_id AND nc.organization_id=${t}.organization_id AND nc.rectified_at IS NULL))`);
-// C9.05 / DUET-B-007: what is billed to the client never exceeds the recorded minutes (the part of
-// the visit inside the shift), the same ceiling the invoice applies; minutes paid above it are the
-// agency's cost. Covers sheets approved before migration 200 too.
-const billCapped=(t:string)=>sql.raw(`(CASE WHEN ${t}.bill_amount_cents IS NOT NULL AND ${t}.approved_minutes>${t}.recorded_minutes AND ${t}.bill_rate_cents_snapshot IS NOT NULL THEN round(${t}.recorded_minutes*${t}.bill_rate_cents_snapshot/60.0)::int ELSE ${t}.bill_amount_cents END)`);
 // F0.1 (hogares): en un hogar no hay facturación; los importes de facturación se devuelven como null y al cerrar se guardan en 0.
 export async function previewPayPeriod(userId:string,organizationId:string,input:z.infer<typeof payPeriodSchema>){return withTenantContext({userId,organizationId},async trx=>{await manager(trx);const residential=await isResidentialOrganization(trx);const r=await sql<any>`
 SELECT t.id,t.status,${notServed("t")} not_served,t.approved_minutes,t.pay_amount_cents,${billCapped("t")} bill_amount_cents,t.organization_worker_membership_id membership_id,w.display_name worker_name,m.internal_role,

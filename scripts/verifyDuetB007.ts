@@ -217,6 +217,15 @@ async function main() {
     check("VERIF-A O-2: el total facturable del cierre usa lo registrado (120 min = 6000 ¢, no 9000 ¢)",
       close.status === 201 && Number(close.body.period.bill_amount_cents) === 6000 && Number(prev.body?.summary?.billAmountCents) === 6000, `${close.body?.period?.bill_amount_cents} / ${prev.body?.summary?.billAmountCents}`);
 
+    // Coordinator follow-up to O-2: the timesheet list shows and sums the same capped amount the payroll close bills.
+    const lst = await call("GET", `/organizations/${org}/timesheets?dateFrom=${day}&dateTo=${day}&status=approved`, admin);
+    const servedRow = (lst.body?.timesheets ?? []).find((t: { shift_id: string }) => t.shift_id === legacyServed);
+    const rawBill = Number((await db.query(`SELECT bill_amount_cents FROM timesheets WHERE shift_id=$1`, [legacyServed])).rows[0].bill_amount_cents);
+    check("O-2 (listado): la hoja vieja aprobada por encima de lo registrado se muestra con 6000 ¢ facturables, como en el cierre, aunque guarde 9000 ¢",
+      lst.status === 200 && Number(servedRow?.bill_amount_cents) === 6000 && rawBill === 9000, `${lst.status} row=${servedRow?.bill_amount_cents} raw=${rawBill}`);
+    check("O-2 (listado): el total facturable aprobado suma con el mismo tope (12000 + 6000 = 18000 ¢, no 21000 ¢)",
+      lst.status === 200 && Number(lst.body?.summary?.approvedBillCents) === 18000, `${lst.body?.summary?.approvedBillCents}`);
+
     // VERIF-A O-1: a pending timesheet created before 200 (no real times) cannot be approved above its recorded minutes.
     const day2 = new Date(Date.UTC(2023, 0, 2) + Math.floor(Math.random() * 300) * 86_400_000).toISOString().slice(0, 10);
     const old200 = (await db.query(`INSERT INTO shifts (organization_id, care_recipient_id, scheduled_start, scheduled_end, status)
