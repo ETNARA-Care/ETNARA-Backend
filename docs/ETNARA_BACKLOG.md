@@ -2,6 +2,11 @@
 
 ## In Progress
 
+### CF-FASE0 — Remediación Cloudflare Fase 0 (backend): IP, límites, CORS, /health/db, cabecera secreta
+
+- Hallazgos CF-H13, CF-H14, CF-H17, CF-H18, CF-H19, CF-H20 del registro maestro de seguridad. Rama claude/cf-fase0-borde-ip-limites. Todo desactivado por defecto (ORIGIN_VERIFY_MODE=off, HEALTH_DB_TOKEN sin definir).
+- Pendiente de Rafa: confirmar el valor de ALLOWED_ORIGIN en Railway; aprobar merge y despliegue. H15 (endpoint único) va en ETNARAMVP.
+
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
 - Alcance propuesto: una foto opcional en Perfil → Datos; cambiar/borrar; incluida en «Descargar mis datos»; privada (solo su dueña). Compartirla con organizaciones requeriría aprobación aparte y consentimiento, como la Wallet.
