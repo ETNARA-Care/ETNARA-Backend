@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OriginSecretConfigError, parseOriginSecrets } from "../security/originVerification.js";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -43,7 +44,21 @@ const envSchema = z.object({
   // writes them to MFA_EMAIL_CAPTURE_FILE and is for the lab only (refused in production).
   MFA_EMAIL_TRANSPORT: z.enum(["resend", "capture"]).default("resend"),
   MFA_EMAIL_CAPTURE_FILE: z.string().min(1).optional(),
-  ALLOWED_ORIGIN: z.string().default("https://rafaelvegafigueroa-eng.github.io"),
+  // Cloudflare Fase 0 · H14: extra exact https origins, comma-separated. https://app.etnaracare.com is
+  // always allowed (src/security/cors.ts); nothing else is allowed by default.
+  ALLOWED_ORIGIN: z.string().default(""),
+  // Cloudflare Fase 0 · H18: origin check by secret header (src/security/originVerification.ts).
+  // off (default) never refuses anything. report/enforce need ORIGIN_VERIFY_SECRETS.
+  ORIGIN_VERIFY_MODE: z.enum(["off", "report", "enforce"]).default("off"),
+  // One or two secrets (current,next) of 32-256 visible ASCII characters. Never logged.
+  ORIGIN_VERIFY_SECRETS: z.string().optional().transform((value, ctx) => {
+    try { return parseOriginSecrets(value); } catch (error) {
+      ctx.addIssue({ code: "custom", message: error instanceof OriginSecretConfigError ? error.message : "invalid" });
+      return z.NEVER;
+    }
+  }),
+  // Cloudflare Fase 0 · H17: when set, /health/db needs `Authorization: Bearer <token>` (src/security/healthDbAccess.ts).
+  HEALTH_DB_TOKEN: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(32).max(512).optional()),
   STORAGE_ENDPOINT: z.string().url().optional(),
   STORAGE_REGION: z.string().min(1).optional(),
   STORAGE_BUCKET: z.string().min(1).optional(),
@@ -141,6 +156,10 @@ const envSchema = z.object({
   // Trabajo programado de asistencia (códigos de la semana siguiente, aviso de disponibilidad, sesiones de 16 h). Solo
   // actúa en hogares con HOGAR_PONCHES encendido.
   ATTENDANCE_JOB: z.enum(["on", "off"]).default("on"),
+}).superRefine((value, ctx) => {
+  if (value.ORIGIN_VERIFY_MODE !== "off" && value.ORIGIN_VERIFY_SECRETS.length === 0) {
+    ctx.addIssue({ code: "custom", path: ["ORIGIN_VERIFY_SECRETS"], message: "required when ORIGIN_VERIFY_MODE is report or enforce" });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

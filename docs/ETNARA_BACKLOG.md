@@ -6,6 +6,10 @@
 - Rama claude/duet-b004-mfa-login, migración 199, PR en borrador. Frontend: ETNARAMVP rama claude/duet-b004-mfa-login.
 - Hecho: TOTP + códigos de recuperación, bloqueo persistente por cuenta del código, login de tiempo constante (A-001), rehash (A-005).
 - Pendiente: decisión de Rafa (alcance SUPERVISOR, despliegue frontend primero, procedimiento de restablecimiento), fusión coordinada con el PR #344.
+### CF-FASE0 — Remediación Cloudflare Fase 0 (backend): IP, límites, CORS, /health/db, cabecera secreta
+
+- Hallazgos CF-H13, CF-H14, CF-H17, CF-H18, CF-H19, CF-H20 del registro maestro de seguridad. Rama claude/cf-fase0-borde-ip-limites. Todo desactivado por defecto (ORIGIN_VERIFY_MODE=off, HEALTH_DB_TOKEN sin definir).
+- Pendiente de Rafa: confirmar el valor de ALLOWED_ORIGIN en Railway; aprobar merge y despliegue. H15 (endpoint único) va en ETNARAMVP.
 
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
