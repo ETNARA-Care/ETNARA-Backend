@@ -152,6 +152,9 @@ async function main() {
     check("La base rechaza aprobar más que la visita real aunque se salte la API (restricción 200)", dbRefused, String(dbRefused));
     const r300 = await review({ decision: "approved", approvedMinutes: 300, note: "Se quedó 30 min más por indicación de la familia" });
     check("Con nota y aprobado por una administradora (no la cuidadora): 300 min → 200", r300.status === 200, `${r300.status} ${r300.raw}`);
+    const amounts = (await db.query(`SELECT pay_amount_cents, bill_amount_cents FROM timesheets WHERE id = $1`, [sheetO?.id])).rows[0];
+    check("VERIF-A O-2: los 30 min extra se pagan (10000 ¢) pero la factura queda en lo registrado (270 min = 13500 ¢)",
+      Number(amounts?.pay_amount_cents) === 10000 && Number(amounts?.bill_amount_cents) === 13500, JSON.stringify(amounts));
     const fin = await call("GET", `/organizations/${org}/shifts/${sO}/finance`, admin);
     if (fin.status === 200) {
       check("C9.05: finanzas del turno toman como máximo los minutos registrados (270, no 300)", fin.body?.effective?.minutes === 270, JSON.stringify(fin.body?.effective ?? {}));
@@ -197,19 +200,53 @@ async function main() {
       VALUES ($1,$2,($3::date + time '14:00') AT TIME ZONE 'UTC',($3::date + time '18:00') AT TIME ZONE 'UTC','confirmed') RETURNING id`, [org, recipient, day])).rows[0].id as string;
     const legacyServed = (await db.query(`INSERT INTO shifts (organization_id, care_recipient_id, scheduled_start, scheduled_end, status)
       VALUES ($1,$2,($3::date + time '19:00') AT TIME ZONE 'UTC',($3::date + time '21:00') AT TIME ZONE 'UTC','completed') RETURNING id`, [org, recipient, day])).rows[0].id as string;
-    for (const [sid, minutes] of [[legacy, 240], [legacyServed, 120]] as const) {
+    // legacyServed: recorded 120, approved 180 (real visit 180), billed 9000 ¢ as before the fix.
+    for (const [sid, minutes, approvedM] of [[legacy, 240, 240], [legacyServed, 120, 180]] as const) {
       const asg = (await db.query(`INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, response_status) VALUES ($1,$2,$3,'accepted') RETURNING id`, [org, sid, owm])).rows[0].id;
-      await db.query(`INSERT INTO timesheets (organization_id, shift_id, assignment_id, organization_worker_membership_id, care_recipient_id, check_in_at, check_out_at, recorded_minutes, approved_minutes, pay_rate_cents_snapshot, bill_rate_cents_snapshot, pay_amount_cents, bill_amount_cents, status, reviewed_by_user_id, reviewed_at)
-        SELECT organization_id, id, $2, $3, care_recipient_id, scheduled_start, scheduled_end, $4, $4, 2000, 3000, $4 * 2000 / 60, $4 * 3000 / 60, 'approved', $5, now() FROM shifts WHERE id = $1`, [sid, asg, owm, minutes, adminId]);
+      await db.query(`INSERT INTO timesheets (organization_id, shift_id, assignment_id, organization_worker_membership_id, care_recipient_id, check_in_at, check_out_at, actual_check_in_at, actual_check_out_at, recorded_minutes, approved_minutes, pay_rate_cents_snapshot, bill_rate_cents_snapshot, pay_amount_cents, bill_amount_cents, status, reviewed_by_user_id, reviewed_at)
+        SELECT organization_id, id, $2, $3, care_recipient_id, scheduled_start, scheduled_end, scheduled_start, scheduled_start + make_interval(mins => $6), $4, $6, 2000, 3000, $6 * 2000 / 60, $6 * 3000 / 60, 'approved', $5, now() FROM shifts WHERE id = $1`, [sid, asg, owm, minutes, adminId, approvedM]);
     }
     await db.query(`UPDATE shifts SET status='cancelled' WHERE id=$1`, [legacy]);
     const prev = await call("GET", `/organizations/${org}/pay-periods/preview?dateFrom=${day}&dateTo=${day}&cadence=custom`, admin);
     check("A-013: la vista previa de nómina muestra la hoja del turno cancelado como excepción y no la suma",
-      prev.status === 200 && prev.body?.exceptions?.shiftNotServed === 1 && prev.body?.summary?.approvedMinutes === 120, `${prev.status} ${JSON.stringify({ e: prev.body?.exceptions, s: prev.body?.summary })}`);
+      prev.status === 200 && prev.body?.exceptions?.shiftNotServed === 1 && prev.body?.summary?.approvedMinutes === 180, `${prev.status} ${JSON.stringify({ e: prev.body?.exceptions, s: prev.body?.summary })}`);
     const close = await call("POST", `/organizations/${org}/pay-periods/close`, admin, { dateFrom: day, dateTo: day, cadence: "custom" });
     const inPeriod = close.status === 201 ? Number((await db.query(`SELECT count(*) FROM pay_period_timesheets ppt JOIN timesheets t ON t.id=ppt.timesheet_id WHERE ppt.pay_period_id=$1 AND t.shift_id=$2`, [close.body.period.id, legacy])).rows[0].count) : -1;
-    check("A-013: el cierre deja fuera la hoja del turno cancelado y lo dice (pago 4000 ¢, no 12000 ¢)",
-      close.status === 201 && close.body.period.excluded_not_served === 1 && inPeriod === 0 && close.body.period.pay_amount_cents === 4000, `${close.status} ${close.raw}`);
+    check("A-013: el cierre deja fuera la hoja del turno cancelado y lo dice (pago 6000 ¢, no 14000 ¢)",
+      close.status === 201 && close.body.period.excluded_not_served === 1 && inPeriod === 0 && close.body.period.pay_amount_cents === 6000, `${close.status} ${close.raw}`);
+    check("VERIF-A O-2: el total facturable del cierre usa lo registrado (120 min = 6000 ¢, no 9000 ¢)",
+      close.status === 201 && Number(close.body.period.bill_amount_cents) === 6000 && Number(prev.body?.summary?.billAmountCents) === 6000, `${close.body?.period?.bill_amount_cents} / ${prev.body?.summary?.billAmountCents}`);
+
+    // VERIF-A O-1: a pending timesheet created before 200 (no real times) cannot be approved above its recorded minutes.
+    const day2 = new Date(Date.UTC(2023, 0, 2) + Math.floor(Math.random() * 300) * 86_400_000).toISOString().slice(0, 10);
+    const old200 = (await db.query(`INSERT INTO shifts (organization_id, care_recipient_id, scheduled_start, scheduled_end, status)
+      VALUES ($1,$2,($3::date + time '14:00') AT TIME ZONE 'UTC',($3::date + time '18:00') AT TIME ZONE 'UTC','completed') RETURNING id`, [org, recipient, day2])).rows[0].id as string;
+    const asg2 = (await db.query(`INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, response_status) VALUES ($1,$2,$3,'accepted') RETURNING id`, [org, old200, owm])).rows[0].id;
+    const oldSheet = (await db.query(`INSERT INTO timesheets (organization_id, shift_id, assignment_id, organization_worker_membership_id, care_recipient_id, check_in_at, check_out_at, recorded_minutes, pay_rate_cents_snapshot, bill_rate_cents_snapshot, status)
+      SELECT organization_id, id, $2, $3, care_recipient_id, scheduled_start, scheduled_end, 240, 2000, 3000, 'pending' FROM shifts WHERE id = $1 RETURNING id`, [old200, asg2, owm])).rows[0].id as string;
+    const rOld = await call("POST", `/organizations/${org}/timesheets/${oldSheet}/review`, admin, { decision: "approved", approvedMinutes: 1800, note: "Prueba de hoja anterior a la 200" });
+    let dbOldRefused = false;
+    try { await db.query(`UPDATE timesheets SET approved_minutes = 1800 WHERE id = $1`, [oldSheet]); }
+    catch (e) { dbOldRefused = /timesheets_approved_within_recorded/.test(String((e as Error).message)); }
+    check("VERIF-A O-1: hoja pendiente anterior a la 200 (sin horas reales): aprobar 1800 → 400 y la base también lo rechaza",
+      rOld.status === 400 && rOld.body.error === "APPROVED_EXCEEDS_RECORDED" && dbOldRefused, `${rOld.status} ${rOld.raw} db=${dbOldRefused}`);
+    const rOk = await call("POST", `/organizations/${org}/timesheets/${oldSheet}/review`, admin, { decision: "approved" });
+    check("VERIF-A O-1: esa hoja se aprueba normalmente con sus 240 min registrados", rOk.status === 200 && Number(rOk.body?.approved_minutes ?? rOk.body?.timesheet?.approved_minutes) === 240, `${rOk.status} ${rOk.raw.slice(0, 200)}`);
+
+    // VERIF-A O-3: no check-out before the scheduled start (caregiver or supervisor), no early supervisor check-in.
+    const sEarly = await shift(1, 3);
+    const inE = await call("POST", `${P}/${sEarly}/check-in`, carlos, { verificationMethodCode: "CAREGIVER_SESSION" });
+    const outE = await call("POST", `${P}/${sEarly}/check-out`, carlos, {});
+    const ovOutE = await call("POST", `${P}/${sEarly}/verification/supervisor-override`, admin, { organizationWorkerMembershipId: owm, eventType: "check_out", reason: "Prueba" });
+    const cE = await counts(sEarly);
+    check("VERIF-A O-3: entrada 1 h antes (201) y salida antes del inicio → 409 CHECK_OUT_BEFORE_SHIFT_START (cuidadora y supervisión); el turno no queda completado ni se avisa «terminó»",
+      inE.status === 201 && outE.status === 409 && outE.body.error === "CHECK_OUT_BEFORE_SHIFT_START" && ovOutE.status === 409 && ovOutE.body.error === "CHECK_OUT_BEFORE_SHIFT_START"
+        && cE.status !== "completed" && cE.sheets === 0 && cE.events === 1 && cE.family_notices === 1,
+      `${inE.status}/${outE.status}/${ovOutE.status} ${JSON.stringify(cE)}`);
+    const sFar = await shift(3, 3);
+    const ovInFar = await call("POST", `${P}/${sFar}/verification/supervisor-override`, admin, { organizationWorkerMembershipId: owm, eventType: "check_in", reason: "Prueba" });
+    check("VERIF-A O-3: supervisión no puede registrar la entrada más de 2 h antes del inicio → 409 CHECK_IN_OUTSIDE_WINDOW",
+      ovInFar.status === 409 && ovInFar.body.error === "CHECK_IN_OUTSIDE_WINDOW" && (await counts(sFar)).events === 0, `${ovInFar.status} ${ovInFar.raw}`);
   } finally {
     if (adminWorkerCleanup) await adminWorkerCleanup().catch(() => undefined);
     await db.end();

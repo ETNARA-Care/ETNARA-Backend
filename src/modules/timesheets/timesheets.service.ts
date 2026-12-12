@@ -398,13 +398,17 @@ export async function reviewTimesheet(
       // (migration 200). Paying more is an exception: never beyond the real visit, and never
       // decided by the caregiver whose hours they are (the note above is also required).
       if (minutes > Number(current.recorded_minutes)) {
-        if (current.actual_minutes !== null && minutes > Number(current.actual_minutes)) {
+        // Without the real visit (sheets created before 200 or by a correction) there is
+        // nothing to justify more than the recorded minutes (VERIF-A O-1).
+        if (current.actual_minutes === null || minutes > Number(current.actual_minutes)) {
           throw new RangeError("APPROVED_EXCEEDS_RECORDED");
         }
         if (current.worker_user_id === userId) throw new RangeError("EXTRA_MINUTES_NEED_ANOTHER_APPROVER");
       }
       const payAmount = Math.round((minutes * Number(payRate)) / 60);
-      const billAmount = Math.round((minutes * Number(billRate)) / 60);
+      // The client is billed at most the recorded minutes (C9.05, VERIF-A O-2): extra minutes
+      // approved up to the real visit are paid to the caregiver, not billed.
+      const billAmount = Math.round((Math.min(minutes, Number(current.recorded_minutes)) * Number(billRate)) / 60);
       saved = await sql`
         UPDATE timesheets SET
           status = 'approved',

@@ -1,9 +1,12 @@
 -- ROLLBACK of migration 200 (auditoría Duet, DUET-B-007 / C9.05). NOT recommended: it brings
 -- back the hole (a check-in started early or backdated produces a timesheet of the whole
 -- interval, and approval with no figure takes it to payroll and billing).
--- A code-only rollback does NOT need this: the previous backend works with 200 applied
--- (same function signature; it never reads the new columns; app_complete_shift_after_own_checkout
--- is simply not called).
+-- A code-only rollback runs (the previous backend works with 200 applied: same function
+-- signature, it never reads the new columns) but it REOPENS B-007: the old API accepts a
+-- backdated check-in again, and the real times that check-in fabricates let it approve far more
+-- than the shift (auditor A reproduced 1800 min). The defence is in the code; 200 alone is not.
+-- It also deletes the 200 row of schema_migrations, so a later redeploy applies 200 again
+-- (VERIF-A O-5). It has its own BEGIN/COMMIT: do not run it with psql -1.
 -- Restores the exact 114 definition of app_record_timesheet_from_checkout, drops the approval
 -- cap constraint, the shift-completion helper and the real-time columns. Timesheets already
 -- created keep their (schedule-bounded) minutes; the real times they held in the dropped columns
@@ -136,4 +139,5 @@ $$;
 
 REVOKE ALL ON FUNCTION app_record_timesheet_from_checkout(uuid, uuid, uuid, uuid, timestamptz, timestamptz) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_record_timesheet_from_checkout(uuid, uuid, uuid, uuid, timestamptz, timestamptz) TO app_runtime;
+DELETE FROM schema_migrations WHERE filename = '200_duet_b007_timesheet_schedule_cap.sql';
 COMMIT;

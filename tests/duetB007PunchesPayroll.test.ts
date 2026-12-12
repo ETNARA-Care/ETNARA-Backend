@@ -61,6 +61,12 @@ describe("DUET-B-007: check-in window on the server", () => {
     expect(verification).toContain("WHERE ${includeFamily}::boolean AND EXISTS (");
   });
 
+  it("no check-out before the scheduled start, by the caregiver or a supervisor (VERIF-A O-3)", () => {
+    expect(verification).toContain("if (checkOutAt < new Date(shiftRow.rows[0].scheduled_start).getTime()) throw new CheckOutBeforeShiftStartError();");
+    expect(verification).toContain('if (input.eventType === "check_out" && Date.now() < overrideStart) throw new CheckOutBeforeShiftStartError();');
+    expect(verification).toContain('if (input.eventType === "check_in" && Date.now() < overrideStart - CHECK_IN_EARLY_MS) throw new CheckInOutsideWindowError();');
+  });
+
   it("a check-out after the scheduled end leaves the shift completed (R-B007-4)", () => {
     expect(verification).toContain("SELECT app_complete_shift_after_own_checkout(${shiftId}::uuid)");
     expect(m200).toMatch(/CREATE OR REPLACE FUNCTION public\.app_complete_shift_after_own_checkout\(p_shift_id uuid\)[\s\S]*SECURITY DEFINER/);
@@ -92,6 +98,9 @@ describe("migration 200: the timesheet only counts time inside the shift", () =>
 
   it("approved minutes are capped by a constraint that touches no existing row (C9.05)", () => {
     expect(m200).toMatch(/ADD CONSTRAINT timesheets_approved_within_recorded CHECK \([\s\S]*approved_minutes <= recorded_minutes[\s\S]*\) NOT VALID;/);
+    // VERIF-A O-1: without the real visit (sheets before 200) nothing above the recorded minutes.
+    expect(m200).not.toContain("OR actual_check_in_at IS NULL");
+    expect(m200).toContain("OR (actual_check_in_at IS NOT NULL");
     expect(m200).not.toMatch(/\bUPDATE timesheets\b/);
     expect(m200).not.toMatch(/\bDELETE FROM\b/);
   });
@@ -105,6 +114,7 @@ describe("migration 200: the timesheet only counts time inside the shift", () =>
     expect(rollback).toContain("DROP COLUMN IF EXISTS actual_check_out_at;");
     expect(rollback.trim().startsWith("BEGIN;")).toBe(true);
     expect(rollback.trim().endsWith("COMMIT;")).toBe(true);
+    expect(rollback).toContain("DELETE FROM schema_migrations WHERE filename = '200_duet_b007_timesheet_schedule_cap.sql';");
   });
 });
 
@@ -117,6 +127,17 @@ describe("review, finance and payroll", () => {
 
   it("shift finance never bills more than the recorded minutes (C9.05)", () => {
     expect(finance).toContain("LEAST(t.approved_minutes, t.recorded_minutes) AS approved_minutes");
+  });
+
+  it("without the real visit, approval stops at the recorded minutes (VERIF-A O-1)", () => {
+    expect(timesheets).toContain("if (current.actual_minutes === null || minutes > Number(current.actual_minutes)) {");
+  });
+
+  it("the billed amount of a sheet and of the payroll close never exceeds the recorded minutes (VERIF-A O-2)", () => {
+    expect(timesheets).toContain("Math.round((Math.min(minutes, Number(current.recorded_minutes)) * Number(billRate)) / 60)");
+    expect(payPeriods).toContain("round(${t}.recorded_minutes*${t}.bill_rate_cents_snapshot/60.0)::int");
+    expect(payPeriods).toContain('${billCapped("t")} bill_amount_cents');
+    expect(payPeriods).toContain('CASE WHEN ${residential} THEN 0 ELSE ${billCapped("timesheets")} END');
   });
 
   it("a timesheet of a shift not served stays out of payroll and shows as an exception (A-013)", () => {

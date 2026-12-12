@@ -5,7 +5,7 @@ import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError, MembershipNotActiveError } from "../../context/errors.js";
 import { evaluateWorkerEligibility, evaluateWorkerEligibilityInTransaction, SELF_DECLARATION_CONFIRMATION_STATUS } from "../eligibility/eligibility.service.js";
 import { recordTimesheetFromCheckout } from "../timesheets/timesheets.service.js";
-import { CAREGIVER_CHECK_IN_METHODS, checkInOutsideWindow } from "./checkInWindow.js";
+import { CAREGIVER_CHECK_IN_METHODS, CHECK_IN_EARLY_MS, checkInOutsideWindow } from "./checkInWindow.js";
 
 export class WorkerNotLinkedError extends Error {
   constructor() {
@@ -87,6 +87,17 @@ export class OccurredAtOutOfRangeError extends Error {
  * reaches the server more than LATE_SYNC_GRACE_MS after the scheduled end is refused as
  * well: a visit the caregiver did not record in time is recorded by the agency.
  */
+/**
+ * VERIF-A O-3: a visit cannot end before its shift starts. A check-out (live, offline or by a
+ * supervisor) earlier than the scheduled start would close a shift that was not served as
+ * "completed" and tell the family it ended.
+ */
+export class CheckOutBeforeShiftStartError extends Error {
+  constructor() {
+    super("CHECK_OUT_BEFORE_SHIFT_START");
+    this.name = "CheckOutBeforeShiftStartError";
+  }
+}
 export class CheckInOutsideWindowError extends Error {
   constructor() {
     super("CHECK_IN_OUTSIDE_WINDOW");
@@ -470,14 +481,16 @@ export async function checkOut(
     // (above) still returns it; the agency closes any visit left open.
     if (membership.status !== "active") throw new MembershipNotActiveError("Membership not active");
 
-    const shiftRow = await sql<{ id: string; status: string }>`
-      SELECT id, status FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
+    const shiftRow = await sql<{ id: string; status: string; scheduled_start: string }>`
+      SELECT id, status, scheduled_start FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
     `.execute(trx);
     if (!shiftRow.rows[0]) throw new ShiftNotFoundError();
 
     const active = await findActiveCheckIn(trx, shiftId, membership.id);
     if (!active) throw new NoActiveCheckInError();
     const when = resolveOccurredAt(input.occurredAt, active.occurred_at, input.recordedOffline === true);
+    const checkOutAt = when.at ? new Date(when.at).getTime() : Date.now();
+    if (checkOutAt < new Date(shiftRow.rows[0].scheduled_start).getTime()) throw new CheckOutBeforeShiftStartError();
 
     const methodId = active.verification_method_id;
 
@@ -667,10 +680,15 @@ export async function supervisorOverrideCheckEvent(
     // DUET-B-009: never on one's own visit (a manager who also works shifts).
     if (membershipRow.rows[0].worker_user_id === supervisorUserId) throw new OverrideOwnVisitError();
 
-    const shiftRow = await sql<{ id: string; status: string }>`
-      SELECT id, status FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
+    const shiftRow = await sql<{ id: string; status: string; scheduled_start: string }>`
+      SELECT id, status, scheduled_start FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
     `.execute(trx);
     if (!shiftRow.rows[0]) throw new ShiftNotFoundError();
+    // VERIF-A O-3: the override records "now", so it follows the caregiver's early window:
+    // no check-in more than 2 h before the start and no check-out before the start.
+    const overrideStart = new Date(shiftRow.rows[0].scheduled_start).getTime();
+    if (input.eventType === "check_in" && Date.now() < overrideStart - CHECK_IN_EARLY_MS) throw new CheckInOutsideWindowError();
+    if (input.eventType === "check_out" && Date.now() < overrideStart) throw new CheckOutBeforeShiftStartError();
     // DUET-B-009: a cancelled shift was not served; nothing is recorded on it (A-013 came from here).
     if (shiftRow.rows[0].status === "cancelled") throw new ShiftCancelledError();
     if (input.eventType === "check_in" && shiftRow.rows[0].status === "completed") throw new ShiftCompletedError();

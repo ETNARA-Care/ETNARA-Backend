@@ -38,11 +38,13 @@ ALTER TABLE timesheets DROP CONSTRAINT IF EXISTS timesheets_approved_within_reco
 ALTER TABLE timesheets ADD CONSTRAINT timesheets_approved_within_recorded CHECK (
     approved_minutes IS NULL
     OR approved_minutes <= recorded_minutes
-    -- Timesheets created before 200 have no real times: the service still requires a note
-    -- and an approver other than the caregiver for them.
-    OR actual_check_in_at IS NULL
-    OR actual_check_out_at IS NULL
-    OR approved_minutes <= ceil(extract(epoch FROM (actual_check_out_at - actual_check_in_at)) / 60)
+    -- Paying beyond the recorded minutes needs the real visit (actual_*), which only
+    -- timesheets created from 200 on have. Pending timesheets created before 200, or by a
+    -- correction, can be approved up to their recorded minutes and no more (VERIF-A O-1).
+    -- Approved rows are immutable (118), so NOT VALID never blocks an existing approval.
+    OR (actual_check_in_at IS NOT NULL
+        AND actual_check_out_at IS NOT NULL
+        AND approved_minutes <= ceil(extract(epoch FROM (actual_check_out_at - actual_check_in_at)) / 60))
 ) NOT VALID;
 
 CREATE OR REPLACE FUNCTION app_record_timesheet_from_checkout(

@@ -20,6 +20,7 @@ import {
   AlreadyCheckedInError,
   OccurredAtOutOfRangeError,
   CheckInOutsideWindowError,
+  CheckOutBeforeShiftStartError,
   ResidentialUsePunchesError,
   NoActiveCheckInError,
   NotOrgManagerError,
@@ -88,6 +89,10 @@ function handleError(err: unknown, res: Response): boolean {
   }
   if (err instanceof ResidentialUsePunchesError) {
     res.status(409).json({ error: "RESIDENTIAL_USE_PUNCHES" });
+    return true;
+  }
+  if (err instanceof CheckOutBeforeShiftStartError) {
+    res.status(409).json({ error: "CHECK_OUT_BEFORE_SHIFT_START" });
     return true;
   }
   if (err instanceof CheckInOutsideWindowError) {
