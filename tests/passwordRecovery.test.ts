@@ -12,9 +12,10 @@ describe("password reset request (PR 0)", () => {
   });
 
   it("has its own rate-limit counter, separate from login", () => {
-    expect(reset).toMatch(/const limitKey = `reset:\$\{parsed\.data\.email\}`;/);
-    expect(reset).toMatch(/checkLimit\(req, res, limitKey\)/);
-    expect(reset).not.toMatch(/checkLimit\(req, res, parsed\.data\.email\)/);
+    // Cloudflare Fase 0 · H20: dedicated reset limiter (namespaces reset-ip / reset-addr-ip / reset-addr).
+    expect(reset).toMatch(/beginPasswordResetRequest\(req, res, parsed\.data\.email\)/);
+    expect(reset).not.toMatch(/checkLimit\(/);
+    expect(reset).not.toMatch(/beginLogin\(/);
   });
 
   it("never logs the address or the error message", () => {

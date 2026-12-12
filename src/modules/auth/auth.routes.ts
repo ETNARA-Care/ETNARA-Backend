@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { checkLimit, recordAttempt } from "./auth.rateLimit.js";
+import { attemptAborted, beginLogin, beginPasswordResetConfirm, beginPasswordResetRequest, loginSucceeded, passwordResetConfirmSucceeded } from "./auth.rateLimit.js";
+import { clientIp } from "../../security/clientIp.js";
 import { login, logout, requestPasswordReset, confirmPasswordReset, InvalidCredentialsError, InvalidPasswordResetTokenError } from "./auth.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 
@@ -21,19 +22,22 @@ router.post("/auth/login", async (req: Request, res: Response) => {
     return;
   }
   const identifier = (parsed.data.email ?? parsed.data.phone) as string;
-  if (!checkLimit(req, res, identifier)) return;
+  const attempt = beginLogin(req, res, identifier);
+  if (!attempt) return;
   try {
-    const result = await login(identifier, parsed.data.password, { ipAddress: req.ip });
-    recordAttempt(req, identifier, false);
+    const result = await login(identifier, parsed.data.password, { ipAddress: clientIp(req) });
+    loginSucceeded(attempt);
     // Never echo back password_hash, token_hash, or any other internal
     // field -- only the one-time raw token and its expiration.
     res.status(200).json({ token: result.token, expiresAt: result.expiresAt.toISOString(), keepSignedIn: result.keepSignedIn });
   } catch (err) {
     if (err instanceof InvalidCredentialsError) {
-      recordAttempt(req, identifier);
+      // The reserved attempt stays counted as a failure.
       res.status(401).json({ error: "INVALID_CREDENTIALS" });
       return;
     }
+    // A server error is not the user's fault: it does not count against them.
+    attemptAborted(attempt);
     res.status(500).json({ error: "INTERNAL_ERROR" });
   }
 });
@@ -56,10 +60,9 @@ const passwordResetConfirmSchema = z.object({
 router.post("/auth/password-reset/request", async (req: Request, res: Response) => {
   const parsed = passwordResetRequestSchema.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
-  // Own counter: reset requests for an address must never lock that person out of logging in.
-  const limitKey = `reset:${parsed.data.email}`;
-  if (!checkLimit(req, res, limitKey)) return;
-  recordAttempt(req, limitKey);
+  // Own counters: reset requests for an address never lock that person out of logging in, and
+  // requests from one IP cannot use up the address's budget alone.
+  if (!beginPasswordResetRequest(req, res, parsed.data.email)) return;
   // Answer at once, the same way for every address, and do the work afterwards:
   // waiting for the token + email only when the account exists would let the
   // response time reveal whether it does.
@@ -76,15 +79,17 @@ router.post("/auth/password-reset/request", async (req: Request, res: Response) 
 router.post("/auth/password-reset/confirm", async (req: Request, res: Response) => {
   const parsed = passwordResetConfirmSchema.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
-  if (!checkLimit(req, res)) return;
-  recordAttempt(req);
+  const attempt = beginPasswordResetConfirm(req, res, parsed.data.token);
+  if (!attempt) return;
   try {
     await confirmPasswordReset(parsed.data.token, parsed.data.password);
+    passwordResetConfirmSucceeded(attempt);
     res.status(200).json({ ok: true });
   } catch (error) {
     if (error instanceof InvalidPasswordResetTokenError) {
       return void res.status(400).json({ error: "INVALID_OR_EXPIRED_RESET_TOKEN" });
     }
+    attemptAborted(attempt);
     res.status(500).json({ error: "INTERNAL_ERROR" });
   }
 });
