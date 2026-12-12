@@ -5,9 +5,11 @@ import {
   withUserContext,
   withPasswordResetLookupContext,
 } from "../../context/tenantContext.js";
-import { hashPassword, verifyPassword } from "../../security/password.js";
+import { randomBytes } from "node:crypto";
+import { hashPassword, needsRehash, verifyPassword } from "../../security/password.js";
 import { generateSessionToken, hashToken } from "../../security/sessionToken.js";
-import { env } from "../../config/env.js";
+import { createSession, type LoginResult, type SessionMeta } from "./session.js";
+import { secondFactorAfterPassword } from "./mfa.service.js";
 import { loadEmailConfig, sendPasswordResetEmail } from "../email/email.service.js";
 
 export class InvalidCredentialsError extends Error {
@@ -31,10 +33,19 @@ interface UserRow {
   status: string;
 }
 
-// A fixed dummy hash used only to keep verifyPassword's timing profile
-// similar whether or not the account exists -- a basic mitigation against
-// using response timing to enumerate valid emails/phones.
-const DUMMY_HASH = `scrypt$${"00".repeat(16)}$${"00".repeat(64)}`;
+/**
+ * DUET-A-001: the dummy hash used when the account does not exist (or has no password) must
+ * be a REAL hash in the current format, so verifyPassword() runs the full scrypt work and the
+ * response takes as long as for an existing account. The old literal had 3 parts instead of 4
+ * and verifyPassword() returned false at once (~6 ms against ~40 ms), which revealed which
+ * e-mails and phones have an account. Generated once per process from random bytes.
+ */
+let dummyHashPromise: Promise<string> | null = null;
+export function dummyPasswordHash(): Promise<string> {
+  dummyHashPromise ??= hashPassword(randomBytes(32).toString("hex"));
+  return dummyHashPromise;
+}
+void dummyPasswordHash().catch(() => { dummyHashPromise = null; });
 
 async function findUserByIdentifier(identifier: string): Promise<UserRow | null> {
   return withLoginLookupContext(identifier, async (trx) => {
@@ -48,71 +59,66 @@ async function findUserByIdentifier(identifier: string): Promise<UserRow | null>
   });
 }
 
-export interface LoginResult {
-  token: string;
-  userId: string;
-  expiresAt: Date;
-  /** Caregiver-only account: the app may keep the session on the device. */
-  keepSignedIn: boolean;
-}
+export type { LoginResult } from "./session.js";
 
 /**
- * True when every active role of the user, in every organization, is WORKER.
- * Staff, family and platform accounts keep the short session.
+ * What a correct password leads to: a session, or (DUET-A-004) the second-factor step.
+ * "verify": the account has an authenticator app; "enroll": the account must add one now
+ * (platform or agency administration while MFA_ENFORCEMENT=on). No session exists yet.
  */
-async function isCaregiverOnly(trx: unknown, userId: string): Promise<boolean> {
-  const result = await sql<{ codes: string[] | null }>`
-    SELECT array_agg(DISTINCT r.code) AS codes
-    FROM organization_memberships om
-    JOIN user_roles ur ON ur.organization_membership_id = om.id
-    JOIN roles r ON r.id = ur.role_id
-    WHERE om.user_id = ${userId} AND om.status = 'active'
-  `.execute(trx as never);
-  const codes = result.rows[0]?.codes ?? [];
-  // Platform administrators have no organization memberships (078), so they
-  // never match here.
-  return codes.length === 1 && codes[0] === "WORKER";
+export type LoginOutcome =
+  | ({ kind: "session" } & LoginResult)
+  | { kind: "mfa"; purpose: "verify" | "enroll"; challengeToken: string; challengeExpiresAt: Date };
+
+/**
+ * DUET-A-005: needsRehash() existed but nothing called it, so raising the scrypt cost would
+ * never reach existing hashes. After a correct password the hash is refreshed when it was made
+ * with other parameters. Best effort: a failure here never blocks the login.
+ */
+async function rehashIfNeeded(userId: string, password: string, stored: string): Promise<void> {
+  if (!needsRehash(stored)) return;
+  try {
+    const fresh = await hashPassword(password);
+    await withUserContext(userId, async (trx) => {
+      await sql`
+        UPDATE users SET password_hash = ${fresh}, updated_at = now()
+        WHERE id = ${userId} AND password_hash = ${stored}
+      `.execute(trx);
+    });
+  } catch (error) {
+    const e = error as { name?: string; code?: string };
+    console.error("Password rehash failed", { name: e?.name ?? "Error", code: typeof e?.code === "string" ? e.code : undefined });
+  }
 }
 
 export async function login(
   identifierRaw: string,
   password: string,
-  meta: { ipAddress?: string | null; deviceMetadata?: unknown } = {}
-): Promise<LoginResult> {
+  meta: SessionMeta = {}
+): Promise<LoginOutcome> {
   const identifier = identifierRaw.trim().toLowerCase();
   const user = await findUserByIdentifier(identifier);
 
-  // Same generic failure and same rough timing profile whether the account
-  // doesn't exist, has no password set, the password is wrong, or the
-  // account is disabled -- never reveal which case occurred.
+  // Same generic failure and same timing profile whether the account doesn't exist, has no
+  // password set, the password is wrong, or the account is disabled -- never reveal which
+  // case occurred. Every branch runs exactly one full scrypt verification.
   if (!user || !user.password_hash) {
-    await verifyPassword(password, DUMMY_HASH);
+    await verifyPassword(password, await dummyPasswordHash());
     throw new InvalidCredentialsError();
   }
   const validPassword = await verifyPassword(password, user.password_hash);
   if (!validPassword) throw new InvalidCredentialsError();
   if (user.status !== "active") throw new InvalidCredentialsError();
 
-  const { rawToken, tokenHash } = generateSessionToken();
-  let keepSignedIn = false;
-  let expiresAt = new Date(Date.now() + env.SESSION_DURATION_HOURS * 3600 * 1000);
+  await rehashIfNeeded(user.id, password, user.password_hash);
 
-  await withUserContext(user.id, async (trx) => {
-    keepSignedIn = await isCaregiverOnly(trx, user.id);
-    if (keepSignedIn) expiresAt = new Date(Date.now() + env.WORKER_SESSION_DURATION_HOURS * 3600 * 1000);
-    await sql`
-      INSERT INTO sessions (user_id, token_hash, expires_at, ip_address, device_metadata)
-      VALUES (
-        ${user.id},
-        ${tokenHash},
-        ${expiresAt.toISOString()},
-        ${meta.ipAddress ?? null},
-        ${meta.deviceMetadata ? JSON.stringify(meta.deviceMetadata) : null}
-      )
-    `.execute(trx);
-  });
-
-  return { token: rawToken, userId: user.id, expiresAt, keepSignedIn };
+  // DUET-A-004 / B-004: a correct password alone no longer opens a session for accounts with
+  // a second factor, nor for platform / agency administration when MFA_ENFORCEMENT=on.
+  const step = await secondFactorAfterPassword(user.id);
+  if (step.kind === "challenge") {
+    return { kind: "mfa", purpose: step.purpose, challengeToken: step.token, challengeExpiresAt: step.expiresAt };
+  }
+  return { kind: "session", ...(await createSession(user.id, meta)) };
 }
 
 interface SessionRow {
