@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Request, Response } from "express";
-import { clientIp } from "../../security/clientIp.js";
+import { clientIp, rateLimitIpKey } from "../../security/clientIp.js";
 
 /**
  * Login and password-reset limits (Cloudflare remediation, Phase 0 · H13 / H19 / H20).
@@ -41,7 +41,7 @@ const trustedPairs = new Map<string, number>(); // account+IP that logged in suc
 function recent(key: string, now: number): number[] {
   const values = (buckets.get(key) ?? []).filter((t) => t > now - WINDOW_MS);
   if (values.length) buckets.set(key, values);
-  else buckets.delete(key);
+  else { buckets.delete(key); keyLimits.delete(key); }
   return values;
 }
 
@@ -54,18 +54,42 @@ function evictOverflow(map: Map<string, unknown>, max: number): void {
   }
 }
 
+/** Limit of each counter, so that eviction never drops a counter that is currently blocking. */
+const keyLimits = new Map<string, number>();
+
+/**
+ * Over the cap, drop the least recently active counters that are NOT at their limit: flooding the
+ * store with junk keys cannot reset the counter of an account under attack. Only if every counter is
+ * full (memory bound) is the oldest dropped anyway.
+ */
+function evictBuckets(now: number): void {
+  if (buckets.size <= MAX_KEYS) return;
+  for (const key of buckets.keys()) {
+    if (buckets.size <= MAX_KEYS) return;
+    const limit = keyLimits.get(key) ?? 0;
+    if (recent(key, now).length < limit) { buckets.delete(key); keyLimits.delete(key); }
+  }
+  while (buckets.size > MAX_KEYS) {
+    const oldest = buckets.keys().next().value;
+    if (oldest === undefined) break;
+    buckets.delete(oldest);
+    keyLimits.delete(oldest);
+  }
+}
+
 export function cleanupExpired(now = Date.now()): void {
   for (const key of buckets.keys()) recent(key, now);
   for (const [key, expiry] of trustedPairs) if (expiry <= now) trustedPairs.delete(key);
-  evictOverflow(buckets, MAX_KEYS);
+  evictBuckets(now);
 }
 setInterval(() => cleanupExpired(), 5 * 60 * 1000).unref();
 
-function add(key: string, at: number): void {
+function add(key: string, at: number, limit: number): void {
   const values = [...recent(key, at), at];
   buckets.delete(key); // re-insert so the most recently active keys stay at the end
   buckets.set(key, values);
-  evictOverflow(buckets, MAX_KEYS);
+  keyLimits.set(key, limit);
+  evictBuckets(at);
 }
 
 function removeOne(key: string, at: number): void {
@@ -73,7 +97,7 @@ function removeOne(key: string, at: number): void {
   if (!values) return;
   const i = values.indexOf(at);
   if (i >= 0) values.splice(i, 1);
-  if (!values.length) buckets.delete(key);
+  if (!values.length) { buckets.delete(key); keyLimits.delete(key); }
 }
 
 const normalizeIdentifier = (identifier: string) => identifier.trim().toLowerCase();
@@ -97,7 +121,7 @@ function begin(res: Response, rules: Rule[], ip: string, account?: string): Atte
     res.status(429).json({ error: "TOO_MANY_ATTEMPTS" });
     return null;
   }
-  for (const { key } of rules) add(key, now);
+  for (const { key, limit } of rules) add(key, now, limit);
   return { keys: rules.map((r) => r.key), at: now, ip, account };
 }
 
@@ -117,7 +141,7 @@ function isTrusted(account: string, ip: string, now: number): boolean {
 }
 
 export function beginLogin(req: Request, res: Response, identifier: string): Attempt | null {
-  const ip = clientIp(req);
+  const ip = rateLimitIpKey(clientIp(req));
   const account = normalizeIdentifier(identifier);
   return begin(res, [
     { key: `login-ip${SEP}${ip}`, limit: LOGIN_LIMITS.perIp },
@@ -130,7 +154,9 @@ export function beginLogin(req: Request, res: Response, identifier: string): Att
 export function loginSucceeded(attempt: Attempt): void {
   release(attempt);
   if (!attempt.account) return;
-  buckets.delete(`login-acct-ip${SEP}${attempt.account}${SEP}${attempt.ip}`);
+  const pairKey = `login-acct-ip${SEP}${attempt.account}${SEP}${attempt.ip}`;
+  buckets.delete(pairKey);
+  keyLimits.delete(pairKey);
   const pair = attempt.account + SEP + attempt.ip;
   trustedPairs.delete(pair);
   trustedPairs.set(pair, Date.now() + TRUSTED_PAIR_MS);
@@ -139,7 +165,7 @@ export function loginSucceeded(attempt: Attempt): void {
 
 /** Every request counts (the answer is the same whether the address exists or not). */
 export function beginPasswordResetRequest(req: Request, res: Response, email: string): Attempt | null {
-  const ip = clientIp(req);
+  const ip = rateLimitIpKey(clientIp(req));
   const address = normalizeIdentifier(email);
   return begin(res, [
     { key: `reset-ip${SEP}${ip}`, limit: RESET_REQUEST_LIMITS.perIp },
@@ -149,7 +175,7 @@ export function beginPasswordResetRequest(req: Request, res: Response, email: st
 }
 
 export function beginPasswordResetConfirm(req: Request, res: Response, token: string): Attempt | null {
-  const ip = clientIp(req);
+  const ip = rateLimitIpKey(clientIp(req));
   return begin(res, [
     { key: `confirm-ip${SEP}${ip}`, limit: RESET_CONFIRM_LIMITS.perIp },
     { key: `confirm-token${SEP}${tokenKey(token)}`, limit: RESET_CONFIRM_LIMITS.perToken },
@@ -162,13 +188,27 @@ export function passwordResetConfirmSucceeded(attempt: Attempt): void {
 }
 
 /**
+ * Same rules as checkLimit/recordAttempt (50 per IP, 5 per identifier), but the attempt is reserved
+ * before an async password check, so concurrent requests cannot all pass the check. Call
+ * attemptAborted(attempt) when the password turned out right or the check could not run.
+ */
+export function beginGenericAttempt(req: Request, res: Response, identifier: string): Attempt | null {
+  const ip = rateLimitIpKey(clientIp(req));
+  return begin(res, [
+    { key: `generic-ip${SEP}${ip}`, limit: 50 },
+    { key: `generic-id${SEP}${normalizeIdentifier(identifier)}`, limit: 5 },
+  ], ip);
+}
+
+/**
  * Generic limiter kept for the caregiver signup and wallet routes (same rules as before: 50 per IP and
  * 5 per identifier in 15 min, every call to recordAttempt counts). Only the IP source changed: clientIp().
- * check + record run back to back without awaiting, so they cannot be raced.
+ * checkLimit and recordAttempt are separate calls: a route that awaits between them can be raced, so
+ * routes that check a password use beginGenericAttempt instead.
  */
 export function checkLimit(req: Request, res: Response, identifier?: string): boolean {
   const now = Date.now();
-  const rules: [string, number][] = [[`generic-ip${SEP}${clientIp(req)}`, 50]];
+  const rules: [string, number][] = [[`generic-ip${SEP}${rateLimitIpKey(clientIp(req))}`, 50]];
   if (identifier) rules.push([`generic-id${SEP}${normalizeIdentifier(identifier)}`, 5]);
   let wait = 0;
   for (const [key, limit] of rules) {
@@ -186,12 +226,13 @@ export function checkLimit(req: Request, res: Response, identifier?: string): bo
 export function recordAttempt(req: Request, identifier?: string, failed = true): void {
   const now = Date.now();
   if (failed) {
-    add(`generic-ip${SEP}${clientIp(req)}`, now);
-    if (identifier) add(`generic-id${SEP}${normalizeIdentifier(identifier)}`, now);
+    add(`generic-ip${SEP}${rateLimitIpKey(clientIp(req))}`, now, 50);
+    if (identifier) add(`generic-id${SEP}${normalizeIdentifier(identifier)}`, now, 5);
   } else if (identifier) {
     buckets.delete(`generic-id${SEP}${normalizeIdentifier(identifier)}`);
+    keyLimits.delete(`generic-id${SEP}${normalizeIdentifier(identifier)}`);
   }
 }
 
-export function resetLimitsForTests(): void { buckets.clear(); trustedPairs.clear(); }
+export function resetLimitsForTests(): void { buckets.clear(); keyLimits.clear(); trustedPairs.clear(); }
 export function rateLimitKeyCountForTests(): number { return buckets.size; }

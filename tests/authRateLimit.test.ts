@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NextFunction, Request, Response } from "express";
 import {
-  attemptAborted, beginLogin, beginPasswordResetConfirm, beginPasswordResetRequest, checkLimit, cleanupExpired,
+  attemptAborted, beginGenericAttempt, beginLogin, beginPasswordResetConfirm, beginPasswordResetRequest, checkLimit, cleanupExpired,
   loginSucceeded, passwordResetConfirmSucceeded, rateLimitKeyCountForTests, recordAttempt, resetLimitsForTests,
   LOGIN_LIMITS, RESET_CONFIRM_LIMITS, RESET_REQUEST_LIMITS,
 } from "../src/modules/auth/auth.rateLimit.js";
@@ -190,5 +190,36 @@ describe("limitador genérico (registro de cuidadores y cartera) y memoria", () 
     for (let i = 0; i < 30000; i++) beginLogin(request(`10.1.${i % 250}.${(i >> 8) % 250}`), response().res, `spray${i}@example.test`);
     expect(rateLimitKeyCountForTests()).toBeLessThanOrEqual(50_000);
     expect(Date.now() - start).toBeLessThan(5000);
+  });
+
+  it("un ataque que llena el almacén con claves basura no borra el contador de una cuenta bloqueada", () => {
+    for (let i = 0; i < 5; i++) fail("203.0.113.70", "objetivo@example.test");
+    expect(blocked(request("203.0.113.70"), "objetivo@example.test")).not.toBeNull();
+    for (let i = 0; i < 20000; i++) beginLogin(request(`10.2.${i % 250}.${(i >> 8) % 250}`), response().res, `basura${i}@example.test`);
+    expect(rateLimitKeyCountForTests()).toBeLessThanOrEqual(50_000);
+    expect(blocked(request("203.0.113.70"), "objetivo@example.test")).not.toBeNull();
+  });
+});
+
+describe("IPv6 — se cuenta por /64", () => {
+  it("rotar direcciones dentro del mismo /64 no da intentos extra; otro /64 es otro usuario", () => {
+    for (let i = 1; i <= 5; i++) fail(`2001:db8:1:2::${i}`, "v6@example.test");
+    expect(blocked(request("2001:db8:1:2:ffff::99"), "v6@example.test")).not.toBeNull();
+    expect(blocked(request("2001:db8:1:3::1"), "v6@example.test")).toBeNull();
+  });
+});
+
+describe("límite genérico con reserva (cierre de cuenta)", () => {
+  it("20 peticiones simultáneas: solo 5 pasan a comprobar la contraseña", () => {
+    const passed = Array.from({ length: 20 }, () => beginGenericAttempt(request("203.0.113.80"), response().res, "account-closure:u1"));
+    expect(passed.filter(Boolean)).toHaveLength(5);
+  });
+
+  it("una contraseña correcta o un error del servidor no cuentan", () => {
+    for (let i = 0; i < 10; i++) {
+      const a = beginGenericAttempt(request("203.0.113.81"), response().res, "account-closure:u2");
+      expect(a).not.toBeNull();
+      attemptAborted(a!);
+    }
   });
 });

@@ -45,7 +45,7 @@ const envSchema = z.object({
     }
   }),
   // Cloudflare Fase 0 · H17: when set, /health/db needs `Authorization: Bearer <token>` (src/security/healthDbAccess.ts).
-  HEALTH_DB_TOKEN: z.string().min(32).max(512).optional(),
+  HEALTH_DB_TOKEN: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(32).max(512).optional()),
   STORAGE_ENDPOINT: z.string().url().optional(),
   STORAGE_REGION: z.string().min(1).optional(),
   STORAGE_BUCKET: z.string().min(1).optional(),

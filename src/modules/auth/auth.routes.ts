@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { attemptAborted, beginLogin, beginPasswordResetConfirm, beginPasswordResetRequest, loginSucceeded, passwordResetConfirmSucceeded } from "./auth.rateLimit.js";
-import { clientIp } from "../../security/clientIp.js";
+import { storableClientIp } from "../../security/clientIp.js";
 import { login, logout, requestPasswordReset, confirmPasswordReset, InvalidCredentialsError, InvalidPasswordResetTokenError } from "./auth.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 
@@ -25,7 +25,7 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   const attempt = beginLogin(req, res, identifier);
   if (!attempt) return;
   try {
-    const result = await login(identifier, parsed.data.password, { ipAddress: clientIp(req) });
+    const result = await login(identifier, parsed.data.password, { ipAddress: storableClientIp(req) });
     loginSucceeded(attempt);
     // Never echo back password_hash, token_hash, or any other internal
     // field -- only the one-time raw token and its expiration.

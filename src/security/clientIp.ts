@@ -21,6 +21,7 @@ import { isOriginVerified } from "./originVerification.js";
 export function normalizeIp(value: unknown): string | null {
   if (typeof value !== "string") return null;
   let v = value.trim();
+  if (v.includes("%")) return null; // IPv6 zone IDs (fe80::1%eth0) are never a client address and break inet columns
   if (v.startsWith("[") && v.includes("]")) v = v.slice(1, v.indexOf("]")); // [2001:db8::1]:443
   else if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(v)) v = v.slice(0, v.lastIndexOf(":")); // 203.0.113.7:443
   if (/^::ffff:\d{1,3}(\.\d{1,3}){3}$/i.test(v)) v = v.slice(7); // IPv4-mapped IPv6
@@ -73,4 +74,37 @@ export function clientIp(req: Request): string {
     if (!isPrivateOrInternal(ip)) return ip;
   }
   return rightmostValid ?? normalizeIp(req.socket?.remoteAddress) ?? "unknown";
+}
+
+/** For audit columns (inet): the client IP, or null when none is known. */
+export function storableClientIp(req: Request): string | null {
+  const ip = clientIp(req);
+  return isIP(ip) ? ip : null;
+}
+
+function expandIpv6(ip: string): string[] | null {
+  const halves = ip.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part: string) => (part ? part.split(":") : []);
+  const head = parse(halves[0]);
+  const tail = halves.length === 2 ? parse(halves[1]) : [];
+  // An embedded IPv4 tail (::ffff:1.2.3.4 style) counts as two groups.
+  const last = tail.length ? tail : head;
+  if (last.length && last[last.length - 1].includes(".")) {
+    const n = ipv4ToInt(last.pop() as string);
+    last.push((n >>> 16).toString(16), (n & 0xffff).toString(16));
+  }
+  const missing = 8 - head.length - tail.length;
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return null;
+  return [...head, ...Array(missing).fill("0"), ...tail].map((g) => parseInt(g || "0", 16).toString(16));
+}
+
+/**
+ * Key used by the rate limiters for an address. An IPv6 user normally controls a whole /64, so
+ * counting per /128 would let one person rotate through unlimited addresses: IPv6 is counted per /64.
+ */
+export function rateLimitIpKey(ip: string): string {
+  if (isIP(ip) !== 6) return ip;
+  const groups = expandIpv6(ip);
+  return groups ? `${groups.slice(0, 4).join(":")}::/64` : ip;
 }

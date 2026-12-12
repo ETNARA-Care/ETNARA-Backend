@@ -166,6 +166,11 @@ describe("/health/db (H17)", () => {
     expect(await r.json()).toEqual({ status: "unavailable" });
   });
 
+  it("HEALTH_DB_TOKEN vacío equivale a no definido (no impide arrancar)", async () => {
+    const base = await start({ HEALTH_DB_TOKEN: "" });
+    expect((await fetch(`${base}/health/db`)).status).toBe(503);
+  });
+
   it("con HEALTH_DB_TOKEN: sin token o con token malo → 404; con el token → 200/503", async () => {
     const base = await start({ HEALTH_DB_TOKEN: HEALTH_TOKEN });
     expect((await fetch(`${base}/health/db`)).status).toBe(404);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NextFunction, Request, Response } from "express";
-import { clientIp, isPrivateOrInternal, normalizeIp } from "../src/security/clientIp.js";
+import { clientIp, isPrivateOrInternal, normalizeIp, rateLimitIpKey, storableClientIp } from "../src/security/clientIp.js";
 import { createOriginVerification } from "../src/security/originVerification.js";
 
 // Cloudflare Fase 0 · H13 / H19: explicit client IP, independent of how many proxies Railway adds.
@@ -70,5 +70,20 @@ describe("clientIp — IP del cliente explícita", () => {
       expect(isPrivateOrInternal(ip), ip).toBe(true);
     }
     for (const ip of ["172.32.0.1", "8.8.8.8", "100.128.0.1", "2001:db8::1"]) expect(isPrivateOrInternal(ip), ip).toBe(false);
+  });
+
+  it("rechaza identificadores de zona IPv6 y devuelve null para guardar cuando no hay IP", () => {
+    expect(normalizeIp("fe80::1%eth0")).toBeNull();
+    expect(clientIp(req({ "x-forwarded-for": "fe80::1%eth0" }, ""))).toBe("unknown");
+    expect(storableClientIp(req({}, ""))).toBeNull();
+    expect(storableClientIp(req({ "x-forwarded-for": "203.0.113.7" }))).toBe("203.0.113.7");
+  });
+
+  it("agrupa IPv6 por /64 para los límites; IPv4 no cambia", () => {
+    expect(rateLimitIpKey("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2::/64");
+    expect(rateLimitIpKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(rateLimitIpKey("2001:0db8:0001:0002::ffff")).toBe("2001:db8:1:2::/64");
+    expect(rateLimitIpKey("::ffff:0:203.0.113.9")).toBe("0:0:0:0::/64");
+    expect(rateLimitIpKey("203.0.113.7")).toBe("203.0.113.7");
   });
 });
