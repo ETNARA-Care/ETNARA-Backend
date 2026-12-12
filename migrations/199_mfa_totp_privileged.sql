@@ -6,6 +6,9 @@
 --   sees it in clear. failed_count/locked_until are the per-account lock of the code step:
 --   it lives in PostgreSQL, so it survives restarts and cannot be evicted by sending
 --   requests from many IP addresses (the weakness of DUET-A-002).
+--   email_code_*: proof that whoever adds an app also holds the account's mailbox
+--   (DUET-B-004 verification O-1). Only the SHA-256 of the one-time email code is stored,
+--   with its expiry and a per-code attempt counter.
 -- * mfa_recovery_codes: single-use recovery codes, SHA-256 only (never the code itself).
 -- * mfa_challenges: the short-lived step between a correct password and a session.
 --   Only the SHA-256 of the challenge token is stored, like sessions.token_hash.
@@ -24,6 +27,10 @@ CREATE TABLE IF NOT EXISTS public.user_mfa (
     failed_count           integer NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
     lock_count             integer NOT NULL DEFAULT 0 CHECK (lock_count >= 0),
     locked_until           timestamptz NULL,
+    email_code_hash        text NULL,
+    email_code_expires_at  timestamptz NULL,
+    email_code_sent_at     timestamptz NULL,
+    email_code_attempts    integer NOT NULL DEFAULT 0 CHECK (email_code_attempts >= 0),
     created_at             timestamptz NOT NULL DEFAULT now(),
     updated_at             timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT user_mfa_enabled_has_secret CHECK (enabled_at IS NULL OR secret_sealed IS NOT NULL)

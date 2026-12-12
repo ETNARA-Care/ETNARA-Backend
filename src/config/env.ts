@@ -38,6 +38,11 @@ const envSchema = z.object({
   // 32 random bytes, base64. Encrypts the authenticator secrets at rest.
   // Required when MFA_ENFORCEMENT=on (the app refuses to start without it).
   MFA_ENCRYPTION_KEY: z.string().min(1).optional(),
+  // How the second-factor emails go out (code to prove the mailbox before adding an app,
+  // notice when an app is added or removed). "resend" uses RESEND_API_KEY; "capture"
+  // writes them to MFA_EMAIL_CAPTURE_FILE and is for the lab only (refused in production).
+  MFA_EMAIL_TRANSPORT: z.enum(["resend", "capture"]).default("resend"),
+  MFA_EMAIL_CAPTURE_FILE: z.string().min(1).optional(),
   ALLOWED_ORIGIN: z.string().default("https://rafaelvegafigueroa-eng.github.io"),
   STORAGE_ENDPOINT: z.string().url().optional(),
   STORAGE_REGION: z.string().min(1).optional(),

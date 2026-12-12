@@ -8,8 +8,15 @@
  *
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db> npx tsx scripts/verifyMfaLogin.ts
  *   Optional: MFA_VERIFY_PADDING_IPS=210 (IP addresses × 50 requests in the padding step; 0 skips it)
+ *
+ * Email: the second-factor emails go to a simulated transport (MFA_EMAIL_TRANSPORT=capture, a
+ * temporary file); nothing is sent. M17–M19 cover verification A's O-1 (a password alone can
+ * no longer bind an attacker's app) and the notices when an app is added or removed.
  */
 import { randomBytes, randomUUID, scrypt } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { promisify } from "node:util";
 import pg from "pg";
@@ -23,6 +30,19 @@ if (/railway|rlwy|amazonaws|supabase|neon\.tech/i.test(adminUrl)) throw new Erro
 process.env.MFA_ENFORCEMENT = "on";
 process.env.MFA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
 const PADDING_IPS = Number.parseInt(process.env.MFA_VERIFY_PADDING_IPS ?? "210", 10);
+// Simulated mailbox: every second-factor email is written here instead of being sent.
+const mailDir = mkdtempSync(join(tmpdir(), "mfa-mail-"));
+const mailFile = join(mailDir, "outbox.jsonl");
+writeFileSync(mailFile, "", { mode: 0o600 });
+process.env.MFA_EMAIL_TRANSPORT = "capture";
+process.env.MFA_EMAIL_CAPTURE_FILE = mailFile;
+type Mail = { to: string; kind: string; subject: string; text: string };
+const mails = (): Mail[] => readFileSync(mailFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Mail);
+const mailsTo = (to: string, kind?: string) => mails().filter((m) => m.to === to && (!kind || m.kind === kind));
+const lastEmailCode = (to: string): string => {
+  const m = mailsTo(to, "email_code").at(-1);
+  return m?.text.match(/\b(\d{8})\b/)?.[1] ?? "";
+};
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const results: Array<{ check: string; pass: boolean; detail: string }> = [];
@@ -137,16 +157,18 @@ async function main() {
     const start = await call("POST", "/auth/mfa/enroll/start", { challengeToken: p1.body.challengeToken });
     secrets.push(String(start.body.secret ?? ""));
     const stored = (await q<{ secret_sealed: string | null; pending: string | null }>(`SELECT secret_sealed, pending_secret_sealed AS pending FROM user_mfa WHERE user_id=$1`, [central.userId])).rows[0];
-    check("M4 enrollment: the enroll challenge cannot be used to verify; start returns a base32 secret and an otpauth URI; the database keeps it only encrypted",
+    const centralCode = lastEmailCode(central.email);
+    check("M4 enrollment: the enroll challenge cannot be used to verify; start returns a base32 secret and an otpauth URI, emails a code to the account's own address (masked in the answer); the database keeps the secret only encrypted",
       verifyOnEnroll.status === 401 && start.status === 200 && /^[A-Z2-7]{32}$/.test(start.body.secret ?? "") && String(start.body.otpauthUri ?? "").startsWith("otpauth://totp/")
-        && !!stored?.pending && !stored.pending.includes(start.body.secret) && stored.secret_sealed === null,
-      `verify=${verifyOnEnroll.status} start=${start.status} sealed=${!!stored?.pending}`);
-    const badConfirm = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: p1.body.challengeToken, code: totpAt(start.body.secret, Date.now() - 10 * 60 * 1000) });
+        && !!stored?.pending && !stored.pending.includes(start.body.secret) && stored.secret_sealed === null
+        && /^\d{8}$/.test(centralCode) && start.body.emailCodeSentTo === `mf***@example.invalid` && !JSON.stringify(start.body).includes(centralCode),
+      `verify=${verifyOnEnroll.status} start=${start.status} sealed=${!!stored?.pending} emailCode=${centralCode ? "sent" : "MISSING"} to=${start.body.emailCodeSentTo}`);
+    const badConfirm = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: p1.body.challengeToken, code: totpAt(start.body.secret, Date.now() - 10 * 60 * 1000), emailCode: centralCode });
     const enrollStep = currentStep();
-    const confirm = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: p1.body.challengeToken, code: totpAt(start.body.secret) });
+    const confirm = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: p1.body.challengeToken, code: totpAt(start.body.secret), emailCode: centralCode });
     recovery.push(...((confirm.body.recoveryCodes as string[] | undefined) ?? []));
     const asAdmin = await call("GET", "/platform/organizations", undefined, { token: confirm.body.token });
-    const reuse = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: p1.body.challengeToken, code: totpAt(start.body.secret) });
+    const reuse = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: p1.body.challengeToken, code: totpAt(start.body.secret), emailCode: centralCode });
     check("M5 confirm: a wrong code → 401; the right code → session + 10 recovery codes (shown once); the session works; the challenge is single use",
       badConfirm.status === 401 && confirm.status === 200 && !!confirm.body.token && (confirm.body.recoveryCodes ?? []).length === 10 && asAdmin.status === 200 && reuse.status === 401,
       `bad=${badConfirm.status} confirm=${confirm.status} codes=${(confirm.body.recoveryCodes ?? []).length} platform=${asAdmin.status} reuse=${reuse.status}`);
@@ -183,6 +205,53 @@ async function main() {
       // 200 + challenge (padding cleared the in-memory lock) or 429 (a limiter that padding cannot clear, PR #344).
       !after.body.token && ((after.status === 200 && after.body.mfaRequired === true) || after.status === 429),
       `lock=${lockSt.join(",")} padding=${padding} final=${after.status} mfa=${after.body.mfa} token=${after.body.token ? "ISSUED" : "none"} (before: token issued)`);
+
+    // ------------------------------------------------------------ M17 verification A, O-1: the password alone cannot bind an app
+    // The attacker who finished the B-004 chain holds an enroll challenge for an agency
+    // administrator who has not enrolled yet. Before this fix, binding their own app gave them
+    // the account. Now the app is accepted only with the code emailed to the account's own address.
+    resetLimitsForTests(); // the in-memory limiter is not what this check is about
+    const atk = after.body.challengeToken ? after : await login(agencyAdmin.email, password);
+    const atkToken = String(atk.body.challengeToken ?? "");
+    challenges.push(atkToken);
+    const atkStart = await call("POST", "/auth/mfa/enroll/start", { challengeToken: atkToken });
+    secrets.push(String(atkStart.body.secret ?? ""));
+    const ownerCode = lastEmailCode(agencyAdmin.email);
+    const noEmailCode = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: atkToken, code: totpAt(atkStart.body.secret ?? "") });
+    const atkGuesses: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const guess = String((Number(ownerCode) + 1 + i) % 100_000_000).padStart(8, "0");
+      atkGuesses.push((await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: atkToken, code: totpAt(atkStart.body.secret ?? ""), emailCode: guess })).status);
+    }
+    const atkRow = (await q<{ enabled: boolean; locked: boolean }>(`SELECT enabled_at IS NOT NULL AS enabled, locked_until > now() AS locked FROM user_mfa WHERE user_id=$1`, [agencyAdmin.userId])).rows[0];
+    resetLimitsForTests();
+    const atk2 = await login(agencyAdmin.email, password);
+    const atkLocked = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: atk2.body.challengeToken, code: totpAt(atkStart.body.secret ?? ""), emailCode: ownerCode });
+    const atkStartLocked = await call("POST", "/auth/mfa/enroll/start", { challengeToken: atk2.body.challengeToken });
+    const codeMails = mailsTo(agencyAdmin.email, "email_code");
+    check("M17 O-1: with only the password of an agency administrator who has no app yet, the attacker cannot bind their own app: no email code → 400; 5 wrong email codes → 401 and the account step locks in PostgreSQL; even the right email code then → 429; never a session; the code went only to the account's own address",
+      atkStart.status === 200 && noEmailCode.status === 400 && atkGuesses.every((s) => s === 401) && atkRow?.enabled === false && atkRow.locked === true
+        && atkLocked.status === 429 && !atkLocked.body.token && atkStartLocked.status === 429 && codeMails.length === 1 && mails().filter((m) => m.kind === "email_code" && m.text.includes(ownerCode)).every((m) => m.to === agencyAdmin.email),
+      `start=${atkStart.status} noEmail=${noEmailCode.status} guesses=${atkGuesses.join(",")} enabled=${atkRow?.enabled} locked=${atkRow?.locked} rightCodeWhileLocked=${atkLocked.status} startWhileLocked=${atkStartLocked.status} codeEmails=${codeMails.length}`);
+
+    // ------------------------------------------------------------ M18 the owner, who reads the mailbox, can enroll; resend limit; notice
+    await q(`UPDATE user_mfa SET locked_until = now() - interval '1 second' WHERE user_id=$1`, [agencyAdmin.userId]);
+    resetLimitsForTests();
+    const own = await login(agencyAdmin.email, password);
+    const ownStart = await call("POST", "/auth/mfa/enroll/start", { challengeToken: own.body.challengeToken });
+    secrets.push(String(ownStart.body.secret ?? ""));
+    const ownStart2 = await call("POST", "/auth/mfa/enroll/start", { challengeToken: own.body.challengeToken });
+    secrets.push(String(ownStart2.body.secret ?? ""));
+    const ownCodes = mailsTo(agencyAdmin.email, "email_code");
+    const freshOwnerCode = lastEmailCode(agencyAdmin.email);
+    const ownConfirm = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: own.body.challengeToken, code: totpAt(ownStart2.body.secret ?? ""), emailCode: freshOwnerCode });
+    recovery.push(...((ownConfirm.body.recoveryCodes as string[] | undefined) ?? []));
+    const enabledNotice = mailsTo(agencyAdmin.email, "enabled");
+    const cleared = (await q<{ h: string | null }>(`SELECT email_code_hash AS h FROM user_mfa WHERE user_id=$1`, [agencyAdmin.userId])).rows[0];
+    check("M18 the owner gets a new code (the locked one is spent), a second start within 60 s sends no new email, the emailed code + app code give a session; an 'app added' notice goes to the account; the email code is cleared",
+      ownStart.status === 200 && ownStart2.status === 200 && ownCodes.length === 2 && freshOwnerCode !== ownerCode && ownConfirm.status === 200 && !!ownConfirm.body.token
+        && enabledNotice.length === 1 && cleared?.h === null,
+      `start=${ownStart.status}/${ownStart2.status} codeEmails=${ownCodes.length} confirm=${ownConfirm.status} notices=${enabledNotice.length}`);
 
     // ------------------------------------------------------------ M8 persistent per-account lock on the code step
     const p3 = await login(central.email, password);
@@ -231,15 +300,21 @@ async function main() {
     const ws2 = await call("POST", "/me/mfa/enroll/start", { password }, { token: w1.body.token });
     secrets.push(String(ws2.body.secret ?? ""));
     const wStep = currentStep();
-    const wc = await call("POST", "/me/mfa/enroll/confirm", { code: totpAt(ws2.body.secret) }, { token: w1.body.token });
+    const wNoEmail = await call("POST", "/me/mfa/enroll/confirm", { code: totpAt(ws2.body.secret), emailCode: String((Number(lastEmailCode(worker.email)) + 1) % 100_000_000).padStart(8, "0") }, { token: w1.body.token });
+    const wc = await call("POST", "/me/mfa/enroll/confirm", { code: totpAt(ws2.body.secret), emailCode: lastEmailCode(worker.email) }, { token: w1.body.token });
     recovery.push(...((wc.body.recoveryCodes as string[] | undefined) ?? []));
     const w2 = await login(worker.email, password);
     const wv = await call("POST", "/auth/mfa/verify", { challengeToken: w2.body.challengeToken, code: await freshCode(ws2.body.secret, wStep) });
     const wd = await call("POST", "/me/mfa/disable", { code: await freshCode(ws2.body.secret, currentStep()) }, { token: wv.body.token });
     const w3 = await login(worker.email, password);
-    check("M12 a caregiver or supervisor without a second factor logs in as before; turning it on asks for the password, then it is required at login; they can turn it off",
-      !!w1.body.token && !!sup1.body.token && ws.status === 401 && ws2.status === 200 && wc.status === 200 && w2.body.mfa === "verify" && !w2.body.token && wv.status === 200 && wd.status === 200 && !!w3.body.token,
-      `worker=${w1.status}/token sup=${sup1.status}/token wrongpw=${ws.status} enroll=${wc.status} next=${w2.body.mfa} verify=${wv.status} disable=${wd.status} after=${w3.body.token ? "token" : "none"}`);
+    check("M12 a caregiver or supervisor without a second factor logs in as before; turning it on asks for the password and the emailed code, then it is required at login; they can turn it off",
+      !!w1.body.token && !!sup1.body.token && ws.status === 401 && ws2.status === 200 && wNoEmail.status === 401 && wNoEmail.body.error === "INVALID_EMAIL_CODE" && wc.status === 200 && w2.body.mfa === "verify" && !w2.body.token && wv.status === 200 && wd.status === 200 && !!w3.body.token,
+      `worker=${w1.status}/token sup=${sup1.status}/token wrongpw=${ws.status} wrongEmailCode=${wNoEmail.status} enroll=${wc.status} next=${w2.body.mfa} verify=${wv.status} disable=${wd.status} after=${w3.body.token ? "token" : "none"}`);
+    const wMails = mailsTo(worker.email);
+    check("M19 the account gets an email when an app is added and when it is removed; no email carries the app secret or a recovery code",
+      wMails.filter((m) => m.kind === "enabled").length === 1 && wMails.filter((m) => m.kind === "disabled").length === 1
+        && !mails().some((m) => [...secrets, ...recovery].filter(Boolean).some((x) => m.text.includes(x) || m.subject.includes(x))),
+      `worker emails: ${wMails.map((m) => m.kind).join(",")}`);
 
     // ------------------------------------------------------------ M13 enforcement off
     (env as { MFA_ENFORCEMENT: string }).MFA_ENFORCEMENT = "off";
@@ -260,12 +335,15 @@ async function main() {
     // ------------------------------------------------------------ M15 disabled account and logs
     const dis = await login(disabled.email, password);
     check("M15 a disabled account with the right password → 401 with no challenge", dis.status === 401 && !dis.body.challengeToken, `${dis.status}`);
-    const secretsInLogs = logged.some((l) => [...secrets, ...recovery, ...challenges].filter(Boolean).some((s) => l.includes(s)) || l.includes(password));
-    check("M16 no log line contains a secret, a recovery code, a challenge token or the password", !secretsInLogs, `${logged.length} log lines`);
+    const emailCodes = mails().filter((m) => m.kind === "email_code").map((m) => m.text.match(/\b(\d{8})\b/)?.[1] ?? "");
+    const addresses = [central.email, agencyAdmin.email, worker.email];
+    const secretsInLogs = logged.some((l) => [...secrets, ...recovery, ...challenges, ...emailCodes, ...addresses].filter(Boolean).some((s) => l.includes(s)) || l.includes(password));
+    check("M16 no log line contains a secret, a recovery code, a challenge token, an email code, an email address or the password", !secretsInLogs, `${logged.length} log lines, ${emailCodes.length} email codes`);
   } finally {
     server.close();
     await pool.end().catch(() => undefined);
     await db.end();
+    rmSync(mailDir, { recursive: true, force: true });
   }
 
   out("\nSecond factor on login (DUET-B-004)\n");

@@ -261,3 +261,36 @@ export async function sendCaregiverCredentialExpiryEmail(
   const subject = threshold === "EXPIRED" ? "Una credencial de tu cartera venció" : "Una credencial de tu cartera vence pronto";
   return sendResendEmail(recipientEmail, subject, html, config);
 }
+
+/**
+ * DUET-B-004 (verificación A, O-1): correos del segundo factor. Solo textos fijos y, en el
+ * primero, el código de un solo uso; nunca el secreto de la app ni códigos de recuperación.
+ */
+export type MfaAccountEmail = { kind: "email_code"; code: string; minutes: number } | { kind: "enabled" } | { kind: "disabled" };
+
+export function renderMfaAccountEmail(mail: MfaAccountEmail, senderName = "ETNARA Care"): { subject: string; html: string; text: string } {
+  const warn = "Si no fuiste tú, cambia tu contraseña de inmediato y avisa a soporte. Nadie de ETNARA te pedirá este código.";
+  if (mail.kind === "email_code") {
+    const text = `Alguien con tu contraseña está activando la verificación en dos pasos (app autenticadora) en tu cuenta de ${senderName}. Tu código de correo es ${mail.code}. Vence en ${mail.minutes} minutos y solo sirve una vez. ${warn}`;
+    const html = caregiverEmailShellFor(senderName,
+      `<p>Alguien con tu contraseña está activando la verificación en dos pasos (app autenticadora) en tu cuenta.</p>` +
+      `<p>Tu código de correo es:</p><p style="font-size:28px;letter-spacing:6px;font-weight:bold">${escapeHtml(mail.code)}</p>` +
+      `<p>Vence en ${mail.minutes} minutos y solo sirve una vez.</p><p>${escapeHtml(warn)}</p>`);
+    return { subject: `Tu código para activar la verificación en dos pasos en ${senderName}`, html, text };
+  }
+  const what = mail.kind === "enabled" ? "se activó" : "se desactivó";
+  const text = `En tu cuenta de ${senderName} ${what} la verificación en dos pasos (app autenticadora). ${warn.replace(" Nadie de ETNARA te pedirá este código.", "")}`;
+  const html = caregiverEmailShellFor(senderName,
+    `<p>En tu cuenta ${what} la verificación en dos pasos (app autenticadora).</p>` +
+    `<p>Si fuiste tú, no tienes que hacer nada.</p><p>${escapeHtml(warn.replace(" Nadie de ETNARA te pedirá este código.", ""))}</p>`);
+  return { subject: mail.kind === "enabled" ? `Se activó la verificación en dos pasos en ${senderName}` : `Se desactivó la verificación en dos pasos en ${senderName}`, html, text };
+}
+
+function caregiverEmailShellFor(senderName: string, body: string): string {
+  return `<html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.5;color:#333"><div style="max-width:600px;margin:0 auto;padding:20px"><h1>${escapeHtml(senderName)}</h1>${body}</div></body></html>`;
+}
+
+export async function sendMfaAccountEmail(recipientEmail: string, mail: MfaAccountEmail, config: EmailConfig): Promise<EmailDeliveryResult> {
+  const { subject, html } = renderMfaAccountEmail(mail, config.senderName);
+  return sendResendEmail(recipientEmail, subject, html, config);
+}

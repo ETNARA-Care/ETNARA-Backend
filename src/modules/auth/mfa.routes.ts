@@ -5,6 +5,8 @@ import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js
 import {
   MfaChallengeInvalidError,
   MfaCodeInvalidError,
+  MfaEmailCodeInvalidError,
+  MfaEmailUnavailableError,
   MfaLockedError,
   MfaNotConfiguredError,
   MfaStateError,
@@ -23,12 +25,15 @@ import {
  *
  * Public (second step of login, identified only by the short-lived challenge token):
  *   POST /auth/mfa/verify          { challengeToken, code } | { challengeToken, recoveryCode }
- *   POST /auth/mfa/enroll/start    { challengeToken }          -> { secret, otpauthUri }
- *   POST /auth/mfa/enroll/confirm  { challengeToken, code }    -> session + recoveryCodes (shown once)
+ *   POST /auth/mfa/enroll/start    { challengeToken }          -> { secret, otpauthUri, emailCodeSentTo }
+ *   POST /auth/mfa/enroll/confirm  { challengeToken, code, emailCode } -> session + recoveryCodes (shown once)
  * Own account (session):
  *   GET  /me/mfa
- *   POST /me/mfa/enroll/start      { password }
- *   POST /me/mfa/enroll/confirm    { code }                    -> { recoveryCodes }
+ *   POST /me/mfa/enroll/start      { password }                -> { secret, otpauthUri, emailCodeSentTo }
+ *   POST /me/mfa/enroll/confirm    { code, emailCode }         -> { recoveryCodes }
+ *
+ * Adding an app needs emailCode, the 8-digit one-time code emailed by enroll/start to the
+ * account's own address (DUET-B-004 verification A, O-1).
  *   POST /me/mfa/recovery-codes    { code }                    -> { recoveryCodes }
  *   POST /me/mfa/disable           { code }
  *
@@ -44,13 +49,15 @@ const router = Router();
 const challengeToken = z.string().regex(/^[0-9a-f]{64}$/);
 const totpCode = z.string().trim().regex(/^\d{6}$/);
 const recoveryCode = z.string().trim().min(10).max(20);
+const emailCode = z.string().trim().regex(/^\d{8}$/);
 
 const verifySchema = z.union([
   z.object({ challengeToken, code: totpCode }).strict(),
   z.object({ challengeToken, recoveryCode }).strict(),
 ]);
 const challengeOnlySchema = z.object({ challengeToken }).strict();
-const challengeCodeSchema = z.object({ challengeToken, code: totpCode }).strict();
+const challengeEnrollSchema = z.object({ challengeToken, code: totpCode, emailCode }).strict();
+const selfEnrollSchema = z.object({ code: totpCode, emailCode }).strict();
 const passwordSchema = z.object({ password: z.string().min(1).max(256) }).strict();
 const codeSchema = z.object({ code: totpCode }).strict();
 
@@ -61,6 +68,11 @@ function sendMfaError(res: Response, err: unknown, req: Request): void {
   } else if (err instanceof MfaCodeInvalidError) {
     recordAttempt(req);
     res.status(401).json({ error: "INVALID_MFA_CODE" });
+  } else if (err instanceof MfaEmailCodeInvalidError) {
+    recordAttempt(req);
+    res.status(401).json({ error: "INVALID_EMAIL_CODE" });
+  } else if (err instanceof MfaEmailUnavailableError) {
+    res.status(503).json({ error: "MFA_EMAIL_UNAVAILABLE" });
   } else if (err instanceof MfaLockedError) {
     res.setHeader("Retry-After", String(err.retryAfterSeconds));
     res.status(429).json({ error: "TOO_MANY_ATTEMPTS" });
@@ -113,11 +125,11 @@ router.post("/auth/mfa/enroll/start", async (req: Request, res: Response) => {
 });
 
 router.post("/auth/mfa/enroll/confirm", async (req: Request, res: Response) => {
-  const parsed = challengeCodeSchema.safeParse(req.body);
+  const parsed = challengeEnrollSchema.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   if (!checkLimit(req, res)) return;
   try {
-    const result = await confirmEnrollmentFromChallenge(parsed.data.challengeToken, parsed.data.code);
+    const result = await confirmEnrollmentFromChallenge(parsed.data.challengeToken, parsed.data.code, parsed.data.emailCode);
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json({ ...sessionJson(result), recoveryCodes: result.recoveryCodes });
   } catch (err) {
@@ -147,11 +159,11 @@ router.post("/me/mfa/enroll/start", requireAuth, async (req: AuthenticatedReques
 });
 
 router.post("/me/mfa/enroll/confirm", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-  const parsed = codeSchema.safeParse(req.body);
+  const parsed = selfEnrollSchema.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   if (!checkLimit(req, res)) return;
   try {
-    const recoveryCodes = await confirmEnrollmentForSelf(req.auth!.userId, parsed.data.code);
+    const recoveryCodes = await confirmEnrollmentForSelf(req.auth!.userId, parsed.data.code, parsed.data.emailCode);
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json({ recoveryCodes });
   } catch (err) {

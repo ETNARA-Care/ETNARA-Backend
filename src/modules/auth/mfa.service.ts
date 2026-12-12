@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { sql, type Transaction } from "kysely";
 import { db, type Database } from "../../config/db.js";
 import { env } from "../../config/env.js";
@@ -8,6 +8,7 @@ import { generateSessionToken, hashToken } from "../../security/sessionToken.js"
 import { openSecret, parseMfaKey, sealSecret } from "../../security/mfaSecretBox.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "../../security/totp.js";
 import { createSession, type LoginResult, type SessionMeta } from "./session.js";
+import { mfaMailerAvailable, sendMfaMail } from "./mfaMailer.js";
 
 /**
  * DUET-A-004 / DUET-B-004: second factor with an authenticator app (TOTP).
@@ -21,6 +22,11 @@ import { createSession, type LoginResult, type SessionMeta } from "./session.js"
  *   locked_until / lock_count): 5 wrong codes lock the step 15 minutes, doubling on every
  *   further lock up to 24 h. It lives in the database, so it survives restarts and cannot be
  *   cleared by sending requests from many IP addresses (the weakness of DUET-A-002).
+ * - Adding an app while the account has NO second factor (forced enrollment at login, or
+ *   turning it on from the account) also needs a one-time code sent to the account's email
+ *   (verification A, O-1): a password alone can no longer bind an attacker's app. The email
+ *   code lasts 10 minutes, allows 5 tries and every wrong try counts toward the same lock.
+ *   An email goes out when an app is added and when it is removed.
  */
 
 export const MFA_REQUIRED_ROLE_CODES = ["ORGANIZATION_ADMIN"] as const;
@@ -31,12 +37,19 @@ export const MFA_CHALLENGE_TTL_MINUTES = 5;
 export const MFA_CHALLENGE_MAX_ATTEMPTS = 5;
 export const MFA_PENDING_ENROLL_TTL_MINUTES = 15;
 export const RECOVERY_CODE_COUNT = 10;
+export const MFA_EMAIL_CODE_TTL_MINUTES = 10;
+export const MFA_EMAIL_CODE_MAX_ATTEMPTS = 5;
+export const MFA_EMAIL_CODE_RESEND_SECONDS = 60;
 
 const mfaKey = parseMfaKey(env.MFA_ENCRYPTION_KEY);
 // Fail closed at startup: enforcing a second factor without the key to store it would lock
 // every administrator out at their next login.
 if (env.MFA_ENFORCEMENT === "on" && !mfaKey) {
   throw new Error("MFA_ENFORCEMENT=on requires MFA_ENCRYPTION_KEY (32 bytes, base64)");
+}
+// Same reason: forced enrollment needs the email code, so it needs a way to send it.
+if (env.MFA_ENFORCEMENT === "on" && !mfaMailerAvailable()) {
+  throw new Error("MFA_ENFORCEMENT=on requires an email transport (RESEND_API_KEY, or MFA_EMAIL_TRANSPORT=capture in the lab)");
 }
 
 // ------------------------------------------------------------------------------ errors
@@ -49,12 +62,19 @@ export class MfaCodeInvalidError extends Error {
 export class MfaLockedError extends Error {
   constructor(public readonly retryAfterSeconds: number) { super("TOO_MANY_ATTEMPTS"); this.name = "MfaLockedError"; }
 }
+export class MfaEmailCodeInvalidError extends Error {
+  constructor() { super("INVALID_EMAIL_CODE"); this.name = "MfaEmailCodeInvalidError"; }
+}
+/** The email code could not be sent (provider down or not configured): nothing was stored. */
+export class MfaEmailUnavailableError extends Error {
+  constructor() { super("MFA_EMAIL_UNAVAILABLE"); this.name = "MfaEmailUnavailableError"; }
+}
 export class MfaNotConfiguredError extends Error {
   constructor() { super("MFA_NOT_CONFIGURED"); this.name = "MfaNotConfiguredError"; }
 }
 /** A request that does not fit the account's current second-factor state (409/403). */
 export class MfaStateError extends Error {
-  constructor(public readonly code: "MFA_ALREADY_ENABLED" | "MFA_NOT_ENABLED" | "MFA_ENROLLMENT_NOT_STARTED" | "MFA_REQUIRED_FOR_ROLE" | "INVALID_CREDENTIALS") {
+  constructor(public readonly code: "MFA_ALREADY_ENABLED" | "MFA_NOT_ENABLED" | "MFA_ENROLLMENT_NOT_STARTED" | "MFA_REQUIRED_FOR_ROLE" | "INVALID_CREDENTIALS" | "MFA_EMAIL_REQUIRED" | "MFA_EMAIL_CODE_EXPIRED") {
     super(code);
     this.name = "MfaStateError";
   }
@@ -78,12 +98,17 @@ interface MfaRow {
   failed_count: number;
   lock_count: number;
   locked_until: string | null;
+  email_code_hash: string | null;
+  email_code_expires_at: string | null;
+  email_code_sent_at: string | null;
+  email_code_attempts: number;
 }
 
 async function lockedMfaRow(trx: Trx, userId: string): Promise<MfaRow | null> {
   const r = await sql<MfaRow>`
     SELECT user_id, secret_sealed, enabled_at, pending_secret_sealed, pending_created_at,
-           last_used_step, failed_count, lock_count, locked_until
+           last_used_step, failed_count, lock_count, locked_until,
+           email_code_hash, email_code_expires_at, email_code_sent_at, email_code_attempts
     FROM user_mfa WHERE user_id = ${userId} FOR UPDATE
   `.execute(trx);
   return r.rows[0] ?? null;
@@ -189,6 +214,44 @@ async function checkProof(trx: Trx, row: MfaRow, proof: Proof): Promise<number |
   return step === null ? false : step;
 }
 
+async function accountEmail(trx: Trx, userId: string): Promise<string | null> {
+  const r = await sql<{ email: string | null }>`SELECT email FROM users WHERE id = ${userId}`.execute(trx);
+  return r.rows[0]?.email ?? null;
+}
+
+function newEmailCode(): string {
+  return String(randomInt(0, 100_000_000)).padStart(8, "0");
+}
+function hashEmailCode(userId: string, code: string): string {
+  return createHash("sha256").update(`etnara-mfa-email:${userId}:${code.trim()}`).digest("hex");
+}
+function sameHash(a: string, b: string): boolean {
+  const x = Buffer.from(a, "hex");
+  const y = Buffer.from(b, "hex");
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+/** "ad***@example.com": enough for the person to recognise the mailbox, not to read it out. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return "***";
+  return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
+}
+function emailCodeOpen(row: MfaRow): boolean {
+  return !!row.email_code_hash && !!row.email_code_expires_at
+    && new Date(row.email_code_expires_at).getTime() > Date.now()
+    && row.email_code_attempts < MFA_EMAIL_CODE_MAX_ATTEMPTS;
+}
+
+/** Best-effort notice after a committed change; never fails the request and never logs the address. */
+async function notifyMfaChange(userId: string, kind: "enabled" | "disabled"): Promise<void> {
+  try {
+    const email = await withUserContext(userId, (trx) => accountEmail(trx, userId));
+    if (email) await sendMfaMail(email, { kind });
+  } catch {
+    console.warn("MFA change notice failed", { kind });
+  }
+}
+
 async function accountLabel(trx: Trx, userId: string): Promise<string> {
   const r = await sql<{ email: string | null; phone: string | null }>`SELECT email, phone FROM users WHERE id = ${userId}`.execute(trx);
   return r.rows[0]?.email ?? r.rows[0]?.phone ?? "ETNARA";
@@ -286,21 +349,45 @@ export async function verifyLoginChallenge(rawToken: string, proof: Proof, meta:
   return { ...(await createSession(challenge.user_id, meta)), recoveryCodesRemaining: remaining };
 }
 
-/** Starts adding an authenticator app. Stores the new secret as PENDING (encrypted). */
-async function beginEnrollment(trx: Trx, userId: string): Promise<{ secret: string; otpauthUri: string }> {
+export interface EnrollmentStart { secret: string; otpauthUri: string; emailCodeSentTo: string }
+
+/**
+ * Starts adding an authenticator app. Stores the new secret as PENDING (encrypted) and emails
+ * a one-time code to the account's address (proof of the mailbox, checked at confirm). Within
+ * 60 s of the last email no new one is sent: the code already sent stays valid.
+ * Throws (and the transaction rolls back) if the email cannot be sent.
+ */
+async function beginEnrollment(trx: Trx, userId: string): Promise<EnrollmentStart> {
   const key = requireKey();
   const row = await ensureMfaRow(trx, userId);
   if (row.enabled_at) throw new MfaStateError("MFA_ALREADY_ENABLED");
+  const wait = secondsLocked(row);
+  if (wait > 0) throw new MfaLockedError(wait);
+  const email = await accountEmail(trx, userId);
+  if (!email) throw new MfaStateError("MFA_EMAIL_REQUIRED");
   const secret = generateTotpSecret();
   await sql`
     UPDATE user_mfa SET pending_secret_sealed = ${sealSecret(key, userId, secret)}, pending_created_at = now(), updated_at = now()
     WHERE user_id = ${userId}
   `.execute(trx);
-  return { secret, otpauthUri: otpauthUri(secret, await accountLabel(trx, userId)) };
+  const recentlySent = emailCodeOpen(row) && !!row.email_code_sent_at
+    && Date.now() - new Date(row.email_code_sent_at).getTime() < MFA_EMAIL_CODE_RESEND_SECONDS * 1000;
+  if (!recentlySent) {
+    const code = newEmailCode();
+    await sql`
+      UPDATE user_mfa
+      SET email_code_hash = ${hashEmailCode(userId, code)},
+          email_code_expires_at = now() + make_interval(mins => ${MFA_EMAIL_CODE_TTL_MINUTES}),
+          email_code_sent_at = now(), email_code_attempts = 0, updated_at = now()
+      WHERE user_id = ${userId}
+    `.execute(trx);
+    if (!(await sendMfaMail(email, { kind: "email_code", code, minutes: MFA_EMAIL_CODE_TTL_MINUTES }))) throw new MfaEmailUnavailableError();
+  }
+  return { secret, otpauthUri: otpauthUri(secret, await accountLabel(trx, userId)), emailCodeSentTo: maskEmail(email) };
 }
 
-/** Confirms the pending secret with a first code. Returns the recovery codes (shown once). */
-async function finishEnrollment(trx: Trx, userId: string, code: string): Promise<StepOutcome<string[]>> {
+/** Confirms the pending secret with the email code and a first app code. Returns the recovery codes (shown once). */
+async function finishEnrollment(trx: Trx, userId: string, code: string, emailCode: string): Promise<StepOutcome<string[]>> {
   const key = requireKey();
   const row = await lockedMfaRow(trx, userId);
   if (!row || row.enabled_at) return { ok: false, error: new MfaStateError(row?.enabled_at ? "MFA_ALREADY_ENABLED" : "MFA_ENROLLMENT_NOT_STARTED") };
@@ -309,6 +396,13 @@ async function finishEnrollment(trx: Trx, userId: string, code: string): Promise
   if (!row.pending_secret_sealed || !row.pending_created_at
       || Date.now() - new Date(row.pending_created_at).getTime() > MFA_PENDING_ENROLL_TTL_MINUTES * 60 * 1000) {
     return { ok: false, error: new MfaStateError("MFA_ENROLLMENT_NOT_STARTED") };
+  }
+  // Proof of the mailbox first: without it the app code is not even looked at.
+  if (!emailCodeOpen(row)) return { ok: false, error: new MfaStateError("MFA_EMAIL_CODE_EXPIRED") };
+  if (!/^\d{8}$/.test(emailCode.trim()) || !sameHash(hashEmailCode(userId, emailCode), row.email_code_hash!)) {
+    await sql`UPDATE user_mfa SET email_code_attempts = email_code_attempts + 1, updated_at = now() WHERE user_id = ${userId}`.execute(trx);
+    await recordFailure(trx, row);
+    return { ok: false, error: new MfaEmailCodeInvalidError() };
   }
   const secret = openSecret(key, userId, row.pending_secret_sealed);
   const step = verifyTotp(secret, code);
@@ -320,7 +414,9 @@ async function finishEnrollment(trx: Trx, userId: string, code: string): Promise
     UPDATE user_mfa
     SET secret_sealed = pending_secret_sealed, enabled_at = now(),
         pending_secret_sealed = NULL, pending_created_at = NULL,
-        last_used_step = ${String(step)}::bigint, failed_count = 0, lock_count = 0, locked_until = NULL, updated_at = now()
+        last_used_step = ${String(step)}::bigint, failed_count = 0, lock_count = 0, locked_until = NULL,
+        email_code_hash = NULL, email_code_expires_at = NULL, email_code_sent_at = NULL, email_code_attempts = 0,
+        updated_at = now()
     WHERE user_id = ${userId}
   `.execute(trx);
   console.info("MFA enabled for an account");
@@ -328,7 +424,7 @@ async function finishEnrollment(trx: Trx, userId: string, code: string): Promise
 }
 
 /** Forced enrollment during login (privileged account without a second factor). */
-export async function startEnrollmentFromChallenge(rawToken: string): Promise<{ secret: string; otpauthUri: string }> {
+export async function startEnrollmentFromChallenge(rawToken: string): Promise<EnrollmentStart> {
   const challenge = await resolveChallenge(rawToken, "enroll");
   return withUserContext(challenge.user_id, async (trx) => {
     if (!(await userStillActive(trx, challenge.user_id))) throw new MfaChallengeInvalidError();
@@ -336,7 +432,7 @@ export async function startEnrollmentFromChallenge(rawToken: string): Promise<{ 
   });
 }
 
-export async function confirmEnrollmentFromChallenge(rawToken: string, code: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
+export async function confirmEnrollmentFromChallenge(rawToken: string, code: string, emailCode: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
   const challenge = await resolveChallenge(rawToken, "enroll");
   const recoveryCodes = await inUserTransaction(challenge.user_id, async (trx) => {
     if (!(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
@@ -346,10 +442,11 @@ export async function confirmEnrollmentFromChallenge(rawToken: string, code: str
       RETURNING id
     `.execute(trx);
     if (claimed.rows.length !== 1) return { ok: false, error: new MfaChallengeInvalidError() };
-    const result = await finishEnrollment(trx, challenge.user_id, code);
+    const result = await finishEnrollment(trx, challenge.user_id, code, emailCode);
     if (result.ok) await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE id = ${challenge.id}`.execute(trx);
     return result;
   });
+  await notifyMfaChange(challenge.user_id, "enabled");
   return { ...(await createSession(challenge.user_id, meta)), recoveryCodes };
 }
 
@@ -365,9 +462,9 @@ export async function mfaStatus(userId: string): Promise<MfaStatus> {
 }
 
 /** Voluntary enrollment from a session: asks for the password again, so a stolen session cannot bind its own app. */
-export async function startEnrollmentForSelf(userId: string, password: string): Promise<{ secret: string; otpauthUri: string }> {
+export async function startEnrollmentForSelf(userId: string, password: string): Promise<EnrollmentStart> {
   requireKey();
-  const outcome = await withUserContext(userId, async (trx): Promise<StepOutcome<{ secret: string; otpauthUri: string }>> => {
+  const outcome = await withUserContext(userId, async (trx): Promise<StepOutcome<EnrollmentStart>> => {
     const row = await ensureMfaRow(trx, userId);
     const wait = secondsLocked(row);
     if (wait > 0) return { ok: false, error: new MfaLockedError(wait) };
@@ -383,8 +480,10 @@ export async function startEnrollmentForSelf(userId: string, password: string): 
   return outcome.value;
 }
 
-export async function confirmEnrollmentForSelf(userId: string, code: string): Promise<string[]> {
-  return inUserTransaction(userId, (trx) => finishEnrollment(trx, userId, code));
+export async function confirmEnrollmentForSelf(userId: string, code: string, emailCode: string): Promise<string[]> {
+  const codes = await inUserTransaction(userId, (trx) => finishEnrollment(trx, userId, code, emailCode));
+  await notifyMfaChange(userId, "enabled");
+  return codes;
 }
 
 async function withEnabledProof<T>(userId: string, proof: Proof, then: (trx: Trx, row: MfaRow) => Promise<T>): Promise<T> {
@@ -421,6 +520,7 @@ export async function disableForSelf(userId: string, code: string): Promise<void
     `.execute(trx);
     console.info("MFA disabled for an account");
   });
+  await notifyMfaChange(userId, "disabled");
 }
 
 /** Test helper: a random 32-byte key in base64 (never used outside tests and the lab). */

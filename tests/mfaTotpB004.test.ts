@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { base32Decode, base32Encode, generateTotpSecret, hotp, otpauthUri, totpAt, verifyTotp } from "../src/security/totp.js";
 import { openSecret, parseMfaKey, sealSecret } from "../src/security/mfaSecretBox.js";
+import { renderMfaAccountEmail } from "../src/modules/email/email.service.js";
 
 // DUET-B-004 / DUET-A-004 / DUET-A-001 / DUET-A-005. The HTTP chain runs in scripts/verifyMfaLogin.ts.
 
@@ -99,5 +100,34 @@ describe("login and routes (source checks)", () => {
   it("enforcement is off by default and refuses to start without the key when on", () => {
     expect(env).toMatch(/MFA_ENFORCEMENT: z\.enum\(\["off", "on"\]\)\.default\("off"\)/);
     expect(mfa).toMatch(/MFA_ENFORCEMENT === "on" && !mfaKey[\s\S]*throw new Error/);
+  });
+
+  it("verification A, O-1: adding an app needs the emailed code, checked before the app code, and counted toward the lock", () => {
+    expect(mfaRoutes).toMatch(/challengeEnrollSchema = z\.object\(\{ challengeToken, code: totpCode, emailCode \}\)\.strict\(\)/);
+    expect(mfaRoutes).toMatch(/selfEnrollSchema = z\.object\(\{ code: totpCode, emailCode \}\)\.strict\(\)/);
+    const finish = mfa.slice(mfa.indexOf("async function finishEnrollment"), mfa.indexOf("/** Forced enrollment during login"));
+    expect(finish.indexOf("hashEmailCode(userId, emailCode)")).toBeGreaterThan(0);
+    expect(finish.indexOf("hashEmailCode(userId, emailCode)")).toBeLessThan(finish.indexOf("verifyTotp(secret, code)"));
+    expect(finish).toMatch(/email_code_attempts = email_code_attempts \+ 1[\s\S]*recordFailure\(trx, row\)[\s\S]*MfaEmailCodeInvalidError/);
+    expect(migration).toMatch(/email_code_hash\s+text NULL/);
+    expect(mfa).toMatch(/MFA_ENFORCEMENT === "on" && !mfaMailerAvailable\(\)[\s\S]*throw new Error/);
+    expect(mfa).toMatch(/notifyMfaChange\(challenge\.user_id, "enabled"\)/);
+    expect(mfa).toMatch(/notifyMfaChange\(userId, "disabled"\)/);
+    const mailer = readFileSync("src/modules/auth/mfaMailer.ts", "utf8");
+    expect(mailer).toMatch(/MFA_EMAIL_TRANSPORT === "capture"[\s\S]*NODE_ENV === "production"[\s\S]*throw new Error/);
+  });
+});
+
+describe("second-factor emails", () => {
+  it("the code email carries the code and a warning, and the notices carry neither secrets nor codes", () => {
+    const code = renderMfaAccountEmail({ kind: "email_code", code: "01234567", minutes: 10 });
+    expect(code.text).toContain("01234567");
+    expect(code.html).toContain("01234567");
+    expect(code.text).toMatch(/Si no fuiste tú, cambia tu contraseña/);
+    for (const kind of ["enabled", "disabled"] as const) {
+      const n = renderMfaAccountEmail({ kind });
+      expect(n.text).toMatch(kind === "enabled" ? /se activó/ : /se desactivó/);
+      expect(n.text).not.toMatch(/\d{6,}/);
+    }
   });
 });
