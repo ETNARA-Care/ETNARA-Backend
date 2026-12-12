@@ -143,6 +143,44 @@ describe("login and routes (source checks)", () => {
     // Forced enrollment and own-account enrollment never pass replace.
     expect(mfa.match(/\{ replace: true \}/g)?.length).toBe(2);
   });
+
+  it("verification A v3 (O-16): confirming the new app revokes every earlier session of the account, inside the same transaction, before the new session", () => {
+    const confirm = mfa.slice(mfa.indexOf("export async function confirmReplacementFromChallenge"), mfa.indexOf("// ------------------------------------------------------------------------------ own account"));
+    const revoke = confirm.indexOf("UPDATE sessions SET revoked_at = now() WHERE user_id = ${challenge.user_id} AND revoked_at IS NULL");
+    expect(revoke).toBeGreaterThan(confirm.indexOf("if (result.ok) {"));
+    expect(revoke).toBeLessThan(confirm.indexOf("return result;"));
+    expect(revoke).toBeLessThan(confirm.indexOf("createSession(challenge.user_id, meta)"));
+  });
+});
+
+describe("support SQL in the unlock and recovery procedure (verification A v3: O-14, O-15, O-16)", () => {
+  const guide = readFileSync(new URL("../docs/security/mfa-b004-second-factor.md", import.meta.url), "utf8");
+  const blocks = [...guide.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const block = (name: string) => blocks.filter((b) => b.startsWith(`-- ${name} `));
+
+  it("each case is its own transaction: SQL 1 (unlock) and SQL 2 (remove the app) never share a block", () => {
+    for (const name of ["SQL 0", "SQL 1", "SQL 2", "SQL 3"]) expect(block(name)).toHaveLength(1);
+    expect(block("SQL 1")[0]).not.toMatch(/DELETE FROM/);
+    expect(block("SQL 2")[0]).not.toMatch(/locked_until = NULL/);
+    expect(block("SQL 0")[0]).not.toMatch(/UPDATE|DELETE|BEGIN|COMMIT/);
+  });
+
+  it("SQL 1 and SQL 2 set the account for row-level security and abort before COMMIT when they do not touch the expected rows", () => {
+    for (const name of ["SQL 1", "SQL 2"]) {
+      const b = block(name)[0];
+      expect(b.indexOf("BEGIN;")).toBeLessThan(b.indexOf("set_config('app.current_user_id', '<id>', true)"));
+      expect(b).toMatch(/GET DIAGNOSTICS n = ROW_COUNT;/);
+      expect(b).toMatch(/RAISE EXCEPTION/);
+      expect(b.trimEnd().endsWith("COMMIT;")).toBe(true);
+    }
+    expect(block("SQL 2")[0]).toMatch(/UPDATE sessions SET revoked_at = now\(\)/);
+  });
+
+  it("SQL 3 (every account) refuses to run without BYPASSRLS or superuser and checks that nothing is left", () => {
+    const b = block("SQL 3")[0];
+    expect(b).toMatch(/rolsuper OR rolbypassrls/);
+    expect(b).toMatch(/EXISTS \(SELECT 1 FROM user_mfa\)/);
+  });
 });
 
 describe("second-factor emails", () => {

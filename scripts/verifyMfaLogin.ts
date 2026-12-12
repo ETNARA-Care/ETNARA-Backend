@@ -367,6 +367,7 @@ async function main() {
     const newRecovery = (repConfirm.body.recoveryCodes as string[] | undefined) ?? [];
     recovery.push(...newRecovery);
     const replaceIp = await lastSession(agencyAdmin.userId);
+    const openAfterReplace = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM sessions WHERE user_id=$1 AND revoked_at IS NULL`, [agencyAdmin.userId])).rows[0].n;
     resetLimitsForTests();
     const oldRcLogin = await login(agencyAdmin.email, password);
     const oldRc = await call("POST", "/auth/mfa/verify", { challengeToken: oldRcLogin.body.challengeToken, recoveryCode: adminRecovery[2] });
@@ -375,12 +376,87 @@ async function main() {
     const newAppLogin = await login(agencyAdmin.email, password);
     const newApp = await call("POST", "/auth/mfa/verify", { challengeToken: newAppLogin.body.challengeToken, code: await freshCode(repStart.body.secret ?? "", repStep) });
     const replacedNotice = mailsTo(agencyAdmin.email, "replaced");
-    check("M21 lost phone: after the password, one recovery code + the emailed code + a code from the new app replace the app (wrong recovery code → 401; the old app works until confirm; the forced-enrollment and own-account routes refuse it; no email code → 400); the old app and the old recovery codes stop working, 10 new ones are issued, a notice goes to the account, the session keeps the IP",
+    check("M21 lost phone: after the password, one recovery code + the emailed code + a code from the new app replace the app (wrong recovery code → 401; the old app works until confirm; the forced-enrollment and own-account routes refuse it; no email code → 400); the old app and the old recovery codes stop working, 10 new ones are issued, a notice goes to the account, the session keeps the IP and is the only open one",
       badRc.status === 401 && repStart.status === 200 && /^\d{8}$/.test(repEmail) && stillOld?.same === true && stillOld.pending === true
         && viaEnroll.status === 401 && viaSelf.status === 409 && repNoEmail.status === 400
-        && repConfirm.status === 200 && !!repConfirm.body.token && newRecovery.length === 10 && replaceIp === ipReplace
+        && repConfirm.status === 200 && !!repConfirm.body.token && newRecovery.length === 10 && replaceIp === ipReplace && openAfterReplace === 1
         && oldRc.status === 401 && oldApp.status === 401 && newApp.status === 200 && replacedNotice.length === 1,
-      `badRc=${badRc.status} start=${repStart.status} oldStillActive=${stillOld?.same} viaEnroll=${viaEnroll.status} viaSelf=${viaSelf.status} noEmail=${repNoEmail.status} confirm=${repConfirm.status}${repConfirm.body.error ? `(${repConfirm.body.error})` : ""} newCodes=${newRecovery.length} ip=${replaceIp} oldRecovery=${oldRc.status} oldApp=${oldApp.status} newApp=${newApp.status} notices=${replacedNotice.length}`);
+      `badRc=${badRc.status} start=${repStart.status} oldStillActive=${stillOld?.same} viaEnroll=${viaEnroll.status} viaSelf=${viaSelf.status} noEmail=${repNoEmail.status} confirm=${repConfirm.status}${repConfirm.body.error ? `(${repConfirm.body.error})` : ""} newCodes=${newRecovery.length} ip=${replaceIp} openSessions=${openAfterReplace} oldRecovery=${oldRc.status} oldApp=${oldApp.status} newApp=${newApp.status} notices=${replacedNotice.length}`);
+
+    // ------------------------------------------------------------ M22 verification A v3 (O-14, O-15, O-16): the support SQL, as written in the guide
+    // The blocks are read from docs/security/mfa-b004-second-factor.md and run statement by statement, as psql does,
+    // with a role that is neither superuser nor BYPASSRLS (the case O-14 found: before, 0 rows and COMMIT without error).
+    const guide = readFileSync(new URL("../docs/security/mfa-b004-second-factor.md", import.meta.url), "utf8");
+    const guideBlock = (name: string) => [...guide.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]).find((b) => b.startsWith(`-- ${name} `)) ?? "";
+    const statements = (text: string) => {
+      const outStmts: string[] = []; let cur = ""; let inDollar = false;
+      for (const line of text.split("\n")) {
+        if (!cur && line.trim().startsWith("--")) continue;
+        cur += line + "\n";
+        if (((line.match(/\$\$/g) ?? []).length) % 2 === 1) inDollar = !inDollar;
+        if (!inDollar && line.trimEnd().endsWith(";")) { outStmts.push(cur.trim()); cur = ""; }
+      }
+      return outStmts;
+    };
+    const supportRole = `mfa_support_${tag.replace(/[^a-z0-9]/g, "")}`;
+    await q(`CREATE ROLE ${supportRole} NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+    await q(`GRANT SELECT, UPDATE, DELETE ON user_mfa, mfa_recovery_codes, mfa_challenges, sessions TO ${supportRole}`);
+    await q(`GRANT SELECT ON users TO ${supportRole}`);
+    /** Runs a guide block as the support role; on an error psql keeps going and COMMIT answers ROLLBACK. */
+    async function runBlock(text: string, opts: { asRole?: boolean } = {}) {
+      const errors: string[] = []; let ended = "";
+      if (opts.asRole !== false) await q(`SET ROLE ${supportRole}`);
+      try {
+        for (const st of statements(text)) {
+          try { const r = await db.query(st); if (/^COMMIT;$/.test(st)) ended = r.command; } catch (e) { errors.push(String((e as Error).message)); }
+        }
+      } finally { await q(`RESET ROLE`); }
+      return { errors, ended };
+    }
+    const withId = (text: string, id: string) => text.replace("'<id>'", `'${id}'`);
+    const sealedDummy = "lab-only-not-a-secret";
+    // Case A: a locked account.
+    const m22a = await person("m22a", ["WORKER"]);
+    await q(`INSERT INTO user_mfa (user_id, secret_sealed, enabled_at, failed_count, lock_count, locked_until) VALUES ($1,$2,now(),5,1,now() + interval '1 hour')`, [m22a.userId, sealedDummy]);
+    const sql1 = guideBlock("SQL 1");
+    const sql1NoContext = sql1.replace(/^SELECT set_config\('app\.current_user_id'.*\n/m, "SELECT set_config('app.current_user_id', '', true);\n").replace("current_setting('app.current_user_id')::uuid", `'${m22a.userId}'::uuid`);
+    const s22a0 = await runBlock(sql1NoContext);
+    const stillLocked = (await q<{ l: boolean }>(`SELECT locked_until > now() AS l FROM user_mfa WHERE user_id=$1`, [m22a.userId])).rows[0]?.l;
+    const s22a1 = await runBlock(withId(sql1, m22a.userId));
+    const afterA = (await q<{ locked: string | null; failed: number; lock_count: number; enabled: boolean }>(`SELECT locked_until AS locked, failed_count AS failed, lock_count, enabled_at IS NOT NULL AS enabled FROM user_mfa WHERE user_id=$1`, [m22a.userId])).rows[0];
+    const ghost = randomUUID();
+    const s22a2 = await runBlock(withId(sql1, ghost));
+    // Case C: an account with an app, recovery codes, an open challenge and an open session.
+    const m22c = await person("m22c", ["WORKER"]);
+    const m22cLogin = await login(m22c.email, password);
+    await q(`INSERT INTO user_mfa (user_id, secret_sealed, enabled_at) VALUES ($1,$2,now())`, [m22c.userId, sealedDummy]);
+    await q(`INSERT INTO mfa_recovery_codes (user_id, code_hash) SELECT $1, md5(random()::text) FROM generate_series(1,3)`, [m22c.userId]);
+    await q(`INSERT INTO mfa_challenges (user_id, token_hash, purpose, expires_at) VALUES ($1, md5(random()::text), 'verify', now() + interval '5 minutes')`, [m22c.userId]);
+    const meBefore = await call("GET", "/me/mfa", undefined, { token: m22cLogin.body.token });
+    const sql2 = guideBlock("SQL 2");
+    const s22c0 = await runBlock(withId(sql2, ghost));
+    const s22c1 = await runBlock(withId(sql2, m22c.userId));
+    const afterC = (await q<{ mfa: number; codes: number; open_ch: number; open_sess: number }>(`SELECT
+        (SELECT count(*)::int FROM user_mfa WHERE user_id=$1) AS mfa, (SELECT count(*)::int FROM mfa_recovery_codes WHERE user_id=$1) AS codes,
+        (SELECT count(*)::int FROM mfa_challenges WHERE user_id=$1 AND consumed_at IS NULL) AS open_ch,
+        (SELECT count(*)::int FROM sessions WHERE user_id=$1 AND revoked_at IS NULL) AS open_sess`, [m22c.userId])).rows[0];
+    const meAfter = await call("GET", "/me/mfa", undefined, { token: m22cLogin.body.token });
+    // Case D: refused for a role without BYPASSRLS; nothing is touched.
+    const mfaRowsBefore = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM user_mfa`)).rows[0].n;
+    const s22d0 = await runBlock(guideBlock("SQL 3"));
+    const mfaRowsAfter = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM user_mfa`)).rows[0].n;
+    // O-16 in the self-service change: the session opened before M21's confirm (sessForSelf) no longer works.
+    const oldSessAfterReplace = await call("GET", "/me/mfa", undefined, { token: sessForSelf });
+    await q(`DROP OWNED BY ${supportRole}`); await q(`DROP ROLE ${supportRole}`);
+    check("M22 support SQL from the guide, run by a role that is neither superuser nor BYPASSRLS: without the account context it aborts instead of changing 0 rows; SQL 1 unlocks only that account (app kept, lock_count kept); a wrong id aborts and changes nothing; SQL 2 removes the app, the codes and the open challenges and closes the open sessions; SQL 3 refuses without BYPASSRLS; the app change of M21 also closed the earlier sessions",
+      s22a0.errors.length === 1 && s22a0.ended === "ROLLBACK" && stillLocked === true
+        && s22a1.errors.length === 0 && s22a1.ended === "COMMIT" && afterA?.locked === null && afterA.failed === 0 && afterA.lock_count === 1 && afterA.enabled === true
+        && s22a2.errors.length === 1 && s22a2.ended === "ROLLBACK"
+        && meBefore.status === 200 && s22c0.errors.length === 1 && s22c0.ended === "ROLLBACK"
+        && s22c1.errors.length === 0 && s22c1.ended === "COMMIT" && afterC.mfa === 0 && afterC.codes === 0 && afterC.open_ch === 0 && afterC.open_sess === 0 && meAfter.status === 401
+        && s22d0.errors.length === 1 && /BYPASSRLS/.test(s22d0.errors[0]) && s22d0.ended === "ROLLBACK" && mfaRowsBefore === mfaRowsAfter && mfaRowsBefore > 0
+        && !!sessForSelf && oldSessAfterReplace.status === 401,
+      `noContext=${s22a0.ended}/${s22a0.errors.length}err stillLocked=${stillLocked} sql1=${s22a1.ended} lockCount=${afterA?.lock_count} wrongId=${s22a2.ended} sql2WrongId=${s22c0.ended} sql2=${s22c1.ended} left=${JSON.stringify(afterC)} sessionAfterSql2=${meAfter.status} sql3=${s22d0.ended} rows=${mfaRowsBefore}→${mfaRowsAfter} sessionBeforeReplace=${oldSessAfterReplace.status}`);
 
     // ------------------------------------------------------------ M15 disabled account and logs
     const dis = await login(disabled.email, password);

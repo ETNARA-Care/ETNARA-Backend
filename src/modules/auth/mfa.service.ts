@@ -498,7 +498,12 @@ export async function confirmReplacementFromChallenge(rawToken: string, code: st
     `.execute(trx);
     if (claimed.rows.length !== 1) return { ok: false, error: new MfaChallengeInvalidError() };
     const result = await finishEnrollment(trx, challenge.user_id, code, emailCode, { replace: true });
-    if (result.ok) await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE id = ${challenge.id}`.execute(trx);
+    if (result.ok) {
+      await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE id = ${challenge.id}`.execute(trx);
+      // Verification A v3 (O-16): the lost phone may still hold an open session. Every session of the
+      // account opened before the change is revoked; only the session created below stays.
+      await sql`UPDATE sessions SET revoked_at = now() WHERE user_id = ${challenge.user_id} AND revoked_at IS NULL`.execute(trx);
+    }
     return result;
   });
   await notifyMfaChange(challenge.user_id, "replaced");

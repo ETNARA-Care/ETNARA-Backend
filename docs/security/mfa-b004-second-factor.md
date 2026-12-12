@@ -19,6 +19,7 @@ en parte (ver «Orden de despliegue»).
 | A-005 | `needsRehash` existía pero nadie lo llamaba. | Tras un login correcto, un hash con parámetros antiguos se rehace con los actuales. |
 | A-002 / B-003 | Bloqueo por cuenta en memoria, vaciable por volumen de IP. | Lo corrige el PR #344 (Fase 0 Cloudflare), incluido en esta rama por merge. Esta rama no cambia `auth.rateLimit.ts`. |
 | Verificación A v2 | Las sesiones abiertas por el segundo factor no guardaban la IP. | Guardan la IP del cliente igual que `/auth/login` (`storableClientIp`, PR #344). |
+| Verificación A v3 (O-14, O-15, O-16) | El SQL de soporte podía afectar 0 filas sin error con un rol sin `BYPASSRLS`; desbloquear y borrar la app iban en un mismo bloque; el cambio de app y el borrado dejaban abiertas las sesiones anteriores. | Cada caso es un bloque aparte que fija la cuenta con `set_config` y aborta antes del `COMMIT` si no toca las filas esperadas; el SQL 3 exige superusuario o `BYPASSRLS`; el cambio de app y el SQL 2 cierran todas las sesiones anteriores (M21, M22). |
 
 ## Diseño
 
@@ -67,27 +68,73 @@ Primero, confirmar por otro canal (teléfono conocido, en persona) que quien pid
 | **C. Perdió el teléfono y los códigos** (o cambió de teléfono sin pasar la app) | Nada por su cuenta: el segundo factor existe para que esto no se pueda hacer sin otra prueba. | Sí: SQL 2. Después, en su próximo login, inscribe una app nueva con la contraseña y el código del correo. |
 | **D. Se perdió `MFA_ENCRYPTION_KEY`** | Nadie puede usar su app. | Sí: SQL 3 para todos, y una clave nueva. |
 
-**Quién ejecuta el SQL**: Rafa, o quien él designe con acceso de propietario a la base de producción (el usuario administrador de PostgreSQL de esa base, nunca `app_runtime`: las tablas tienen RLS forzada). Es un cambio en producción: se hace en una transacción, se anota quién, cuándo y por qué, y se avisa a la persona.
+**Quién ejecuta el SQL**: Rafa, o quien él designe, con el usuario administrador de PostgreSQL de la base de producción, nunca `app_runtime`. Es un cambio en producción: se anota quién, cuándo y por qué, y se avisa a la persona.
+
+Cada caso tiene su propio bloque y su propia transacción: se pega **solo** el bloque del caso. Los bloques 1 y 2 empiezan con `set_config('app.current_user_id', …)`, porque las tablas del segundo factor tienen RLS forzada y, sin esa línea, quien no sea superusuario ni tenga `BYPASSRLS` afectaría 0 filas sin error. Además cuentan las filas y, si no son las esperadas, lanzan un error **antes** del `COMMIT`: la transacción queda abortada, el `COMMIT` final se convierte en `ROLLBACK` y no cambia nada. Si sale `ERROR`, no se repite a ciegas: se revisa el id y el rol. El id va una sola vez, en la línea de `set_config`.
 
 ```sql
-BEGIN;
--- 0. Identificar la cuenta: debe devolver exactamente una fila.
+-- SQL 0 · Identificar la cuenta (solo lectura). Debe devolver exactamente una fila; si devuelve 0, el correo
+-- está mal o el rol no ve la tabla de usuarios: parar y revisar antes de seguir.
 SELECT id, email, status FROM users WHERE lower(email) = lower('correo@dominio');
-
--- SQL 1 · Caso A urgente: solo quita el bloqueo del paso del código. La app y los códigos no cambian.
-UPDATE user_mfa SET locked_until = NULL, failed_count = 0, updated_at = now() WHERE user_id = '<id>';
-
--- SQL 2 · Caso C: quita la app y los códigos de esa cuenta y anula sus desafíos abiertos.
-DELETE FROM mfa_recovery_codes WHERE user_id = '<id>';
-DELETE FROM user_mfa WHERE user_id = '<id>';
-UPDATE mfa_challenges SET consumed_at = now() WHERE user_id = '<id>' AND consumed_at IS NULL;
-
-COMMIT;
--- SQL 3 · Caso D (todas las cuentas): DELETE FROM mfa_recovery_codes; DELETE FROM user_mfa;
---         UPDATE mfa_challenges SET consumed_at = now() WHERE consumed_at IS NULL;
 ```
 
-SQL 1 deja `lock_count` como está, para que un abuso repetido siga duplicando el bloqueo. Tras SQL 2, si la cuenta es de un rol obligado y está `on`, el próximo login le pide inscribir una app nueva con el código del correo; si no, entra solo con la contraseña y puede volver a activarla. Ni el SQL ni nadie de soporte necesita ver ni pedir la contraseña, la app ni los códigos.
+```sql
+-- SQL 1 · Caso A urgente: quita SOLO el bloqueo del paso del código. La app, los códigos y las sesiones no cambian.
+BEGIN;
+SELECT set_config('app.current_user_id', '<id>', true);
+DO $$
+DECLARE n int;
+BEGIN
+  UPDATE user_mfa SET locked_until = NULL, failed_count = 0, updated_at = now()
+   WHERE user_id = current_setting('app.current_user_id')::uuid;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'SQL 1: se esperaba 1 fila en user_mfa y se tocaron %; no se cambió nada', n; END IF;
+END $$;
+COMMIT;
+```
+
+```sql
+-- SQL 2 · Caso C: quita la app y los códigos de esa cuenta, anula sus desafíos abiertos y cierra sus sesiones
+-- (el teléfono perdido pudo quedar con una sesión abierta).
+BEGIN;
+SELECT set_config('app.current_user_id', '<id>', true);
+DO $$
+DECLARE n int; uid uuid := current_setting('app.current_user_id')::uuid;
+BEGIN
+  DELETE FROM mfa_recovery_codes WHERE user_id = uid;
+  DELETE FROM user_mfa WHERE user_id = uid;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'SQL 2: se esperaba 1 fila en user_mfa y se tocaron %; no se cambió nada', n; END IF;
+  UPDATE mfa_challenges SET consumed_at = now() WHERE user_id = uid AND consumed_at IS NULL;
+  UPDATE sessions SET revoked_at = now() WHERE user_id = uid AND revoked_at IS NULL;
+  IF EXISTS (SELECT 1 FROM mfa_recovery_codes WHERE user_id = uid)
+     OR EXISTS (SELECT 1 FROM sessions WHERE user_id = uid AND revoked_at IS NULL) THEN
+    RAISE EXCEPTION 'SQL 2: quedaron códigos o sesiones abiertas de la cuenta; no se cambió nada';
+  END IF;
+END $$;
+COMMIT;
+```
+
+```sql
+-- SQL 3 · Caso D (TODAS las cuentas): solo con un rol superusuario o con BYPASSRLS; set_config no sirve aquí
+-- porque son todas las cuentas. Con otro rol, el bloque se niega antes de tocar nada.
+BEGIN;
+DO $$
+BEGIN
+  IF NOT (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION 'SQL 3: requiere un rol superusuario o con BYPASSRLS; no se cambió nada';
+  END IF;
+  DELETE FROM mfa_recovery_codes;
+  DELETE FROM user_mfa;
+  UPDATE mfa_challenges SET consumed_at = now() WHERE consumed_at IS NULL;
+  IF EXISTS (SELECT 1 FROM user_mfa) OR EXISTS (SELECT 1 FROM mfa_recovery_codes) THEN
+    RAISE EXCEPTION 'SQL 3: quedaron filas; no se cambió nada';
+  END IF;
+END $$;
+COMMIT;
+```
+
+SQL 1 deja `lock_count` como está, para que un abuso repetido siga duplicando el bloqueo. Tras SQL 2, si la cuenta es de un rol obligado y está `on`, el próximo login le pide inscribir una app nueva con el código del correo; si no, entra solo con la contraseña y puede volver a activarla. El cambio de app por autoservicio (caso B) también cierra todas las sesiones anteriores de la cuenta y deja abierta solo la nueva. Ni el SQL ni nadie de soporte necesita ver ni pedir la contraseña, la app ni los códigos. `scripts/verifyMfaLogin.ts` (M22) ejecuta estos mismos bloques, leídos de este archivo, con un rol sin superusuario ni `BYPASSRLS`.
 
 ## Riesgos
 
@@ -104,5 +151,5 @@ SQL 1 deja `lock_count` como está, para que un abuso repetido siga duplicando e
 
 ## Pruebas
 
-- `scripts/verifyMfaLogin.ts` (HTTP como `app_runtime`, base desechable, correo simulado con `MFA_EMAIL_TRANSPORT=capture` en un archivo temporal): 21/21 con el PR #344 incluido, con relleno de 210 IP × 50 peticiones y sin él. M17 reproduce O-1 (la contraseña sola ya no inscribe una app), M18 la inscripción de la dueña con el código del correo, M19 los avisos, M20 la IP en las sesiones del segundo factor y M21 el cambio de app con un código de recuperación.
+- `scripts/verifyMfaLogin.ts` (HTTP como `app_runtime`, base desechable, correo simulado con `MFA_EMAIL_TRANSPORT=capture` en un archivo temporal): 22/22 con el PR #344 incluido, con relleno de 210 IP × 50 peticiones y sin él. M17 reproduce O-1 (la contraseña sola ya no inscribe una app), M18 la inscripción de la dueña con el código del correo, M19 los avisos, M20 la IP en las sesiones del segundo factor, M21 el cambio de app con un código de recuperación (y que cierra las sesiones anteriores) y M22 ejecuta los bloques SQL 1, 2 y 3 de esta guía con un rol sin superusuario ni `BYPASSRLS`.
 - `tests/mfaTotpB004.test.ts`: vectores RFC 4226/6238, deriva, repetición, cifrado, comprobaciones de fuente.
