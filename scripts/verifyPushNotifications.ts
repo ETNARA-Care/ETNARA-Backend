@@ -315,7 +315,9 @@ async function main() {
   await call("PUT", "/me/push/preferences", A.cgQuiet.token, { quietEnabled: false, quietStart: "22:00", quietEnd: "07:00", agencyAlerts: null });
   const nInactive = await notify(A.cgQuiet, "SHIFT_ASSIGNMENT_PENDING", orgA);
   const g11 = await tick();
-  check("S11 inactive caregiver: no push", to(g11, A.cgQuiet).length === 0 && (await reasonOf(nInactive)).reason === "NOT_FOR_THIS_ROLE");
+  // 210 (DUET-A-003): deactivating her also ends her agency membership when nothing else keeps it, so the
+  // outbox may give that reason instead; either way nothing is sent.
+  check("S11 inactive caregiver: no push", to(g11, A.cgQuiet).length === 0 && ["NOT_FOR_THIS_ROLE", "NO_ACTIVE_MEMBERSHIP"].includes((await reasonOf(nInactive)).reason ?? ""), JSON.stringify(await reasonOf(nInactive)));
   await q(`UPDATE organization_memberships SET status='revoked', revoked_at=now() WHERE user_id=$1`, [A.cgQuiet.userId]);
   const clean = await runPushCleanup();
   check("S11 cleanup removes the phones of people with no active access", (await q(`SELECT count(*)::int n FROM push_subscriptions WHERE user_id=$1`, [A.cgQuiet.userId])).rows[0].n === 0
@@ -489,6 +491,9 @@ async function main() {
   await pool.end().catch(() => undefined); server.close();
   // 155 (SmartMatch «nueva oportunidad») sits on top of 146/147: roll it back first.
   const rollback155 = readFileSync(new URL("../ops/155_smartmatch_new_opportunity_push.rollback.sql", import.meta.url), "utf8");
+  // 210 (revocation propagation) adds the SHIFT_COVERAGE_LOST row on top of the catalogue: roll it back first too.
+  const rollback210 = readFileSync(new URL("../ops/210_privilege_revocation_propagation.rollback.sql", import.meta.url), "utf8");
+  await q(rollback210);
   await q(rollback155);
   await q(rollback147);
   check("S20 147 rollback: catalogue back to the 20 rows of 146", (await q(`SELECT count(*)::int n FROM push_notification_catalog`)).rows[0].n === 20);
@@ -505,6 +510,8 @@ async function main() {
     await q(readFileSync(new URL("../migrations/155_smartmatch_new_opportunity_push.sql", import.meta.url), "utf8"));
   }
   check("S20 146 + 147 + 155 re-apply cleanly twice after a rollback", (await q(`SELECT count(*)::int n FROM push_notification_catalog`)).rows[0].n === 31);
+  await q(readFileSync(new URL("../migrations/210_privilege_revocation_propagation.sql", import.meta.url), "utf8"));
+  check("S20 210 re-applies on top and adds its one catalogue row", (await q(`SELECT count(*)::int n FROM push_notification_catalog`)).rows[0].n === 32);
 
   console.log = origLog; console.error = origError;
   await runtime.end(); await db.end();

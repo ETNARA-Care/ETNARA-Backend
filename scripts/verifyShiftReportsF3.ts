@@ -237,7 +237,7 @@ async function main() {
     const beforeRevoke = await call("GET", `${FR(rA)}/${r1.id}`, A.revokedFamily.token);
     await q(`UPDATE family_relationships SET status='revoked', revoked_at=now() WHERE user_id=$1`, [A.revokedFamily.userId]);
     const afterRevoke = [await call("GET", FR(rA), A.revokedFamily.token), await call("GET", `${FR(rA)}/${r1.id}`, A.revokedFamily.token), await pdf(`${FR(rA)}/${r1.id}/pdf`, A.revokedFamily.token)];
-    check("P4 a revoked relative can no longer list, view or download earlier reports", beforeRevoke.status === 200 && afterRevoke.every((x) => x.status === 404),
+    check("P4 a revoked relative can no longer list, view or download earlier reports", beforeRevoke.status === 200 && afterRevoke.every((x) => [403, 404].includes(x.status)), // 210: with no other active link her agency membership ends too (403), as in P5
       `${beforeRevoke.status} → ${afterRevoke.map((x) => x.status).join("/")}`);
     await q(`DELETE FROM user_roles WHERE organization_membership_id=$1`, [A.roleLessFamily.orgMembershipId]);
     const roleLess = await pdf(`${FR(rA)}/${r1.id}/pdf`, A.roleLessFamily.token);

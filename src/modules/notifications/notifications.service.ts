@@ -188,6 +188,8 @@ function summarizeType(notificationType: string, itemCount?: number | null, orgN
       return "Retraso de 30 min o más informado";
     case "SHIFT_LATE_ARRIVAL":
       return "Turno sin llegada registrada (15 min)";
+    case "SHIFT_COVERAGE_LOST":
+      return "Un turno se quedó sin cubrir: la persona asignada ya no está activa";
     case "SHIFT_ARRIVAL_NEEDS_REVIEW":
       return "Llegada pendiente de revisión";
     case "LOCATION_CHANGE_REQUESTED":
