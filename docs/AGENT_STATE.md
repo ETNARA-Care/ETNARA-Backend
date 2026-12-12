@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-12 — N1 #339: cierre del ciclo de revisiones R3 y evidencia para la revisión cruzada (sin merge ni despliegue)
+- Correcciones en #339 (rama claude/198-network-ofertas): 54d73a6 (A1, A2, M1–M4, B1–B8), c63748d (nombre de paso de CI), 73be200 (N1–N5), a89c63b (R1–R4), ab9ebdf (F1, F2). Cinco revisiones independientes de solo lectura; la quinta (ab9ebdf) APROBADO.
+- Pruebas en ab9ebdf: verificador 198 66/66; rollback 198 4/4; unitarias 1080/1080; 197 28/28; 193 73/73; 194 30/30; 190 59/59; 192 61/61; 191 46/46. CI de GitHub en verde (runs 48421250060, 48421249794). Fallo intermitente en 191 en la CI de 73be200 (corte de conexión).
+- Verificación de entornos en solo lectura (autorizada 12-dic, sin credenciales): producción = Railway hopeful-education/production (servicio etnara-care-backend-staging, base etnara-care-staging-db), última migración 197, 198 no aplicada; staging = etnara-smartmatch-staging/staging, último despliegue 23-oct, última migración ≤109. Método: registro del ejecutor de migraciones en el arranque y fechas de git.
+- Evidencia para GPT: docs/network/N1_198_EVIDENCIA_REVISION_CRUZADA.md. Riesgos residuales clasificados: ETNARA_BACKLOG NETWORK-N1-RIESGOS. E.L.A. bloqueado provisionalmente y documentado.
+- Hallazgo ajeno a N1: PUSH_TICK falla en producción cada 15 min desde el 10-dic 23:51 UTC (23514). No investigado (backlog PROD-PUSH-TICK-23514).
+- Respaldo 70f04c86 (23-oct): único estado anterior al hotfix 088 y a la 107; sin dependencias en el repositorio; valor forense → no borrar hasta que la Auditoría Maestra lo descarte por escrito.
+- Siguiente: revisión cruzada de GPT; decisiones de Rafa (RR6, E.L.A.); respaldo de volumen nuevo antes de la 198. No fusionar, no desplegar, interruptores apagados, N2 no comenzado.
+
 ## 2026-12-09 (mediodía) — N1 #339: verificaciones previas a la fusión (commit 912f575, CI 152/152)
 - «Verificada» probada sobre el flujo real de la cartera (193 N1a–N1i, 73/73): true solo con verificación vigente y aprobada de la misma organización; false para otra organización, revocada, anulada, vencida, datos cambiados, documento reemplazado, rechazada, credencial eliminada o inexistente; app_runtime no la ejecuta. Lectura de credenciales con campos exactos (O1).
 - Contratación atómica: 6 confirmaciones simultáneas → 1 por solicitud, 1 membresía, 1 rol, 1 relación de personal (O7); fallo forzado a mitad → nada a medias (O8).
