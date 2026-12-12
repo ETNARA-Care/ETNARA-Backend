@@ -1,5 +1,12 @@
 # ETNARA Agent State
 
+## 2026-12-12 (tarde) — N1: denuncias de vencidas (4782b76), respaldos y propuesta de lectura directa
+- Decisión de Rafa aplicada en #339 (4782b76): ofertas vencidas denunciables sin revelar aceptaciones; a Central; sin retención automática. Verificador 198 67/67; rollback 4/4; unitarias 1080/1080. Sexta revisión independiente: APROBADO (Bajas: cola de Central, oráculo de estado previo, prueba recomendada).
+- 70f04c86 se conserva hasta decisión escrita de la Auditoría Maestra. Mejor candidato a eliminar: e332ea9c (nada eliminado).
+- Propuesta (no ejecutada) de lectura directa de schema_migrations: docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md.
+- Evidencia para GPT actualizada a 4782b76.
+- Siguiente: CI de 4782b76; revisión de GPT; autorización de la lectura directa; respaldo nuevo antes de la 198. Sin merge, sin despliegue, interruptores apagados, N2 no comenzado.
+
 ## 2026-12-12 — N1 #339: cierre del ciclo de revisiones R3 y evidencia para la revisión cruzada (sin merge ni despliegue)
 - Correcciones en #339 (rama claude/198-network-ofertas): 54d73a6 (A1, A2, M1–M4, B1–B8), c63748d (nombre de paso de CI), 73be200 (N1–N5), a89c63b (R1–R4), ab9ebdf (F1, F2). Cinco revisiones independientes de solo lectura; la quinta (ab9ebdf) APROBADO.
 - Pruebas en ab9ebdf: verificador 198 66/66; rollback 198 4/4; unitarias 1080/1080; 197 28/28; 193 73/73; 194 30/30; 190 59/59; 192 61/61; 191 46/46. CI de GitHub en verde (runs 48421250060, 48421249794). Fallo intermitente en 191 en la CI de 73be200 (corte de conexión).

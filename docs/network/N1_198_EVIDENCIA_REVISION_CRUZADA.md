@@ -1,6 +1,6 @@
 # N1 (migración 198) · Paquete de evidencia para la revisión cruzada (GPT)
 
-Fecha: 12-dic-2026 · Preparado por Claude (sesión de implementación) · Estado: **PR #339 en borrador, sin fusionar ni desplegar; interruptores apagados; N2 no comenzado.**
+Fecha: 12-dic-2026 (actualizado tras el commit 4782b76) · Preparado por Claude (sesión de implementación) · Estado: **PR #339 en borrador, sin fusionar ni desplegar; interruptores apagados; N2 no comenzado.**
 
 Este documento reúne todo lo necesario para que un revisor externo (GPT) revise N1 de forma independiente y en solo lectura. No contiene datos personales, credenciales ni variables selladas.
 
@@ -12,17 +12,17 @@ Este documento reúne todo lo necesario para que un revisor externo (GPT) revise
 |---|---|
 | Repositorio | `ETNARA-Care/ETNARA-Backend` |
 | PR | #339 (borrador), rama `claude/198-network-ofertas` |
-| Commit final | `ab9ebdf2e124423ba8869f53c95f729fd5263309` |
+| Commit final | `4782b76d34575931b758b9b18e936ee412fd7127` |
 | Base del ciclo de correcciones | `912f575` (commit revisado en la primera R3) |
-| Diferencia 912f575 → ab9ebdf | 10 archivos, +719 / −71 |
-| CI del commit final | **ETNARA CI** run `48421250060`: success (22:32–23:06 UTC, 9-dic) · **SmartMatch isolated PostgreSQL security** run `48421249794`: success (jobs `migration-prefix-gate` y `tenant-isolation`) |
+| Diferencia 912f575 → 4782b76 | 10 archivos, +742 / −71 |
+| CI del commit final | **ETNARA CI** run `49020442500`: success (20:08–20:40 UTC, 12-dic) · **SmartMatch isolated PostgreSQL security** run `49020442548`: success. (Commit anterior ab9ebdf: runs `48421250060` y `48421249794`, success.) |
 
-SHA-256 en `ab9ebdf`:
+SHA-256 en `4782b76`:
 
 ```
-11d446d25d59df9924c4e561d5709cc2c840e08ef6fd840aac5081fbc85a53db  migrations/198_network_job_offers.sql
+af06becfe847e2ebabeffcb1cab9b28dcdca99bb810825ce8bf16a61b95be774  migrations/198_network_job_offers.sql
 641e25959d4810878835082cdcac2c6fc7d476150cd9c6910645e4b9049c932f  ops/198_network_job_offers.rollback.sql
-a32a71b8fa1beac81325deac44db9ccfbdab24e3ad1b656e1221552b61208200  scripts/verifyNetworkOffers198.ts
+783f063da591e0e055800954af4284552267eeec0a1b2bca4510439aeb3ed0f4  scripts/verifyNetworkOffers198.ts
 ```
 
 Archivos tocados en el ciclo: `migrations/198_network_job_offers.sql`, `ops/198_network_job_offers.rollback.sql`, `scripts/verifyNetworkOffers198.ts`, `scripts/verifyOrganizationProducts197.ts`, `src/config/runtimePrivileges.generated.json`, `src/middleware/featureWriteLimit.ts`, `src/modules/network/network.routes.ts`, `src/modules/network/network.service.ts`, `tests/networkOffers198.test.ts`, `.github/workflows/etnara-ci.yml` (solo el nombre de un paso).
@@ -31,6 +31,7 @@ Archivos tocados en el ciclo: `migrations/198_network_job_offers.sql`, `ops/198_
 
 - Ofertas pausadas, suspendidas o con identidad revocada impiden nuevas solicitudes, aceptaciones, divulgación de contactos, lectura de credenciales y confirmaciones de contratación.
 - Retirar solicitudes y revocar consentimientos se permite aunque la oferta esté pausada.
+- Denuncias de ofertas vencidas (decisión del 12-dic): se pueden denunciar sin revelar si existen aceptaciones activas; pasan a revisión de Central y no suspenden automáticamente las contrataciones pendientes.
 - Reportes (M4): correo verificado y perfil profesional; 48 h de antigüedad para contar hacia la pausa automática; máximo 5 por cuenta cada 24 h; uno por cuidadora y oferta; los de cuentas nuevas llegan igual a Central; Central puede intervenir de inmediato; **no** se exige haber solicitado la oferta.
 - La identidad de quien reporta queda protegida frente a las organizaciones; solo trazabilidad interna restringida.
 - Vencimientos en tiempo real, sin depender solo de tareas programadas.
@@ -47,11 +48,12 @@ Cada revisión la hizo una sesión distinta, de solo lectura, sobre una copia ai
 | 2 | 54d73a6 | **No aprobado** | N1 (Alta), N2–N5 |
 | 3 | 73be200 | Aprobado con condiciones | R1, R2 (Media), R3, R4, R5, R6 (Baja) |
 | 4 | a89c63b | Aprobado con condiciones | F1, F2 (Baja), F3 (Info) |
-| 5 | ab9ebdf | **Aprobado** | 2 Bajas y 1 Info no bloqueantes (ver §5) |
+| 5 | ab9ebdf | Aprobado | 2 Bajas y 1 Info no bloqueantes |
+| 6 | 4782b76 | **Aprobado** | Cambio por decisión del propietario sobre denuncias de vencidas; 2 Bajas y 1 Info (ver §5) |
 
 ## 4. Matriz de hallazgos, correcciones y evidencia
 
-Las pruebas son del verificador `scripts/verifyNetworkOffers198.ts` (66/66 en ab9ebdf) salvo que se indique otra cosa.
+Las pruebas son del verificador `scripts/verifyNetworkOffers198.ts` (67/67 en 4782b76) salvo que se indique otra cosa.
 
 | Id | Hallazgo | Corrección | Commit | Prueba |
 |---|---|---|---|---|
@@ -80,14 +82,42 @@ Las pruebas son del verificador `scripts/verifyNetworkOffers198.ts` (66/66 en ab
 | R4 | Lista de la cuidadora y archivadas | `offer_paused` mira `archived_at` | a89c63b | R4 |
 | R5 | Migración registrada por nombre | Verificado: 198 no aplicada en ningún entorno (§6) | — | §6 |
 | R6 | Falsos positivos del filtro | Aceptado; E.L.A. bloqueado provisionalmente (§8) | — | B2 |
-| F1 | Vencida con aceptaciones vivas no se podía retener | Se reporta y retiene; al liberar vuelve a EXPIRED | ab9ebdf | F1 |
-| F2 | Central solo pausaba PUBLISHED | Central retiene pausadas por otro motivo y vencidas con aceptaciones | ab9ebdf | F2 |
+| F1 | Denuncias de ofertas vencidas | ab9ebdf: se reportaban solo con aceptaciones vivas y se retenían. **4782b76 (decisión del 12-dic):** cualquier vencida se denuncia con la misma respuesta, tenga o no aceptaciones; va a Central; nunca retiene sola | ab9ebdf, 4782b76 | F1, F1b |
+| F2 | Central solo pausaba PUBLISHED | Central retiene pausadas por otro motivo y vencidas con aceptaciones (intervención inmediata) | ab9ebdf | F2, F1b |
 
-Otras pruebas en ab9ebdf (local): rollback 198 4/4; unitarias 1080/1080; 193 73/73; 194 30/30; 190 59/59; 192 61/61; 191 46/46 (dos corridas). CI de GitHub en verde.
+Otras pruebas en 4782b76 (local): rollback 198 4/4; unitarias 1080/1080. En ab9ebdf además: 193 73/73; 194 30/30; 190 59/59; 192 61/61; 191 46/46 (dos corridas). CI de GitHub en verde.
 
 Nota de CI: la CI de 73be200 falló en `verifyCaregiverWallet191` por un corte de conexión (`terminating connection due to administrator command`), sin prueba fallida. 191 no depende de Network; pasó en local y en la CI de a89c63b y ab9ebdf. Clasificado como intermitente.
 
-## 5. Informe completo de la quinta revisión independiente (sobre ab9ebdf)
+## 5. Informes de las revisiones independientes 6 y 5
+
+### 5.1 Sexta revisión (sobre 4782b76): informe completo
+
+**Veredicto: APROBADO.** Sin hallazgos de severidad Alta ni Media.
+
+**1. La decisión del 12-dic está implementada tal cual.**
+- La admisión de la denuncia ya no depende de las aceptaciones: `migrations/198_network_job_offers.sql:1033` solo mira el estado (`PUBLISHED`/`PAUSED`/`EXPIRED`); se quitó el `EXISTS ... ACCEPTED`.
+- Respuesta idéntica con y sin aceptaciones: mismo orden de errores (correo → NOT_FOUND → texto → ALREADY_REPORTED → REPORT_LIMIT, L1028-1043), mismas escrituras (reporte y `OFFER_REPORTED` sin actor), misma notificación solo a Central y misma respuesta HTTP `201 {ok:true}` (`src/modules/network/network.routes.ts:104-108`). Ninguna consulta depende de `network_applications`: no hay oráculo por tiempo de respuesta.
+- Sin retención automática de vencidas: la retención (L1057-1058) exige `expires_at > now() AND starts_at > now()`, lo que cubre también las PUBLISHED/PAUSED con el plazo pasado aún no procesadas por la tarea. El CHECK `expires_at <= starts_at` (L97) hace redundante la condición de `starts_at`.
+- Sin aviso distinto a la organización: `NETWORK_OFFERS_PAUSED` solo se envía en esa rama.
+- Central conserva la intervención: PAUSE de una vencida con ACCEPTED vivo (L1268-1269; solo Central ve esa condición), UPHELD la cierra como Central (L1239-1241), CLOSE acepta EXPIRED (L1279).
+
+**2. Sin regresiones.** R2 en su lugar (L1058; prueba R2 pasa). Retenciones de Central/reportes no se pierden: la tarea las excluye (L1300) y solo libera solicitudes abiertas (L1313); al cerrarse quedan «cerradas por Central» (L572); la organización no las reanuda (L541). F2 intacto (L1268). Bloqueos de pausa intactos (`app_network_offer_block`, L358); retiro y revocación siguen permitidos (A2c).
+
+**3. Abuso.** Ninguna forma crítica nueva; siguen vigentes los controles M4.
+
+**4. Pruebas F1 y F1b** (`scripts/verifyNetworkOffers198.ts:563-605`) ejercen el cambio de verdad: denunciantes con 3 días de antigüedad (cuentan para el umbral, así que «no se retiene» no se cumple por defecto); vencida con aceptación frente a vencida sin aceptaciones (mismo 201, mismas claves); contacto disponible tras las denuncias y 3 denuncias en la cola de Central; F1b cubre la retención de Central (bloquea contacto y contratación, sobrevive a la tarea, al liberarse vuelve a EXPIRED).
+
+**5. Ejecución.** `verifyNetworkOffers198.ts` 67/67 (el `TEST_198_FORCED_FAILURE` del registro es una falla forzada a propósito; Z2 confirma que no hubo 500); `verifyMigrationRollback.ts 198` 4/4; `vitest` 186 archivos, 1055 pruebas.
+
+**Hallazgos (Baja/Info):**
+- **B1 (Baja) – Saturación de la cola de Central.** Las vencidas se pueden denunciar sin límite de antigüedad y cada denuncia notifica a todos los administradores de plataforma (L1064-1066). Varias cuentas válidas (5/día cada una) podrían llenar la cola con ofertas viejas; necesitan el UUID, que solo conocieron mientras estaba publicada. Corrección opcional: plazo basado solo en fechas públicas (p. ej. `ends_at + 30 días`, no revela aceptaciones) o agrupar las notificaciones a Central.
+- **B2 (Info, previo) – Oráculo de estado.** FILLED, CLOSED y DRAFT responden 404 al denunciar y EXPIRED 201; como una oferta pasa a FILLED solo si se contrataron todas sus plazas antes de vencer (L768), eso se puede deducir. No revela aceptaciones activas.
+- **B3 (Prueba, Baja).** Falta una prueba para una PUBLISHED con el plazo pasado, no procesada por la tarea, que alcanza el umbral (por lectura del código, L1057 la excluye).
+
+**Riesgos residuales (aceptados por la decisión):** mientras Central no actúe, una vencida muy denunciada mantiene vivas sus contrataciones pendientes; las denuncias PENDING sobre una oferta que vence no se reevalúan.
+
+### 5.2 Quinta revisión (sobre ab9ebdf): informe completo
 
 **Veredicto: APROBADO.** F1 y F2 quedan corregidos. No hay hallazgos de severidad Media o Alta.
 
@@ -133,6 +163,7 @@ Método (sin credenciales, sin conexión a las bases, sin variables): el registr
 - **Producción:** en el arranque del despliegue vigente 1e1587b5 (9-dic 11:35 UTC) el registro termina en `197_organization_products_care_network.sql`; **198 no figura**. No ha habido despliegues después. Última migración aplicada: **197**.
 - **Staging:** su último despliegue es del 23-oct, desde una rama cuya última migración es `109_smartmatch_cancel_published_and_expiry.sql`. Los registros de ese arranque ya no se conservan en Railway, así que la última migración exacta se infiere del código desplegado: **109** (como máximo). La 198 se creó el 8-dic-2026 (commit 6efeb93, 22:52 −04:00): el ejecutor nunca pudo aplicarla allí.
 - **Otros proyectos revisados:** `etnara-tmp-integracion` (care-api desplegado el 1-dic, antes de que existiera la 198), `etnara-connect-produccion` (otro repositorio, `etnara-connect`), `etnara-prueba-inspeccion-aislada` (vacío). Ninguno pudo aplicar la 198.
+- Propuesta de lectura directa (no ejecutada): `docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md`.
 - Limitación: no se leyó `schema_migrations` directamente (exigiría la credencial de la base). La conclusión se apoya en el registro del ejecutor y en las fechas; una aplicación manual fuera del ejecutor no dejaría rastro en estos registros.
 
 ## 7. Riesgos residuales y su clasificación
@@ -142,11 +173,14 @@ Método (sin credenciales, sin conexión a las bases, sin variables): el registr
 | # | Riesgo | Bloquea despliegue | Bloquea activación pública | Nota |
 |---|---|---|---|---|
 | RR1 | Respaldo de volumen nuevo antes de aplicar la 198 (cuota 10/10) | **Sí** | Sí | Condición ya acordada |
-| RR2 | Desplegar exactamente `ab9ebdf` (la 198 se registra por nombre; cualquier cambio posterior exige nueva revisión antes del primer despliegue) | **Sí** | — | Verificado que no está aplicada (§6) |
+| RR2 | Desplegar exactamente `4782b76` (la 198 se registra por nombre; cualquier cambio posterior exige nueva revisión antes del primer despliegue) | **Sí** | — | Verificado que no está aplicada (§6) |
 | RR3 | Bloqueantes de activación previos (consulta legal Ley 417-1947, consentimiento y textos de Network publicados, registro de cuidadoras encendido, al menos una organización verificada) | No | **Sí** | Del plan aprobado |
 | RR4 | Límite de escrituras en memoria por sesión (se reinicia al volver a iniciar sesión; no compartido entre réplicas) | No | **Condición**: una sola réplica, o limitador compartido antes de escalar | Producción tiene 1 réplica |
 | RR5 | Retenciones vencidas sin salida automática (ocupan cupo; dependen de Central) | No | **Sí (operativo)**: procedimiento y tiempo de respuesta de Central definidos | Sin riesgo de seguridad |
-| RR6 | Reportes sobre ofertas vencidas con aceptación viva sin haber solicitado: oráculo de existencia y posible congelación por 3 cuentas | No | **Decisión del propietario** (choca con «no exigir haber solicitado») | Baja |
+| RR6 | Denuncias de vencidas: resuelto por la decisión del 12-dic (sin oráculo de aceptaciones, sin retención automática). Queda: mientras Central no actúe, una vencida muy denunciada mantiene sus contrataciones pendientes | No | **Sí (operativo)**: tiempo de respuesta de Central definido | Aceptado |
+| RR13 | Saturación de la cola de Central con denuncias de vencidas antiguas (sin límite de antigüedad; notifica a todos los administradores de plataforma) | No | No; decisión opcional: plazo por fechas públicas o agrupar avisos | Baja |
+| RR14 | Oráculo de estado: FILLED/CLOSED/DRAFT → 404 y EXPIRED → 201 al denunciar | No | No | Info, previo |
+| RR15 | Falta prueba: PUBLISHED con plazo vencido no procesada que alcanza el umbral | No | No | Recomendación de prueba |
 | RR7 | Central no convierte REPORTS en CENTRAL; no «pausa» FILLED/CLOSED/EXPIRED sin aceptaciones (solo CLOSE) | No | No (mejora para N4) | Baja |
 | RR8 | Filtro de texto: huecos (números en palabras, «insta ana», arroba de ancho completo) y falsos positivos (E.L.A., «Pago @ 15») | No | No, con moderación de Central activa | §8 |
 | RR9 | La organización puede cerrar y volver a publicar (los reportes empiezan de cero) | No | No | Mitigado por la cola de Central |
@@ -166,20 +200,41 @@ Decisión provisional del propietario (12-dic): **mantener E.L.A. bloqueado.** F
 - El PITR actual solo alcanza unos días; ningún otro respaldo conserva ese estado.
 - No hay en el repositorio ninguna referencia técnica ni procedimiento que dependa de él (búsqueda en `docs/`, `ops/` y `scripts/` de main y de esta rama).
 - **Razón para conservarlo:** valor forense. Si la Auditoría Maestra necesitara comprobar si alguien aprovechó esas vulnerabilidades antes del 23-oct, es la única evidencia del estado previo. Ninguna obligación legal identificada exige conservar ese respaldo concreto (no soy abogado). Si contiene datos reales de salud, conservarlo también tiene coste de minimización de datos.
-- Recomendación: no borrarlo hasta que la Auditoría Maestra confirme por escrito que no lo necesita. Alternativa si hace falta el espacio: exportarlo cifrado antes (requiere servicio temporal y autorización).
+- **Decisión de Rafa (12-dic): conservarlo hasta que la Auditoría Maestra determine por escrito que no necesita esa evidencia.**
+
+### 9.1 Los otros nueve respaldos de volumen: candidato a eliminación (evaluación, nada eliminado)
+
+Base `etnara-care-staging-db` (producción), 10/10 respaldos, todos «Manual», sin programación:
+
+| Id | Fecha (UTC) | Tamaño | Solo en él | Evaluación |
+|---|---|---|---|---|
+| 8abc02f5 | 9-dic 01:15 | 1046 MB | 160 MB | **Conservar.** Único respaldo de volumen del estado actual (antes de 196/197) |
+| c4557feb | 28-oct 12:15 | 517 MB | 138 MB | Conservar: último del ciclo de octubre |
+| 15e316ec | 27-oct 21:10 | 509 MB | 137 MB | Conservar |
+| d1f4bde4 | 25-oct 21:12 | 484 MB | 140 MB | Conservar |
+| 3a495c4c | 25-oct 17:14 | 482 MB | 139 MB | Conservar |
+| 1a84b873 | 25-oct 14:24 | 244 MB | 134 MB | Conservar (sucesor inmediato del candidato) |
+| **e332ea9c** | **25-oct 13:24** | **244 MB** | **134 MB** | **Mejor candidato** |
+| 1503efd7 | 25-oct 02:27 | 211 MB | 140 MB | Segundo candidato (par de 6bd293e7, 3 h de diferencia) |
+| 6bd293e7 | 24-oct 23:04 | 211 MB | 140 MB | Conservar |
+| 70f04c86 | 23-oct 20:35 | 123 MB | 57 MB | **Conservar por decisión de Rafa** (§9) |
+
+**Por qué e332ea9c:** es el respaldo cuyo estado está más cubierto por otro. `1a84b873` se tomó solo una hora después, con el mismo tamaño total (244 MB), así que borrar `e332ea9c` solo pierde la posibilidad de volver exactamente a ese intervalo de una hora del 25-oct. Ningún documento ni procedimiento del repositorio lo menciona. El estado actual queda cubierto por `8abc02f5`, PITR y cinco respaldos lógicos cifrados (6–9-dic), y ningún plan de vuelta atrás de las migraciones vigentes depende de los respaldos de octubre. Además, comparte el menor tamaño exclusivo de su tramo (134 MB), así que liberar ese espacio no pierde más datos únicos que las alternativas.
+
+**Advertencias:** todos se llaman «Manual» y no hay registro de para qué se tomó cada uno; no se ha leído su contenido. Como la Auditoría Maestra está activa, conviene que confirme que no necesita el estado del 25-oct antes de borrarlo. Borrar exige 2FA en el panel (lo hace Rafa).
 
 ## 10. Cómo reproducir (para el revisor)
 
 ```bash
 git clone https://github.com/ETNARA-Care/ETNARA-Backend && cd ETNARA-Backend
-git checkout ab9ebdf2e124423ba8869f53c95f729fd5263309
+git checkout 4782b76d34575931b758b9b18e936ee412fd7127
 npm ci
 # PostgreSQL 16+ local con usuario postgres/postgres; el verificador crea y borra su propia base
-PGPASSWORD=postgres ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/verifyNetworkOffers198.ts            # 66/66
+PGPASSWORD=postgres ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/verifyNetworkOffers198.ts            # 67/67
 PGPASSWORD=postgres ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/verifyMigrationRollback.ts 198 caregiver_legal_document_versions   # 4/4
 PGPASSWORD=postgres ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/verifyOrganizationProducts197.ts      # 28/28
 npx vitest run
-git diff 912f575 ab9ebdf
+git diff 912f575 4782b76
 ```
 
 ## 11. Preguntas para la revisión cruzada
@@ -191,6 +246,6 @@ git diff 912f575 ab9ebdf
 5. ¿Se debilitó algún control, guarda o prueba existente (featureWriteLimit, manifiesto de privilegios, verificador 197, pruebas unitarias)?
 6. ¿Las pruebas del verificador 198 ejercitan de verdad cada hallazgo o alguna es tautológica?
 7. ¿El rollback deja el esquema idéntico a la 197?
-8. Opinión sobre RR6 (reportar sin haber solicitado) y sobre la clasificación de §7.
+8. Opinión sobre la decisión de denuncias de vencidas (RR6, RR13) y sobre la clasificación de §7.
 
 Restricciones para el revisor: solo lectura; no fusionar, desplegar, activar interruptores ni tocar Railway; no acceder a datos personales ni credenciales.
