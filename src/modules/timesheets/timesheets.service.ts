@@ -120,6 +120,9 @@ interface TimesheetRow {
   created_at: string;
   updated_at: string;
   recorded_offline?: boolean;
+  /** 200: real visit times; check_in_at/check_out_at are the part inside the shift. */
+  actual_check_in_at?: string | null;
+  actual_check_out_at?: string | null;
 }
 
 /** Hours, rates and pay periods are for organization administrators only (085). */
@@ -285,8 +288,13 @@ export async function listTimesheets(
           WHERE ve.shift_id = timesheet.shift_id
             AND ve.organization_worker_membership_id = timesheet.organization_worker_membership_id
             AND ve.recorded_offline
-            AND ve.occurred_at IN (timesheet.check_in_at, timesheet.check_out_at)
-        ) AS recorded_offline
+            -- 200: check_in_at/check_out_at may be the shift's limits; the real times are kept apart.
+            AND ve.occurred_at IN (timesheet.check_in_at, timesheet.check_out_at,
+                                   timesheet.actual_check_in_at, timesheet.actual_check_out_at)
+        ) AS recorded_offline,
+        -- DUET-B-007 (200): real times of the visit when they differ from the payable ones.
+        timesheet.actual_check_in_at,
+        timesheet.actual_check_out_at
       FROM timesheets timesheet
       JOIN organization_worker_memberships membership
         ON membership.id = timesheet.organization_worker_membership_id
@@ -339,10 +347,16 @@ export async function reviewTimesheet(
       approved_minutes: number | null;
       pay_amount_cents: number | null;
       bill_amount_cents: number | null;
+      actual_minutes: number | null;
+      worker_user_id: string | null;
     }>`
       SELECT id, status, organization_worker_membership_id, recorded_minutes,
              pay_rate_cents_snapshot, bill_rate_cents_snapshot, currency,
-             review_note, approved_minutes, pay_amount_cents, bill_amount_cents
+             review_note, approved_minutes, pay_amount_cents, bill_amount_cents,
+             CASE WHEN actual_check_in_at IS NOT NULL AND actual_check_out_at IS NOT NULL
+                  THEN ceil(extract(epoch FROM (actual_check_out_at - actual_check_in_at)) / 60)::int END AS actual_minutes,
+             (SELECT w.user_id FROM organization_worker_memberships owm JOIN workers w ON w.id = owm.worker_id
+               WHERE owm.id = timesheets.organization_worker_membership_id) AS worker_user_id
       FROM timesheets
       WHERE id = ${timesheetId} AND organization_id = ${organizationId}
       FOR UPDATE
@@ -379,6 +393,15 @@ export async function reviewTimesheet(
       const minutes = input.approvedMinutes ?? Number(current.recorded_minutes);
       if (minutes !== Number(current.recorded_minutes) && !input.note) {
         throw new RangeError("ADJUSTMENT_NOTE_REQUIRED");
+      }
+      // C9.05 / DUET-B-007: the recorded minutes are the part of the visit inside the shift
+      // (migration 200). Paying more is an exception: never beyond the real visit, and never
+      // decided by the caregiver whose hours they are (the note above is also required).
+      if (minutes > Number(current.recorded_minutes)) {
+        if (current.actual_minutes !== null && minutes > Number(current.actual_minutes)) {
+          throw new RangeError("APPROVED_EXCEEDS_RECORDED");
+        }
+        if (current.worker_user_id === userId) throw new RangeError("EXTRA_MINUTES_NEED_ANOTHER_APPROVER");
       }
       const payAmount = Math.round((minutes * Number(payRate)) / 60);
       const billAmount = Math.round((minutes * Number(billRate)) / 60);

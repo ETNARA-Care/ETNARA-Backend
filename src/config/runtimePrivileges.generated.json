@@ -719,6 +719,7 @@
     "app_caregiver_signup_purge",
     "app_caregiver_signup_request",
     "app_close_shift_without_service",
+    "app_complete_shift_after_own_checkout",
     "app_contract_acceptance_checkbox_text",
     "app_contract_acceptance_facts",
     "app_contract_authority_declaration",

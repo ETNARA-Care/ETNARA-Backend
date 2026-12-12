@@ -23,6 +23,7 @@ import {
   ResidentialUsePunchesError,
   NoActiveCheckInError,
   NotOrgManagerError,
+  OverrideOwnVisitError,
 } from "./verification.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import {
@@ -119,6 +120,10 @@ function handleError(err: unknown, res: Response): boolean {
   }
   if (err instanceof NotOrgManagerError) {
     res.status(403).json({ error: "SUPERVISOR_OVERRIDE_REQUIRES_ORG_MANAGER" });
+    return true;
+  }
+  if (err instanceof OverrideOwnVisitError) {
+    res.status(403).json({ error: "SUPERVISOR_OVERRIDE_OWN_VISIT_FORBIDDEN" });
     return true;
   }
   return false;

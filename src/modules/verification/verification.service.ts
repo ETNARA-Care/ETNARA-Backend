@@ -3,8 +3,9 @@ import { isOrgManager, ownWorkerMembershipId } from "../../security/roleGuards.j
 import { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError, MembershipNotActiveError } from "../../context/errors.js";
-import { evaluateWorkerEligibility, SELF_DECLARATION_CONFIRMATION_STATUS } from "../eligibility/eligibility.service.js";
+import { evaluateWorkerEligibility, evaluateWorkerEligibilityInTransaction, SELF_DECLARATION_CONFIRMATION_STATUS } from "../eligibility/eligibility.service.js";
 import { recordTimesheetFromCheckout } from "../timesheets/timesheets.service.js";
+import { CAREGIVER_CHECK_IN_METHODS, checkInOutsideWindow } from "./checkInWindow.js";
 
 export class WorkerNotLinkedError extends Error {
   constructor() {
@@ -79,8 +80,12 @@ export class OccurredAtOutOfRangeError extends Error {
  * record (already validated) or now(), so a check-in made in time and synced later
  * still counts. A visit that really happened but was never started is recorded by
  * the agency (supervisor override, audited), never by the caregiver days later.
- * Before the start, the portal only offers «Comenzar» from 2 h before; the server
- * does not enforce that side yet (see the B5 report: test fixtures check in early).
+ * Before the start, the portal only offers «Comenzar» from 2 h before, and since
+ * migration 200 (auditoría Duet, DUET-B-007) the server enforces it too: a check-in
+ * earlier than CHECK_IN_EARLY_MS before the scheduled start is refused, whether it is
+ * made live or carries an earlier device time. A record with a device time that only
+ * reaches the server more than LATE_SYNC_GRACE_MS after the scheduled end is refused as
+ * well: a visit the caregiver did not record in time is recorded by the agency.
  */
 export class CheckInOutsideWindowError extends Error {
   constructor() {
@@ -92,6 +97,8 @@ export class CheckInOutsideWindowError extends Error {
 export function checkInAfterScheduledEnd(at: number, scheduledEnd: string | Date): boolean {
   return at > new Date(scheduledEnd).getTime();
 }
+
+export { CAREGIVER_CHECK_IN_METHODS, CHECK_IN_EARLY_MS, LATE_SYNC_GRACE_MS, checkInOutsideWindow } from "./checkInWindow.js";
 
 /**
  * 181 (hogares): con HOGAR_PONCHES encendido, la asistencia de un turno del hogar se registra solo con ponches. «Comenzar
@@ -115,6 +122,14 @@ export class NotOrgManagerError extends Error {
   constructor() {
     super("SUPERVISOR_OVERRIDE_REQUIRES_ORG_MANAGER");
     this.name = "NotOrgManagerError";
+  }
+}
+
+/** DUET-B-009: a manager who is also a caregiver never records their own visit by override. */
+export class OverrideOwnVisitError extends Error {
+  constructor() {
+    super("SUPERVISOR_OVERRIDE_OWN_VISIT_FORBIDDEN");
+    this.name = "OverrideOwnVisitError";
   }
 }
 
@@ -258,7 +273,9 @@ async function notifyShiftStatus(
   actorUserId: string,
   organizationId: string,
   shiftId: string,
-  notificationType: "SHIFT_STARTED" | "SHIFT_COMPLETED"
+  notificationType: "SHIFT_STARTED" | "SHIFT_COMPLETED",
+  /** DUET-B-007 (R-B007-8): false for records made without signal; only the agency is told. */
+  includeFamily = true
 ): Promise<void> {
   await sql`
     WITH shift_recipients AS (
@@ -288,7 +305,7 @@ async function notifyShiftStatus(
        AND fr.care_recipient_id = sr.care_recipient_id
        AND fr.status = 'active'
        AND fr.can_receive_notifications = true
-      WHERE EXISTS (
+      WHERE ${includeFamily}::boolean AND EXISTS (
         SELECT 1
         FROM organization_memberships om
         JOIN user_roles ur ON ur.organization_membership_id = om.id
@@ -341,14 +358,18 @@ export async function checkIn(
     await assertNotResidentialPunchMode(trx, shiftId);
     const when = resolveOccurredAt(input.occurredAt, undefined, input.recordedOffline === true);
 
-    const shiftRow = await sql<{ id: string; status: string; scheduled_end: Date }>`
-      SELECT id, status, scheduled_end FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
+    const shiftRow = await sql<{ id: string; status: string; scheduled_start: Date; scheduled_end: Date }>`
+      SELECT id, status, scheduled_start, scheduled_end FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
     `.execute(trx);
     const shift = shiftRow.rows[0];
     if (!shift) throw new ShiftNotFoundError();
     if (shift.status === "cancelled") throw new ShiftCancelledError();
     if (shift.status === "completed") throw new ShiftCompletedError();
-    if (checkInAfterScheduledEnd(when.at ? new Date(when.at).getTime() : Date.now(), shift.scheduled_end)) {
+    const receivedAt = Date.now();
+    if (
+      checkInAfterScheduledEnd(when.at ? new Date(when.at).getTime() : receivedAt, shift.scheduled_end) ||
+      checkInOutsideWindow(when.at ? new Date(when.at).getTime() : receivedAt, shift.scheduled_start, shift.scheduled_end, receivedAt, Boolean(when.at))
+    ) {
       throw new CheckInOutsideWindowError();
     }
 
@@ -370,6 +391,7 @@ export async function checkIn(
       throw new WorkerNotEligibleError(eligibility.eligibilityStatus);
     }
 
+    if (!CAREGIVER_CHECK_IN_METHODS.has(input.verificationMethodCode)) throw new InvalidVerificationMethodError();
     const methodId = await resolveVerificationMethodId(trx, input.verificationMethodCode);
 
     const active = await findActiveCheckIn(trx, shiftId, membership.id);
@@ -401,7 +423,9 @@ export async function checkIn(
       trx
     );
 
-    await notifyShiftStatus(trx, userId, organizationId, shiftId, "SHIFT_STARTED");
+    // R-B007-8: the family only hears «empezó» from a check-in made live; one recorded
+    // without signal (device time) waits for the agency's review of the timesheet.
+    await notifyShiftStatus(trx, userId, organizationId, shiftId, "SHIFT_STARTED", !when.offline);
 
     return result.rows[0];
   });
@@ -496,10 +520,15 @@ export async function checkOut(
       // Notify BEFORE completing: once the shift is completed the caregiver can no
       // longer read it (076), so the recipients query would come back empty and
       // nobody (agency or family) would learn the service finished. Same transaction.
-      await notifyShiftStatus(trx, userId, organizationId, shiftId, "SHIFT_COMPLETED");
+      // R-B007-8: «terminó» reaches the family only when the whole visit was recorded live.
+      await notifyShiftStatus(trx, userId, organizationId, shiftId, "SHIFT_COMPLETED", !when.offline && !active.recorded_offline);
       await sql`UPDATE shifts SET status = 'completed', updated_at = now() WHERE id = ${shiftId} AND status = 'in_progress'`.execute(
         trx
       );
+      // R-B007-4: after the scheduled end the caregiver no longer matches the shift's UPDATE
+      // policies, so the statement above touched nothing and the shift stayed «en curso».
+      // Definer helper (200): completes it only for the caregiver who just closed their visit.
+      await sql`SELECT app_complete_shift_after_own_checkout(${shiftId}::uuid)`.execute(trx);
     }
 
     return result.rows[0];
@@ -627,17 +656,46 @@ export async function supervisorOverrideCheckEvent(
     const managerCheck = await sql<{ exists: boolean }>`SELECT app_is_org_manager() as exists`.execute(trx);
     if (!managerCheck.rows[0]?.exists) throw new NotOrgManagerError();
 
-    const membershipRow = await sql<{ id: string }>`
-      SELECT id FROM organization_worker_memberships
-      WHERE id = ${input.organizationWorkerMembershipId} AND organization_id = ${organizationId}
+    const membershipRow = await sql<{ id: string; worker_user_id: string | null }>`
+      SELECT owm.id, w.user_id AS worker_user_id
+      FROM organization_worker_memberships owm
+      LEFT JOIN workers w ON w.id = owm.worker_id
+      WHERE owm.id = ${input.organizationWorkerMembershipId} AND owm.organization_id = ${organizationId}
       LIMIT 1
     `.execute(trx);
     if (!membershipRow.rows[0]) throw new NoAssignmentError();
+    // DUET-B-009: never on one's own visit (a manager who also works shifts).
+    if (membershipRow.rows[0].worker_user_id === supervisorUserId) throw new OverrideOwnVisitError();
 
     const shiftRow = await sql<{ id: string; status: string }>`
       SELECT id, status FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
     `.execute(trx);
     if (!shiftRow.rows[0]) throw new ShiftNotFoundError();
+    // DUET-B-009: a cancelled shift was not served; nothing is recorded on it (A-013 came from here).
+    if (shiftRow.rows[0].status === "cancelled") throw new ShiftCancelledError();
+    if (input.eventType === "check_in" && shiftRow.rows[0].status === "completed") throw new ShiftCompletedError();
+
+    // DUET-B-009: the caregiver must hold the accepted assignment of this shift.
+    const assignmentRow = await sql<{ id: string; response_status: string; self_declaration_confirmed_at: string | null }>`
+      SELECT id, response_status, self_declaration_confirmed_at FROM assignments
+      WHERE shift_id = ${shiftId} AND organization_worker_membership_id = ${input.organizationWorkerMembershipId}
+        AND organization_id = ${organizationId} AND response_status IN ('pending', 'accepted')
+      LIMIT 1
+    `.execute(trx);
+    if (!assignmentRow.rows[0]) throw new NoAssignmentError();
+    if (assignmentRow.rows[0].response_status !== "accepted") throw new AssignmentNotAcceptedError();
+
+    if (input.eventType === "check_in") {
+      // DUET-B-009: same eligibility rule as the caregiver's own «Comenzar turno».
+      const eligibility = await evaluateWorkerEligibilityInTransaction(trx as never, organizationId, input.organizationWorkerMembershipId, {
+        assignmentId: assignmentRow.rows[0].id,
+      });
+      const confirmedSelfDeclaration =
+        eligibility.eligibilityStatus === SELF_DECLARATION_CONFIRMATION_STATUS && Boolean(assignmentRow.rows[0].self_declaration_confirmed_at);
+      if (eligibility.eligibilityStatus !== "eligible" && !confirmedSelfDeclaration) {
+        throw new WorkerNotEligibleError(eligibility.eligibilityStatus);
+      }
+    }
 
     if (input.eventType === "check_in") await assertNotResidentialPunchMode(trx, shiftId);
     const methodId = await resolveVerificationMethodId(trx, "SUPERVISOR_OVERRIDE");

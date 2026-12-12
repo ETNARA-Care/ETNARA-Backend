@@ -82,10 +82,17 @@ async function buildOperationsCenter(trx: unknown, organizationId: string): Prom
           AND a.organization_id = s.organization_id
           AND a.response_status = 'accepted'
       ) accepted,
+      -- DUET-B-007 (R-B007-10): only a check-in made live clears «falta registrar entrada». One
+      -- recorded without signal (device time, possibly backdated) keeps the shift on the list as
+      -- «entrada sin conexión por confirmar» until an admin reviews its timesheet.
       EXISTS (
         SELECT 1 FROM verification_events v
-        WHERE v.shift_id = s.id AND v.event_type = 'check_in'
-      ) checked_in
+        WHERE v.shift_id = s.id AND v.event_type = 'check_in' AND NOT v.recorded_offline
+      ) checked_in,
+      EXISTS (
+        SELECT 1 FROM verification_events v
+        WHERE v.shift_id = s.id AND v.event_type = 'check_in' AND v.recorded_offline
+      ) offline_check_in
     FROM shifts s
     LEFT JOIN care_recipients cr ON cr.id = s.care_recipient_id
     WHERE s.organization_id = ${organizationId}
@@ -100,6 +107,15 @@ async function buildOperationsCenter(trx: unknown, organizationId: string): Prom
         OR (s.status IN ('unassigned', 'confirmed')
             AND (s.scheduled_end > now() - interval '7 days'
                  OR s.scheduled_end >= (SELECT activated_at FROM operational_pending_activation)))
+        -- DUET-B-007: ended with only an offline check-in and its hours not reviewed yet.
+        OR (s.scheduled_end > now() - interval '7 days'
+            AND EXISTS (SELECT 1 FROM verification_events v
+                        WHERE v.shift_id = s.id AND v.event_type = 'check_in' AND v.recorded_offline)
+            AND NOT EXISTS (SELECT 1 FROM verification_events v
+                            WHERE v.shift_id = s.id AND v.event_type = 'check_in' AND NOT v.recorded_offline)
+            AND NOT EXISTS (SELECT 1 FROM timesheets t
+                            WHERE t.shift_id = s.id AND t.organization_id = s.organization_id
+                              AND t.status IN ('approved', 'disputed')))
       )
       -- 154: closed without service (who, when, reason are kept in the closure).
       AND NOT EXISTS (SELECT 1 FROM shift_attention_closures c WHERE c.shift_id = s.id AND c.rectified_at IS NULL)
@@ -151,6 +167,24 @@ async function buildOperationsCenter(trx: unknown, organizationId: string): Prom
   for (const shift of shifts.rows) {
     const start = new Date(shift.scheduled_start).getTime();
     const ended = new Date(shift.scheduled_end).getTime() <= now;
+    if (shift.offline_check_in && !shift.checked_in && (ended || start < now - 900_000)) {
+      // Same key as «Falta registrar entrada»: an escalation carries over and the alert does not
+      // disappear because a backdated record arrived (DUET-B-007, R-B007-10).
+      const key = `missed_check_in:${shift.id}`;
+      alerts.push({
+        key,
+        category: "missed_check_in",
+        severity: "warning",
+        title: "Entrada registrada sin conexión: confirmar la visita",
+        detail: `${shift.recipient || "Residente"} · ${formatShiftStart(shift.scheduled_start)} · revisar horas`,
+        relatedEntityType: "shift",
+        relatedEntityId: shift.id,
+        actionPath: `/agency/shifts/${shift.id}`,
+        occurredAt: shift.scheduled_start,
+        escalatedAt: escalatedAt.get(key) || null,
+      });
+      continue;
+    }
     if (ended) {
       if (shift.checked_in) continue;
       // Same key as «Falta registrar entrada» so an escalation carries over.

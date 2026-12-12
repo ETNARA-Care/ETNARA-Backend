@@ -20,6 +20,9 @@
 ### PUSH-211 — Limpieza de Web Push bloqueada desde el 10-dic (23514)
 - Rama claude/push-limpieza-motivo, migración 211, PR en borrador. NO autorizado: merge, despliegue.
 - Pendiente tras desplegar: confirmar en registros «PUSH_CLEANUP {…}» y ausencia de «PUSH_CLEANUP failed».
+### DUET-B007-200 — Ponches retrodatados no llegan a nómina (auditoría integral Duet)
+- Status: **Rama claude/duet-b007-ponches-nomina, sin merge ni despliegue.** Corrige DUET-B-007, C9.05, DUET-A-013 y el matiz de B-009. Pendiente: verificación por los auditores y autorización de Rafa.
+- Pendientes residuales: margen configurable por agencia; ventana también en la base (disparador); motivo obligatorio para ponches sin conexión; doble aprobación; aviso de rectificación a la familia; historial de alertas; bloqueo total de autoaprobación (A-010); validación real del PIN (B-010). Frontend: mensajes para APPROVED_EXCEEDS_RECORDED, EXTRA_MINUTES_NEED_ANOTHER_APPROVER, SUPERVISOR_OVERRIDE_OWN_VISIT_FORBIDDEN, CHECK_IN_OUTSIDE_WINDOW y shiftNotServed.
 
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
