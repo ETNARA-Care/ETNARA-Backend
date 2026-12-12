@@ -134,6 +134,17 @@ END $$;
 COMMIT;
 ```
 
+**Permisos del rol que ejecuta cada bloque** (verificación A v3, O-18; medido en una base de laboratorio con un rol nuevo por prueba):
+
+| Bloque | Con el usuario de las migraciones (dueño de las tablas) o un superusuario | Con un rol de soporte propio, sin superusuario |
+|---|---|---|
+| SQL 0 | Funciona. `users` tiene RLS sin forzar, así que su dueño la lee entera. | Necesita `BYPASSRLS` y `SELECT` en `users`. Sin `BYPASSRLS` no sirve: la política RLS de `users` consulta `organization_memberships` y la función `app_has_active_membership` («permission denied»), y aunque se concedan, la RLS ocultaría la cuenta. En ese caso, el id lo da quien sí pueda ejecutar el SQL 0. |
+| SQL 1 | Funciona, gracias a `set_config` (en `user_mfa` la RLS está forzada también para su dueño). | `SELECT` y `UPDATE` en `user_mfa`. Con solo `UPDATE` da «permission denied» y `ROLLBACK`. No necesita `BYPASSRLS`. |
+| SQL 2 | Funciona. | `SELECT` y `DELETE` en `user_mfa` y `mfa_recovery_codes`; `SELECT` y `UPDATE` en `mfa_challenges` y `sessions`. Sin el permiso en `sessions` da «permission denied» y `ROLLBACK`. No necesita `BYPASSRLS`. |
+| SQL 3 | Funciona con un superusuario. El dueño sin superusuario ni `BYPASSRLS` recibe el rechazo del propio bloque. | `BYPASSRLS`, más `SELECT` y `DELETE` en `user_mfa` y `mfa_recovery_codes`, y `SELECT` y `UPDATE` en `mfa_challenges`. Sin `BYPASSRLS`, el bloque se niega; sin el permiso en `mfa_challenges`, «permission denied» y `ROLLBACK`. |
+
+En todos los casos que fallan, el bloque termina en `ERROR` y `ROLLBACK`: no se cambia nada. Lo más sencillo es usar el usuario de las migraciones de esa base. Crear un rol de soporte con estos permisos sería un cambio en producción que decide Rafa; esta guía no lo crea.
+
 SQL 1 deja `lock_count` como está, para que un abuso repetido siga duplicando el bloqueo. Tras SQL 2, si la cuenta es de un rol obligado y está `on`, el próximo login le pide inscribir una app nueva con el código del correo; si no, entra solo con la contraseña y puede volver a activarla. El cambio de app por autoservicio (caso B) también cierra todas las sesiones anteriores de la cuenta y deja abierta solo la nueva. Ni el SQL ni nadie de soporte necesita ver ni pedir la contraseña, la app ni los códigos. `scripts/verifyMfaLogin.ts` (M22) ejecuta estos mismos bloques, leídos de este archivo, con un rol sin superusuario ni `BYPASSRLS`.
 
 ## Riesgos
