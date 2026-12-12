@@ -10,6 +10,8 @@ const routes = readFileSync("src/modules/establishments/establishments.routes.ts
 const team = readFileSync("src/modules/team/team.service.ts", "utf8");
 const teamRoutes = readFileSync("src/modules/team/team.routes.ts", "utf8");
 const operations = readFileSync("src/modules/operations/operations.service.ts", "utf8");
+const scheduling = readFileSync("src/modules/scheduling/scheduling.service.ts", "utf8");
+const coverageAgent = readFileSync("src/modules/coverageAgent/coverageAgent.service.ts", "utf8");
 
 describe("210 — revocation propagates", () => {
   it("establishment admin power needs a current management standing, checked live", () => {
@@ -36,6 +38,13 @@ describe("210 — revocation propagates", () => {
     expect(migration).not.toMatch(/UPDATE public\.assignments/);
     expect(migration).not.toMatch(/DELETE FROM public\.assignments/);
     expect(operations).toMatch(/a\.response_status = 'accepted'[\s\S]{0,400}owm\.status = 'active'/);
+  });
+
+  it("the shift list, the coverage summary and the coverage agent agree with the operations center (auditor B, O-1)", () => {
+    expect(scheduling.match(/s\.scheduled_start <= now\(\) OR EXISTS \([\s\S]{0,400}owm\.status = 'active'/g)?.length).toBe(2);
+    expect(coverageAgent).toMatch(/shift\.status = 'confirmed' AND EXISTS[\s\S]{0,400}lost_owm\.status <> 'active'/);
+    expect(coverageAgent).toMatch(/assignment\.response_status = 'accepted'[\s\S]{0,600}owm\.status = 'active'/);
+    expect(coverageAgent).toContain("reasignar el turno manualmente");
   });
 
   it("internal helpers are not callable by the runtime role; the deactivation is guarded", () => {

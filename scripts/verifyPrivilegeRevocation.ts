@@ -160,10 +160,21 @@ async function main() {
       `INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, care_recipient_id, response_status, responded_at)
        VALUES ($1, $2, $3, $4, 'accepted', now()) RETURNING id`, [org, shift, carer.workerMembership, residentId])).id;
     const carerToken = await login(carer.email);
+    // O-1 (auditor B): every coverage surface must agree with the operations center.
+    const coverageSurfaces = async () => {
+      const summary = await call("GET", `/organizations/${org}/shifts/coverage`, adminToken);
+      const list = await call("GET", `/organizations/${org}/shifts?assignmentStatus=uncovered`, adminToken);
+      const briefing = await call("POST", `/organizations/${org}/coverage/agent/briefing`, adminToken, {});
+      const listed = (Array.isArray(list.body) ? list.body : list.body.shifts ?? []).some((x: Json) => x.id === shift);
+      const priority = (briefing.body.priorities ?? []).find((p: Json) => p.shiftId === shift);
+      return { summary: summary.body, listed, priority, statuses: `${summary.status}/${list.status}/${briefing.status}` };
+    };
+    const surfacesBefore = await coverageSurfaces();
     const coveredBefore = await call("GET", `/organizations/${org}/operations/center`, adminToken);
     const uncoveredBefore = (coveredBefore.body.alerts ?? []).some((a: Json) => a.relatedEntityId === shift && a.category === "uncovered_shift");
     const deactivate = await call("PATCH", `/organizations/${org}/workers/${carer.workerMembership}`, adminToken, { status: "inactive" });
     const center = await call("GET", `/organizations/${org}/operations/center`, adminToken);
+    const surfacesAfter = await coverageSurfaces();
     const alert = (center.body.alerts ?? []).find((a: Json) => a.relatedEntityId === shift && a.category === "uncovered_shift");
     const row = await one<{ response_status: string; shift_status: string }>(
       `SELECT a.response_status, s.status AS shift_status FROM assignments a JOIN shifts s ON s.id = a.shift_id WHERE a.id = $1`, [assignment]);
@@ -172,6 +183,14 @@ async function main() {
     check("A-006: before, the shift counts as covered", coveredBefore.status === 200 && !uncoveredBefore, `${coveredBefore.status} uncovered=${uncoveredBefore}`);
     check("A-006: deactivating the caregiver leaves her future shift uncovered at once, critical (<24 h)",
       deactivate.status === 200 && alert?.severity === "critical", `deactivate=${deactivate.status} alert=${alert?.severity ?? "none"}`);
+    check("A-006 (O-1): shift list, coverage summary and coverage agent briefing also count it as uncovered",
+      surfacesBefore.statuses === "200/200/201" && surfacesAfter.statuses === "200/200/201"
+        && !surfacesBefore.listed && surfacesAfter.listed
+        && !surfacesBefore.priority && typeof surfacesAfter.priority?.recommendedAction === "string"
+        && /reasignar/i.test(surfacesAfter.priority.recommendedAction)
+        && surfacesAfter.summary.uncovered === surfacesBefore.summary.uncovered + 1
+        && surfacesAfter.summary.covered === surfacesBefore.summary.covered - 1,
+      `${surfacesBefore.statuses}->${surfacesAfter.statuses} listed=${surfacesBefore.listed}->${surfacesAfter.listed} briefing=${!!surfacesBefore.priority}->${surfacesAfter.priority?.recommendedAction ?? "none"} summary=${JSON.stringify(surfacesBefore.summary)}->${JSON.stringify(surfacesAfter.summary)}`);
     check("A-006: her history is kept (assignment still accepted, shift unchanged)",
       row?.response_status === "accepted" && row?.shift_status === "confirmed", `${row?.response_status}/${row?.shift_status}`);
     check("A-006: managers get an in-app notice and it is audited",

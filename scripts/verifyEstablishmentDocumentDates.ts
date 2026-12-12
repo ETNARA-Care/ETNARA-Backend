@@ -87,6 +87,12 @@ async function main() {
     worker: await person("a-worker", orgA, ["WORKER"]), family: await person("a-family", orgA, ["FAMILY"]),
   };
   const B = { admin: await person("b-admin", orgB, ["ORGANIZATION_ADMIN"]) };
+  // 210: the API only names establishment admins who hold a supervision role, and the database now requires it too;
+  // give both a caregiver membership with internal role SUPERVISOR (grants nothing else) so the fixture matches the API.
+  for (const p of [A.estAdmin, A.estAdmin2]) {
+    const w = (await q<{ id: string }>(`INSERT INTO workers (user_id,display_name) VALUES ($1,'Sintetica supervisora') RETURNING id`, [p.userId])).rows[0].id;
+    await q(`INSERT INTO organization_worker_memberships (worker_id,organization_id,status,internal_role) VALUES ($1,$2,'active','SUPERVISOR')`, [w, orgA]);
+  }
   await q(`INSERT INTO establishment_admin_assignments (organization_id,location_id,organization_membership_id) VALUES ($1,$2,$3),($1,$4,$5)`, [orgA, eA, A.estAdmin.membership, eA2, A.estAdmin2.membership]);
   // Central: superadministradora de plataforma sin membresía en la agencia.
   const central = await person("central", orgB, []);

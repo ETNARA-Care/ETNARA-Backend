@@ -25,6 +25,7 @@ interface UncoveredShiftRow {
   pending_count: number;
   queued_count: number;
   interested_count: number;
+  coverage_lost: boolean;
 }
 
 const COVERAGE_AGENT_GUARDRAILS = [
@@ -63,7 +64,8 @@ async function listUncoveredShifts(userId: string, organizationId: string) {
         campaign.next_wave_at,
         COALESCE(campaign.pending_count, 0)::int AS pending_count,
         COALESCE(campaign.queued_count, 0)::int AS queued_count,
-        COALESCE(campaign.interested_count, 0)::int AS interested_count
+        COALESCE(campaign.interested_count, 0)::int AS interested_count,
+        (shift.status = 'confirmed') AS coverage_lost
       FROM shifts shift
       JOIN care_recipients recipient ON recipient.id = shift.care_recipient_id
       LEFT JOIN LATERAL (
@@ -83,7 +85,14 @@ async function listUncoveredShifts(userId: string, organizationId: string) {
         LIMIT 1
       ) campaign ON true
       WHERE shift.organization_id = ${organizationId}
-        AND shift.status = 'unassigned'
+        -- 210 (DUET-A-006): a confirmed shift whose accepted caregiver is no longer active needs cover too.
+        AND (shift.status = 'unassigned' OR (shift.status = 'confirmed' AND EXISTS (
+          SELECT 1 FROM assignments lost
+          JOIN organization_worker_memberships lost_owm ON lost_owm.id = lost.organization_worker_membership_id
+            AND lost_owm.organization_id = lost.organization_id
+          WHERE lost.shift_id = shift.id AND lost.organization_id = ${organizationId}
+            AND lost.response_status = 'accepted' AND lost_owm.status <> 'active'
+        )))
         AND shift.care_recipient_id IS NOT NULL
         AND shift.scheduled_start >= now()
         AND shift.scheduled_start < now() + interval '7 days'
@@ -92,6 +101,13 @@ async function listUncoveredShifts(userId: string, organizationId: string) {
           WHERE assignment.shift_id = shift.id
             AND assignment.organization_id = ${organizationId}
             AND assignment.response_status = 'accepted'
+            -- 210 (DUET-A-006): only an active caregiver covers the shift.
+            AND EXISTS (
+              SELECT 1 FROM organization_worker_memberships owm
+              WHERE owm.id = assignment.organization_worker_membership_id
+                AND owm.organization_id = assignment.organization_id
+                AND owm.status = 'active'
+            )
         )
       ORDER BY shift.scheduled_start, shift.id
     `.execute(trx);
@@ -100,6 +116,10 @@ async function listUncoveredShifts(userId: string, organizationId: string) {
 }
 
 function recommendedAction(shift: UncoveredShiftRow, candidateCount: number): string {
+  if (shift.coverage_lost) {
+    // 210 (DUET-A-006): campaigns only open on unassigned shifts, so this one is reassigned by hand.
+    return "La persona asignada ya no está activa: reasignar el turno manualmente.";
+  }
   if (shift.interested_count > 0) {
     return "Revisar las respuestas interesadas y confirmar manualmente una asignación.";
   }
@@ -198,7 +218,9 @@ export async function generateCoverageAgentBriefing(userId: string, organization
       interestedCount: item.shift.interested_count,
       pendingCount: item.shift.pending_count,
       queuedCount: item.shift.queued_count,
-      reason: item.severity === "critical"
+      reason: item.shift.coverage_lost
+        ? "La persona que había aceptado el turno ya no está activa en la agencia."
+        : item.severity === "critical"
         ? "El turno comienza en menos de 24 horas y todavía no tiene una asignación aceptada."
         : "El turno comienza dentro de siete días y todavía no tiene una asignación aceptada.",
       recommendedAction: recommendedAction(item.shift, item.eligibleCandidateCount),
