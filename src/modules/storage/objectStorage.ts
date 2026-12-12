@@ -1,6 +1,26 @@
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "../../config/env.js";
+import { deliveryPolicy } from "./uploadInspection.js";
+
+/**
+ * Cabeceras de respuesta de una URL firmada de descarga (auditoría 8-dic-2026, punto 12). El tipo guardado NO se
+ * confía: solo PDF y JPEG/PNG/WebP pueden verse en línea; Word va como descarga; cualquier otro tipo (p. ej. un
+ * text/html o image/svg+xml guardado antes de la inspección de contenido) se entrega como
+ * application/octet-stream y con descarga forzada, de modo que el navegador nunca lo interpreta. El almacenamiento
+ * S3 no permite fijar X-Content-Type-Options en una URL firmada; por eso el tipo neutro + attachment es la defensa.
+ */
+export function signedDownloadResponseHeaders(filename: string, storedContentType: string, requested?: "inline" | "attachment") {
+  const policy = deliveryPolicy(storedContentType, requested ?? "inline");
+  const name = String(filename ?? "").replace(/[\u0000-\u001f\u007f/\\]/g, "").slice(0, 150) || "documento";
+  const ascii = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]|["\\;%]/g, "_");
+  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return {
+    ResponseContentType: policy.contentType,
+    ResponseContentDisposition: `${policy.disposition}; filename="${ascii}"; filename*=UTF-8''${utf8}`,
+    ResponseCacheControl: "private, no-store, max-age=0",
+  };
+}
 
 export class StorageNotConfiguredError extends Error {
   constructor() {
@@ -81,13 +101,8 @@ export async function createPrivateDownloadUrl(
   options: { expiresInSeconds?: number; disposition?: "inline" | "attachment" } = {},
 ) {
   const { s3, bucket } = client();
-  const safeFilename = filename.replace(/["\\\r\n]/g, "_");
-  return getSignedUrl(s3, new GetObjectCommand({
-    Bucket: bucket,
-    Key: storageKey,
-    ResponseContentType: contentType,
-    ResponseContentDisposition: `${options.disposition ?? "inline"}; filename="${safeFilename}"`,
-  }), { expiresIn: options.expiresInSeconds ?? 300 });
+  return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: storageKey, ...signedDownloadResponseHeaders(filename, contentType, options.disposition) }),
+    { expiresIn: options.expiresInSeconds ?? 300 });
 }
 
 /**

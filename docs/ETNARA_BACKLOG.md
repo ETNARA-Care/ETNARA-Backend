@@ -2,6 +2,12 @@
 
 ## In Progress
 
+### SEC-AUDIT-1208-A — Auditoría de 14 puntos · subidas y entrega de archivos (punto 12)
+
+- Status: **PR en borrador** (8-dic-2026). Inspección por contenido en todos los endpoints de subida, tope real, entrega segura (también registros antiguos). Evidencia: docs/security/upload-security-audit-2026-12-08.md.
+- Pendiente: revisión de Rafa; ejecutar ops/upload-security-readonly-review.sql en producción solo con su autorización; ajuste del selector de archivos en ETNARAMVP (PR aparte).
+- NO autorizado: merge, despliegue.
+
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
 - Alcance propuesto: una foto opcional en Perfil → Datos; cambiar/borrar; incluida en «Descargar mis datos»; privada (solo su dueña). Compartirla con organizaciones requeriría aprobación aparte y consentimiento, como la Wallet.

@@ -14,6 +14,7 @@
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db>
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { buildZip, docxFiles } from "../tests/fixtures/uploadFixtures.js";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -31,7 +32,8 @@ const results: Array<{ check: string; pass: boolean; detail: string }> = [];
 const check = (name: string, pass: boolean, detail: unknown = "") => results.push({ check: name, pass, detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
 const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const errCode = (p: Promise<unknown>) => p.then(() => "ok", (e) => `${(e as { code?: string }).code ?? "?"}:${(e as Error).message}`);
-const fakeDocx = (n = 4096) => Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), randomBytes(n)]);
+// Word .docx real y mínimo (auditoría 8-dic-2026, punto 12: un ZIP con bytes al azar ya no pasa como Word). Contenido único.
+const fakeDocx = (n = 4096) => buildZip(docxFiles().map((f) => f.name === "word/document.xml" ? { ...f, data: String(f.data).replace("Documento de prueba ETNARA", `Documento de prueba ETNARA ${randomBytes(Math.min(n, 64)).toString("hex")}`) } : f));
 
 const mails: Array<{ to: string; html: string }> = [];
 const realFetch = globalThis.fetch;

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import sharp, { type OutputInfo, type Sharp } from "sharp";
+import { inspectPdf } from "../caregiverWallet/walletFileInspection.js";
 
 /**
  * Server-side image sanitising (decision: metadata removed on the server even
@@ -127,6 +128,9 @@ export async function sanitizeImage(input: Buffer): Promise<SanitizedImage> {
 export async function sanitizeConsentForm(input: Buffer): Promise<{ body: Buffer; contentType: "application/pdf" | "image/jpeg"; sha256: string }> {
   const kind = detectKind(input);
   if (kind === "pdf") {
+    // Auditoría 8-dic-2026 (punto 12): el PDF se guarda tal cual, así que antes pasa la inspección estructural de la
+    // cartera (sin JavaScript, Launch, incrustados, XFA ni cifrado; descompresión con tope).
+    try { inspectPdf(input); } catch { throw new UnsupportedImageError("PHOTO_CONSENT_PDF_REJECTED"); }
     return { body: input, contentType: "application/pdf", sha256: createHash("sha256").update(input).digest("hex") };
   }
   const image = await sanitizeImage(input);
