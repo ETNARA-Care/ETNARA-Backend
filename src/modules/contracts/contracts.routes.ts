@@ -1,4 +1,5 @@
 // Módulo contractual, Etapa 1 (152). Con CONTRACTS_MODULE apagado todas las rutas responden 404.
+import { clientIp } from "../../security/clientIp.js";
 import express, { Router, type NextFunction, type Response } from "express";
 import { z } from "zod";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
@@ -255,7 +256,7 @@ router.post("/organizations/:organizationId/contracts/versions/:versionId/accept
   try {
     const acceptance = await orgAcceptVersion(req.auth!.userId, o.data, v.data, b.data.contentSha256,
       { fullName: b.data.signerFullName, title: b.data.signerTitle }, { challengeId: b.data.challengeId, code: b.data.code },
-      { ip: req.ip ?? null, userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null });
+      { ip: clientIp(req), userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null });
     res.status(201).json({ acceptance });
   } catch (x) { fail(x, res); }
 });
@@ -291,7 +292,7 @@ router.post("/organizations/:organizationId/role-terms/:termsId/accept", require
   if (!o.success || !t.success || !b.success) return void bad(res);
   try {
     res.status(201).json({ acceptance: await acceptRoleTerms(req.auth!.userId, o.data, t.data, b.data.contentSha256,
-      { ip: req.ip ?? null, userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null }) });
+      { ip: clientIp(req), userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null }) });
   } catch (x) { fail(x, res); }
 });
 router.get("/organizations/:organizationId/role-terms/:termsId/document.pdf", requireAuth, async (req: AuthenticatedRequest, res) => {

@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import { respondInternalError } from "../../observability/internalError.js";
 import { checkLimit, recordAttempt } from "../auth/auth.rateLimit.js";
+import { clientIp } from "../../security/clientIp.js";
 import { hashToken } from "../../security/sessionToken.js";
 import {
   existingProfileCreateSchema, experienceSchema, preferencesUpdateSchema, profileUpdateSchema, signupCompleteSchema,
@@ -55,7 +56,7 @@ router.post("/caregiver-signup/request", noStore, async (req: Request, res: Resp
     return;
   }
   const { email, turnstileToken } = parsed.data;
-  const ip = req.ip;
+  const ip = clientIp(req);
   setImmediate(() => { void processSignupRequest(email, turnstileToken, ip); });
 });
 
