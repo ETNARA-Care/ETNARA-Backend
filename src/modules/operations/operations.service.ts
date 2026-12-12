@@ -81,6 +81,13 @@ async function buildOperationsCenter(trx: unknown, organizationId: string): Prom
         WHERE a.shift_id = s.id
           AND a.organization_id = s.organization_id
           AND a.response_status = 'accepted'
+          -- 210 (DUET-A-006): a caregiver who is no longer active does not cover a shift.
+          AND EXISTS (
+            SELECT 1 FROM organization_worker_memberships owm
+            WHERE owm.id = a.organization_worker_membership_id
+              AND owm.organization_id = a.organization_id
+              AND owm.status = 'active'
+          )
       ) accepted,
       EXISTS (
         SELECT 1 FROM verification_events v
