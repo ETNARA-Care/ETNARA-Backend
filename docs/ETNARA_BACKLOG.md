@@ -2,6 +2,11 @@
 
 ## In Progress
 
+### DUET-B004-MFA — Segundo factor para plataforma y administración de agencia (auditoría Duet)
+- Rama claude/duet-b004-mfa-login, migración 199, PR en borrador. Frontend: ETNARAMVP rama claude/duet-b004-mfa-login.
+- Hecho: TOTP + códigos de recuperación, bloqueo persistente por cuenta del código, login de tiempo constante (A-001), rehash (A-005).
+- Pendiente: decisión de Rafa (alcance SUPERVISOR, despliegue frontend primero, procedimiento de restablecimiento), fusión coordinada con el PR #344.
+
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
 - Alcance propuesto: una foto opcional en Perfil → Datos; cambiar/borrar; incluida en «Descargar mis datos»; privada (solo su dueña). Compartirla con organizaciones requeriría aprobación aparte y consentimiento, como la Wallet.

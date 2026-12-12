@@ -1,5 +1,13 @@
 # ETNARA Agent State
 
+## 2026-12-12 — DUET-B-004 · segundo factor (TOTP) y login de tiempo constante (rama claude/duet-b004-mfa-login, PR en borrador)
+
+- Pedido por Rafa («Inicia correcciones», auditoría integral Duet). Sin merge, despliegue, Railway, Cloudflare ni Hetzner.
+- Migración 199 (user_mfa, mfa_recovery_codes, mfa_challenges, RLS forzada). Login con contraseña correcta → desafío de 5 min (nunca sesión) para cuentas con segundo factor o, con MFA_ENFORCEMENT=on, para plataforma y ORGANIZATION_ADMIN. Bloqueo por cuenta del código en PostgreSQL (5 fallos, 15 min, ×2 hasta 24 h). 10 códigos de recuperación. Secreto AES-256-GCM (MFA_ENCRYPTION_KEY).
+- A-001 (hash ficticio real), A-005 (rehash tras login). A-002/B-003 quedan en el PR #344; conflicto trivial en auth.routes.ts, env.ts y app.ts (resolución probada: 1115/1115 y verificador 16/16).
+- Pruebas: suite 1058/1058; scripts/verifyMfaLogin.ts 16/16 con relleno de 10.500 peticiones. Detalle: docs/security/mfa-b004-second-factor.md.
+- Siguiente paso: decisión de Rafa sobre alcance (SUPERVISOR), orden de despliegue y procedimiento de restablecimiento.
+
 ## 2026-12-08 — 196 · ningún consentimiento sin documento publicado (rama claude/196-legales-publicados, sobre la 195)
 
 - Pedido por Rafa: no completar el registro ni aceptar consentimientos si el documento legal no está publicado. 196 añade published_url (https) a caregiver_legal_document_versions y el CHECK «aprobada ⇒ publicada»; como TODA aceptación exige la versión vigente aprobada, ninguna puede aceptarse sin documento publicado (registro, alta desde cuenta, novedades, cartera). app_caregiver_approved_legal_url(kind) da la dirección; las rutas legal-versions la devuelven (termsUrl, privacyUrl, marketingUrl).

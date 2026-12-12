@@ -180,7 +180,8 @@ async function main() {
     const after = await login(agencyAdmin.email, password);
     challenges.push(String(after.body.challengeToken ?? ""));
     check("M7 DUET-B-004 chain: after locking the agency administrator and padding from many IP addresses, the right password still ends WITHOUT a session (challenge only)",
-      !after.body.token && ((after.status === 200 && after.body.mfaRequired === true) || (PADDING_IPS === 0 && after.status === 429)),
+      // 200 + challenge (padding cleared the in-memory lock) or 429 (a limiter that padding cannot clear, PR #344).
+      !after.body.token && ((after.status === 200 && after.body.mfaRequired === true) || after.status === 429),
       `lock=${lockSt.join(",")} padding=${padding} final=${after.status} mfa=${after.body.mfa} token=${after.body.token ? "ISSUED" : "none"} (before: token issued)`);
 
     // ------------------------------------------------------------ M8 persistent per-account lock on the code step
