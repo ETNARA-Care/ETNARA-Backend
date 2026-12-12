@@ -32,7 +32,7 @@ const MAX_TRUSTED = 50_000;
 const SEP = "\u001f";
 
 export const LOGIN_LIMITS = { perIp: 50, perAccountAndIp: 5, perAccount: 10 } as const;
-export const RESET_REQUEST_LIMITS = { perIp: 20, perAddressAndIp: 3, perAddress: 10 } as const;
+export const RESET_REQUEST_LIMITS = { perIp: 20, perAddressAndIp: 5, perAddress: 10 } as const;
 export const RESET_CONFIRM_LIMITS = { perIp: 20, perToken: 5 } as const;
 
 const buckets = new Map<string, number[]>();
