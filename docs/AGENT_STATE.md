@@ -4,9 +4,11 @@
 
 - Pedido por Rafa («Inicia correcciones», auditoría integral Duet). Sin merge, despliegue, Railway, Cloudflare ni Hetzner.
 - Migración 199 (user_mfa, mfa_recovery_codes, mfa_challenges, RLS forzada). Login con contraseña correcta → desafío de 5 min (nunca sesión) para cuentas con segundo factor o, con MFA_ENFORCEMENT=on, para plataforma y ORGANIZATION_ADMIN. Bloqueo por cuenta del código en PostgreSQL (5 fallos, 15 min, ×2 hasta 24 h). 10 códigos de recuperación. Secreto AES-256-GCM (MFA_ENCRYPTION_KEY).
-- A-001 (hash ficticio real), A-005 (rehash tras login). A-002/B-003 quedan en el PR #344; conflicto trivial en auth.routes.ts, env.ts y app.ts (resolución probada: 1115/1115 y verificador 16/16).
-- Pruebas: suite 1058/1058; scripts/verifyMfaLogin.ts 16/16 con relleno de 10.500 peticiones. Detalle: docs/security/mfa-b004-second-factor.md.
-- Siguiente paso: decisión de Rafa sobre alcance (SUPERVISOR), orden de despliegue y procedimiento de restablecimiento.
+- A-001 (hash ficticio real), A-005 (rehash tras login). A-002/B-003 los corrige el PR #344, que esta rama incluye por merge desde el 12-12 (B-004 se cierra solo con ambos desplegados y MFA_ENFORCEMENT=on).
+- Prueba del correo antes de añadir una app (verificación A, O-1); avisos por correo; IP en las sesiones del segundo factor; cambio de app con un código de recuperación (teléfono perdido, sin SQL).
+- Pruebas: suite 1119/1119; scripts/verifyMfaLogin.ts 21/21 con relleno de 10.500 peticiones. Detalle, orden de despliegue y procedimiento de desbloqueo: docs/security/mfa-b004-second-factor.md.
+- Supervisores: opcional (decisión de Rafa, 12-12). Siguiente paso: nueva verificación del auditor A y aprobación de Rafa.
+
 ## 2026-12-12 — Cloudflare Fase 0 · H13, H14, H17, H18, H19, H20 (rama claude/cf-fase0-borde-ip-limites, PR en revisión)
 
 - Autorizado por Rafa (12 dic, 16:14 UTC): desarrollo y pruebas aisladas de la Fase 0 de la auditoría de Cloudflare. Sin merge, despliegue, variables de Railway, DNS ni Cloudflare. Seguimiento: registro maestro de seguridad (CF-H13…CF-H20).

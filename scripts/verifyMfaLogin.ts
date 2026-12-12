@@ -332,6 +332,56 @@ async function main() {
     check("M14 DUET-A-005: a hash with old parameters (N=4096) is upgraded to N=16384 at the next correct login, and the person keeps logging in",
       before.includes("N=4096") && afterHash.startsWith("scrypt$N=16384,r=8,p=1$") && !!l1.body.token && !!l2.body.token, `${before.split("$")[1]} → ${afterHash.split("$")[1]}`);
 
+    // ------------------------------------------------------------ M20 verification A v2: sessions opened by the second factor keep the client IP
+    // Same rule as /auth/login (PR #344, src/security/clientIp.ts): the right-most public address in X-Forwarded-For.
+    resetLimitsForTests();
+    const ipVerify = "203.0.113.71";
+    const pIp = await login(central.email, password, ipVerify);
+    const vIp = await call("POST", "/auth/mfa/verify", { challengeToken: pIp.body.challengeToken, code: await freshCode(start.body.secret, currentStep()) }, { ip: ipVerify });
+    const lastSession = async (userId: string) => (await q<{ ip: string | null }>(`SELECT host(ip_address) AS ip FROM sessions WHERE user_id=$1 ORDER BY created_at DESC LIMIT 1`, [userId])).rows[0]?.ip ?? null;
+    const verifyIp = await lastSession(central.userId);
+    const nullIps = (await q<{ total: number; missing: number }>(`SELECT count(*)::int AS total, count(*) FILTER (WHERE ip_address IS NULL)::int AS missing FROM sessions WHERE user_id = ANY($1)`, [[central.userId, agencyAdmin.userId, worker.userId]])).rows[0];
+    check("M20 sessions opened by the second factor (verify, forced enrollment, voluntary login with code) store the client IP like /auth/login; none is stored without it",
+      vIp.status === 200 && verifyIp === ipVerify && nullIps.total > 0 && nullIps.missing === 0,
+      `verify=${vIp.status} ip=${verifyIp} sessions=${nullIps.total} withoutIp=${nullIps.missing}`);
+
+    // ------------------------------------------------------------ M21 lost phone, recovery codes at hand: replace the app without support or SQL
+    resetLimitsForTests();
+    const adminSecret = String(ownStart2.body.secret ?? "");
+    const adminRecovery = (ownConfirm.body.recoveryCodes as string[] | undefined) ?? [];
+    const ipReplace = "203.0.113.72";
+    // A session of the owner opened before (a new password login cancels earlier challenges).
+    const sessForSelf = (await call("POST", "/auth/mfa/verify", { challengeToken: (await login(agencyAdmin.email, password)).body.challengeToken, recoveryCode: adminRecovery[1] })).body.token as string | undefined;
+    const lost = await login(agencyAdmin.email, password, ipReplace);
+    challenges.push(String(lost.body.challengeToken ?? ""));
+    const badRc = await call("POST", "/auth/mfa/replace/start", { challengeToken: lost.body.challengeToken, recoveryCode: "AAAAA-BBBBB" }, { ip: ipReplace });
+    const repStart = await call("POST", "/auth/mfa/replace/start", { challengeToken: lost.body.challengeToken, recoveryCode: adminRecovery[0] }, { ip: ipReplace });
+    secrets.push(String(repStart.body.secret ?? ""));
+    const repEmail = lastEmailCode(agencyAdmin.email);
+    const stillOld = (await q<{ same: boolean; pending: boolean }>(`SELECT secret_sealed IS NOT NULL AND enabled_at IS NOT NULL AS same, pending_secret_sealed IS NOT NULL AS pending FROM user_mfa WHERE user_id=$1`, [agencyAdmin.userId])).rows[0];
+    const viaEnroll = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? ""), emailCode: repEmail }, { ip: ipReplace });
+    const viaSelf = await call("POST", "/me/mfa/enroll/confirm", { code: totpAt(repStart.body.secret ?? ""), emailCode: repEmail }, { token: sessForSelf });
+    const repNoEmail = await call("POST", "/auth/mfa/replace/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? "") }, { ip: ipReplace });
+    const repStep = currentStep();
+    const repConfirm = await call("POST", "/auth/mfa/replace/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? ""), emailCode: repEmail }, { ip: ipReplace });
+    const newRecovery = (repConfirm.body.recoveryCodes as string[] | undefined) ?? [];
+    recovery.push(...newRecovery);
+    const replaceIp = await lastSession(agencyAdmin.userId);
+    resetLimitsForTests();
+    const oldRcLogin = await login(agencyAdmin.email, password);
+    const oldRc = await call("POST", "/auth/mfa/verify", { challengeToken: oldRcLogin.body.challengeToken, recoveryCode: adminRecovery[2] });
+    const oldAppLogin = await login(agencyAdmin.email, password);
+    const oldApp = await call("POST", "/auth/mfa/verify", { challengeToken: oldAppLogin.body.challengeToken, code: await freshCode(adminSecret, repStep) });
+    const newAppLogin = await login(agencyAdmin.email, password);
+    const newApp = await call("POST", "/auth/mfa/verify", { challengeToken: newAppLogin.body.challengeToken, code: await freshCode(repStart.body.secret ?? "", repStep) });
+    const replacedNotice = mailsTo(agencyAdmin.email, "replaced");
+    check("M21 lost phone: after the password, one recovery code + the emailed code + a code from the new app replace the app (wrong recovery code → 401; the old app works until confirm; the forced-enrollment and own-account routes refuse it; no email code → 400); the old app and the old recovery codes stop working, 10 new ones are issued, a notice goes to the account, the session keeps the IP",
+      badRc.status === 401 && repStart.status === 200 && /^\d{8}$/.test(repEmail) && stillOld?.same === true && stillOld.pending === true
+        && viaEnroll.status === 401 && viaSelf.status === 409 && repNoEmail.status === 400
+        && repConfirm.status === 200 && !!repConfirm.body.token && newRecovery.length === 10 && replaceIp === ipReplace
+        && oldRc.status === 401 && oldApp.status === 401 && newApp.status === 200 && replacedNotice.length === 1,
+      `badRc=${badRc.status} start=${repStart.status} oldStillActive=${stillOld?.same} viaEnroll=${viaEnroll.status} viaSelf=${viaSelf.status} noEmail=${repNoEmail.status} confirm=${repConfirm.status}${repConfirm.body.error ? `(${repConfirm.body.error})` : ""} newCodes=${newRecovery.length} ip=${replaceIp} oldRecovery=${oldRc.status} oldApp=${oldApp.status} newApp=${newApp.status} notices=${replacedNotice.length}`);
+
     // ------------------------------------------------------------ M15 disabled account and logs
     const dis = await login(disabled.email, password);
     check("M15 a disabled account with the right password → 401 with no challenge", dis.status === 401 && !dis.body.challengeToken, `${dis.status}`);

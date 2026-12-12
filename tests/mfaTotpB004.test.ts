@@ -116,6 +116,33 @@ describe("login and routes (source checks)", () => {
     const mailer = readFileSync("src/modules/auth/mfaMailer.ts", "utf8");
     expect(mailer).toMatch(/MFA_EMAIL_TRANSPORT === "capture"[\s\S]*NODE_ENV === "production"[\s\S]*throw new Error/);
   });
+
+  it("verification A v2: every session the second factor opens stores the client IP, like /auth/login", () => {
+    expect(mfaRoutes).toMatch(/import \{ storableClientIp \} from "\.\.\/\.\.\/security\/clientIp\.js"/);
+    for (const fn of ["verifyLoginChallenge", "confirmEnrollmentFromChallenge", "confirmReplacementFromChallenge"]) {
+      const call = mfaRoutes.slice(mfaRoutes.indexOf(`await ${fn}(`));
+      expect(call.slice(0, call.indexOf(";"))).toMatch(/\{ ipAddress: storableClientIp\(req\) \}\)$/);
+    }
+    // In the service, every createSession call passes the meta it received.
+    const sessions = mfa.match(/createSession\([^)]*\)/g) ?? [];
+    expect(sessions.length).toBe(3);
+    for (const c of sessions) expect(c).toMatch(/createSession\(challenge\.user_id, meta\)/);
+  });
+
+  it("lost phone: replacing the app needs the login challenge, a recovery code, the emailed code and the new app; other routes refuse it", () => {
+    expect(mfaRoutes).toMatch(/replaceStartSchema = z\.object\(\{ challengeToken, recoveryCode \}\)\.strict\(\)/);
+    expect(mfaRoutes).toMatch(/"\/auth\/mfa\/replace\/confirm"[\s\S]*challengeEnrollSchema/);
+    const start = mfa.slice(mfa.indexOf("export async function startReplacementFromChallenge"), mfa.indexOf("export async function confirmReplacementFromChallenge"));
+    expect(start).toMatch(/resolveChallenge\(rawToken, "verify"\)/);
+    expect(start.indexOf("checkProof(trx, row, { recoveryCode })")).toBeLessThan(start.indexOf("beginEnrollment(trx, challenge.user_id, { replace: true })"));
+    expect(start).toMatch(/recordFailure\(trx, row\)/);
+    const finish = mfa.slice(mfa.indexOf("async function finishEnrollment"), mfa.indexOf("/** Forced enrollment during login"));
+    expect(finish).toMatch(/row\.enabled_at && !opts\.replace[\s\S]*MFA_ALREADY_ENABLED/);
+    expect(mfa).toMatch(/finishEnrollment\(trx, challenge\.user_id, code, emailCode, \{ replace: true \}\)/);
+    expect(mfa).toMatch(/notifyMfaChange\(challenge\.user_id, "replaced"\)/);
+    // Forced enrollment and own-account enrollment never pass replace.
+    expect(mfa.match(/\{ replace: true \}/g)?.length).toBe(2);
+  });
 });
 
 describe("second-factor emails", () => {
@@ -124,9 +151,9 @@ describe("second-factor emails", () => {
     expect(code.text).toContain("01234567");
     expect(code.html).toContain("01234567");
     expect(code.text).toMatch(/Si no fuiste tú, cambia tu contraseña/);
-    for (const kind of ["enabled", "disabled"] as const) {
+    for (const kind of ["enabled", "replaced", "disabled"] as const) {
       const n = renderMfaAccountEmail({ kind });
-      expect(n.text).toMatch(kind === "enabled" ? /se activó/ : /se desactivó/);
+      expect(n.text).toMatch(kind === "enabled" ? /se activó/ : kind === "replaced" ? /se cambió la app/ : /se desactivó/);
       expect(n.text).not.toMatch(/\d{6,}/);
     }
   });

@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { checkLimit, recordAttempt } from "./auth.rateLimit.js";
+import { storableClientIp } from "../../security/clientIp.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import {
   MfaChallengeInvalidError,
@@ -16,7 +17,9 @@ import {
   mfaStatus,
   regenerateRecoveryCodes,
   startEnrollmentForSelf,
+  confirmReplacementFromChallenge,
   startEnrollmentFromChallenge,
+  startReplacementFromChallenge,
   verifyLoginChallenge,
 } from "./mfa.service.js";
 
@@ -27,6 +30,9 @@ import {
  *   POST /auth/mfa/verify          { challengeToken, code } | { challengeToken, recoveryCode }
  *   POST /auth/mfa/enroll/start    { challengeToken }          -> { secret, otpauthUri, emailCodeSentTo }
  *   POST /auth/mfa/enroll/confirm  { challengeToken, code, emailCode } -> session + recoveryCodes (shown once)
+ *   POST /auth/mfa/replace/start   { challengeToken, recoveryCode } -> { secret, otpauthUri, emailCodeSentTo }
+ *   POST /auth/mfa/replace/confirm { challengeToken, code, emailCode } -> session + new recoveryCodes
+ *     (lost phone: replace the app with one recovery code + the emailed code + the new app)
  * Own account (session):
  *   GET  /me/mfa
  *   POST /me/mfa/enroll/start      { password }                -> { secret, otpauthUri, emailCodeSentTo }
@@ -40,8 +46,8 @@ import {
  * The real brake against guessing codes is the per-account lock in PostgreSQL (mfa.service);
  * the in-memory per-IP limiter here only slows a single source down.
  *
- * Sessions created here do not record the client IP yet: once PR #344 (storableClientIp) is
- * merged, pass { ipAddress: storableClientIp(req) } to the service calls below.
+ * Sessions created here record the client IP from src/security/clientIp.ts (PR #344), the same
+ * way /auth/login does; never the Express request IP (tests/noReqIp.test.ts).
  */
 
 const router = Router();
@@ -56,6 +62,7 @@ const verifySchema = z.union([
   z.object({ challengeToken, recoveryCode }).strict(),
 ]);
 const challengeOnlySchema = z.object({ challengeToken }).strict();
+const replaceStartSchema = z.object({ challengeToken, recoveryCode }).strict();
 const challengeEnrollSchema = z.object({ challengeToken, code: totpCode, emailCode }).strict();
 const selfEnrollSchema = z.object({ code: totpCode, emailCode }).strict();
 const passwordSchema = z.object({ password: z.string().min(1).max(256) }).strict();
@@ -103,7 +110,7 @@ router.post("/auth/mfa/verify", async (req: Request, res: Response) => {
   if (!checkLimit(req, res)) return;
   try {
     const proof = "code" in parsed.data ? { code: parsed.data.code } : { recoveryCode: parsed.data.recoveryCode };
-    const result = await verifyLoginChallenge(parsed.data.challengeToken, proof);
+    const result = await verifyLoginChallenge(parsed.data.challengeToken, proof, { ipAddress: storableClientIp(req) });
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json({ ...sessionJson(result), recoveryCodesRemaining: result.recoveryCodesRemaining });
   } catch (err) {
@@ -129,7 +136,33 @@ router.post("/auth/mfa/enroll/confirm", async (req: Request, res: Response) => {
   if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   if (!checkLimit(req, res)) return;
   try {
-    const result = await confirmEnrollmentFromChallenge(parsed.data.challengeToken, parsed.data.code, parsed.data.emailCode);
+    const result = await confirmEnrollmentFromChallenge(parsed.data.challengeToken, parsed.data.code, parsed.data.emailCode, { ipAddress: storableClientIp(req) });
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({ ...sessionJson(result), recoveryCodes: result.recoveryCodes });
+  } catch (err) {
+    sendMfaError(res, err, req);
+  }
+});
+
+router.post("/auth/mfa/replace/start", async (req: Request, res: Response) => {
+  const parsed = replaceStartSchema.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  if (!checkLimit(req, res)) return;
+  try {
+    const result = await startReplacementFromChallenge(parsed.data.challengeToken, parsed.data.recoveryCode);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(result);
+  } catch (err) {
+    sendMfaError(res, err, req);
+  }
+});
+
+router.post("/auth/mfa/replace/confirm", async (req: Request, res: Response) => {
+  const parsed = challengeEnrollSchema.safeParse(req.body);
+  if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  if (!checkLimit(req, res)) return;
+  try {
+    const result = await confirmReplacementFromChallenge(parsed.data.challengeToken, parsed.data.code, parsed.data.emailCode, { ipAddress: storableClientIp(req) });
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json({ ...sessionJson(result), recoveryCodes: result.recoveryCodes });
   } catch (err) {

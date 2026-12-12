@@ -266,7 +266,7 @@ export async function sendCaregiverCredentialExpiryEmail(
  * DUET-B-004 (verificación A, O-1): correos del segundo factor. Solo textos fijos y, en el
  * primero, el código de un solo uso; nunca el secreto de la app ni códigos de recuperación.
  */
-export type MfaAccountEmail = { kind: "email_code"; code: string; minutes: number } | { kind: "enabled" } | { kind: "disabled" };
+export type MfaAccountEmail = { kind: "email_code"; code: string; minutes: number } | { kind: "enabled" } | { kind: "replaced" } | { kind: "disabled" };
 
 export function renderMfaAccountEmail(mail: MfaAccountEmail, senderName = "ETNARA Care"): { subject: string; html: string; text: string } {
   const warn = "Si no fuiste tú, cambia tu contraseña de inmediato y avisa a soporte. Nadie de ETNARA te pedirá este código.";
@@ -278,12 +278,15 @@ export function renderMfaAccountEmail(mail: MfaAccountEmail, senderName = "ETNAR
       `<p>Vence en ${mail.minutes} minutos y solo sirve una vez.</p><p>${escapeHtml(warn)}</p>`);
     return { subject: `Tu código para activar la verificación en dos pasos en ${senderName}`, html, text };
   }
-  const what = mail.kind === "enabled" ? "se activó" : "se desactivó";
+  const what = mail.kind === "enabled" ? "se activó" : mail.kind === "replaced" ? "se cambió la app de" : "se desactivó";
   const text = `En tu cuenta de ${senderName} ${what} la verificación en dos pasos (app autenticadora). ${warn.replace(" Nadie de ETNARA te pedirá este código.", "")}`;
   const html = caregiverEmailShellFor(senderName,
     `<p>En tu cuenta ${what} la verificación en dos pasos (app autenticadora).</p>` +
     `<p>Si fuiste tú, no tienes que hacer nada.</p><p>${escapeHtml(warn.replace(" Nadie de ETNARA te pedirá este código.", ""))}</p>`);
-  return { subject: mail.kind === "enabled" ? `Se activó la verificación en dos pasos en ${senderName}` : `Se desactivó la verificación en dos pasos en ${senderName}`, html, text };
+  const subject = mail.kind === "enabled" ? `Se activó la verificación en dos pasos en ${senderName}`
+    : mail.kind === "replaced" ? `Se cambió la app de verificación en dos pasos en ${senderName}`
+    : `Se desactivó la verificación en dos pasos en ${senderName}`;
+  return { subject, html, text };
 }
 
 function caregiverEmailShellFor(senderName: string, body: string): string {

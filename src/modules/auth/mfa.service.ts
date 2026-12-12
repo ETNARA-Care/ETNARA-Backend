@@ -243,7 +243,7 @@ function emailCodeOpen(row: MfaRow): boolean {
 }
 
 /** Best-effort notice after a committed change; never fails the request and never logs the address. */
-async function notifyMfaChange(userId: string, kind: "enabled" | "disabled"): Promise<void> {
+async function notifyMfaChange(userId: string, kind: "enabled" | "replaced" | "disabled"): Promise<void> {
   try {
     const email = await withUserContext(userId, (trx) => accountEmail(trx, userId));
     if (email) await sendMfaMail(email, { kind });
@@ -357,10 +357,11 @@ export interface EnrollmentStart { secret: string; otpauthUri: string; emailCode
  * 60 s of the last email no new one is sent: the code already sent stays valid.
  * Throws (and the transaction rolls back) if the email cannot be sent.
  */
-async function beginEnrollment(trx: Trx, userId: string): Promise<EnrollmentStart> {
+async function beginEnrollment(trx: Trx, userId: string, opts: { replace?: boolean } = {}): Promise<EnrollmentStart> {
   const key = requireKey();
   const row = await ensureMfaRow(trx, userId);
-  if (row.enabled_at) throw new MfaStateError("MFA_ALREADY_ENABLED");
+  if (row.enabled_at && !opts.replace) throw new MfaStateError("MFA_ALREADY_ENABLED");
+  if (!row.enabled_at && opts.replace) throw new MfaStateError("MFA_NOT_ENABLED");
   const wait = secondsLocked(row);
   if (wait > 0) throw new MfaLockedError(wait);
   const email = await accountEmail(trx, userId);
@@ -387,10 +388,14 @@ async function beginEnrollment(trx: Trx, userId: string): Promise<EnrollmentStar
 }
 
 /** Confirms the pending secret with the email code and a first app code. Returns the recovery codes (shown once). */
-async function finishEnrollment(trx: Trx, userId: string, code: string, emailCode: string): Promise<StepOutcome<string[]>> {
+async function finishEnrollment(trx: Trx, userId: string, code: string, emailCode: string, opts: { replace?: boolean } = {}): Promise<StepOutcome<string[]>> {
   const key = requireKey();
   const row = await lockedMfaRow(trx, userId);
-  if (!row || row.enabled_at) return { ok: false, error: new MfaStateError(row?.enabled_at ? "MFA_ALREADY_ENABLED" : "MFA_ENROLLMENT_NOT_STARTED") };
+  if (!row) return { ok: false, error: new MfaStateError("MFA_ENROLLMENT_NOT_STARTED") };
+  // A pending secret on an account that already has an app is a replacement: it can only be
+  // confirmed through the replacement route (password + recovery code + mailbox + new app).
+  if (row.enabled_at && !opts.replace) return { ok: false, error: new MfaStateError("MFA_ALREADY_ENABLED") };
+  if (!row.enabled_at && opts.replace) return { ok: false, error: new MfaStateError("MFA_NOT_ENABLED") };
   const wait = secondsLocked(row);
   if (wait > 0) return { ok: false, error: new MfaLockedError(wait) };
   if (!row.pending_secret_sealed || !row.pending_created_at
@@ -419,7 +424,7 @@ async function finishEnrollment(trx: Trx, userId: string, code: string, emailCod
         updated_at = now()
     WHERE user_id = ${userId}
   `.execute(trx);
-  console.info("MFA enabled for an account");
+  console.info(opts.replace ? "MFA app replaced for an account" : "MFA enabled for an account");
   return { ok: true, value: await issueRecoveryCodes(trx, userId) };
 }
 
@@ -447,6 +452,56 @@ export async function confirmEnrollmentFromChallenge(rawToken: string, code: str
     return result;
   });
   await notifyMfaChange(challenge.user_id, "enabled");
+  return { ...(await createSession(challenge.user_id, meta)), recoveryCodes };
+}
+
+/**
+ * Lost phone, still has recovery codes (procedure in docs/security/mfa-b004-second-factor.md):
+ * from the login challenge (so the password was already right), one recovery code starts
+ * replacing the app. The current app keeps working until the new one is confirmed with the
+ * emailed code and a first code from the new app. Confirming replaces every recovery code.
+ * No database access and no support needed.
+ */
+export async function startReplacementFromChallenge(rawToken: string, recoveryCode: string): Promise<EnrollmentStart> {
+  const challenge = await resolveChallenge(rawToken, "verify");
+  return inUserTransaction(challenge.user_id, async (trx): Promise<StepOutcome<EnrollmentStart>> => {
+    const row = await lockedMfaRow(trx, challenge.user_id);
+    if (!row?.enabled_at || !(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
+    const wait = secondsLocked(row);
+    if (wait > 0) return { ok: false, error: new MfaLockedError(wait) };
+    const claimed = await sql<{ id: string }>`
+      UPDATE mfa_challenges SET attempts = attempts + 1
+      WHERE id = ${challenge.id} AND consumed_at IS NULL AND attempts < ${MFA_CHALLENGE_MAX_ATTEMPTS} AND expires_at > now()
+      RETURNING id
+    `.execute(trx);
+    if (claimed.rows.length !== 1) return { ok: false, error: new MfaChallengeInvalidError() };
+    const step = await checkProof(trx, row, { recoveryCode });
+    if (step === false) {
+      await recordFailure(trx, row);
+      return { ok: false, error: new MfaCodeInvalidError() };
+    }
+    await recordSuccess(trx, row.user_id, null);
+    console.warn("MFA recovery code used to start replacing the app");
+    // If the email cannot be sent this throws and everything above rolls back (the recovery code stays unused).
+    return { ok: true, value: await beginEnrollment(trx, challenge.user_id, { replace: true }) };
+  });
+}
+
+export async function confirmReplacementFromChallenge(rawToken: string, code: string, emailCode: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
+  const challenge = await resolveChallenge(rawToken, "verify");
+  const recoveryCodes = await inUserTransaction(challenge.user_id, async (trx) => {
+    if (!(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
+    const claimed = await sql<{ id: string }>`
+      UPDATE mfa_challenges SET attempts = attempts + 1
+      WHERE id = ${challenge.id} AND consumed_at IS NULL AND attempts < ${MFA_CHALLENGE_MAX_ATTEMPTS} AND expires_at > now()
+      RETURNING id
+    `.execute(trx);
+    if (claimed.rows.length !== 1) return { ok: false, error: new MfaChallengeInvalidError() };
+    const result = await finishEnrollment(trx, challenge.user_id, code, emailCode, { replace: true });
+    if (result.ok) await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE id = ${challenge.id}`.execute(trx);
+    return result;
+  });
+  await notifyMfaChange(challenge.user_id, "replaced");
   return { ...(await createSession(challenge.user_id, meta)), recoveryCodes };
 }
 
