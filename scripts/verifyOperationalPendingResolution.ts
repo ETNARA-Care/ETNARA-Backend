@@ -337,8 +337,13 @@ async function main() {
     check("C7 No se puede repetir la corrección (409)", corrAgain.status === 409, corrAgain.raw);
 
     // Existing supervisor override keeps working (now audited).
-    const ov = await call("POST", `${P}/shifts/${ongoing}/verification/supervisor-override`, admin.token, { organizationWorkerMembershipId: cg2.owm, eventType: "check_in", reason: "Corrección administrativa auditada de prueba" });
-    check("C8 La corrección administrativa existente sigue disponible y ahora queda en audit_log", ov.status === 201 && (await audits("VERIFICATION_OVERRIDE_RECORDED", ongoing)) === 1, ov.raw);
+    // 8-dic-2026: antes esta comprobación usaba cg2, que NO está asignada al turno (ver C1), y aceptaba el 201: la prueba
+    // fijaba como correcto el fallo de la corrección sin asignación. Ahora la corrección es para la cuidadora asignada,
+    // y la de cg2 debe rechazarse sin dejar evidencia.
+    const ovUnassigned = await call("POST", `${P}/shifts/${ongoing}/verification/supervisor-override`, admin.token, { organizationWorkerMembershipId: cg2.owm, eventType: "check_in", reason: "Corrección administrativa sin asignación" });
+    const ov = await call("POST", `${P}/shifts/${ongoing}/verification/supervisor-override`, admin.token, { organizationWorkerMembershipId: owm, eventType: "check_in", reason: "Corrección administrativa auditada de prueba" });
+    check("C8 La corrección administrativa existente sigue disponible para la cuidadora asignada y queda en audit_log; para una cuidadora sin asignación, 409",
+      ovUnassigned.status === 409 && ovUnassigned.body.error === "OVERRIDE_REQUIRES_ACCEPTED_ASSIGNMENT" && ov.status === 201 && (await audits("VERIFICATION_OVERRIDE_RECORDED", ongoing)) === 1, `${ovUnassigned.raw} ${ov.raw}`);
 
     // ================================================================= D. A shift in progress is unaffected
     const inProgress = await shift(-0.25, 2, owm);

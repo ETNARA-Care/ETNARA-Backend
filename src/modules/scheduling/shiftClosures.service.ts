@@ -276,11 +276,14 @@ export async function recordOmittedVisitCorrection(
     if (punchMode?.on === true) throw new ShiftClosureError("RESIDENTIAL_USE_PUNCHES", 409);
     if (await readClosure(trx, organizationId, shiftId)) throw new ShiftClosureError("SHIFT_CLOSED_WITHOUT_SERVICE", 409);
     const membershipId = input.organizationWorkerMembershipId;
-    const accepted = (await sql<{ ok: boolean }>`
-      SELECT EXISTS (SELECT 1 FROM assignments WHERE shift_id = ${shiftId} AND organization_id = ${organizationId}
-        AND organization_worker_membership_id = ${membershipId} AND response_status = 'accepted') AS ok
+    // FOR UPDATE: a concurrent removal or decline of this assignment waits; if it committed first,
+    // the row is gone or no longer accepted and the correction is refused (no orphan evidence).
+    const accepted = (await sql<{ id: string }>`
+      SELECT id FROM assignments WHERE shift_id = ${shiftId} AND organization_id = ${organizationId}
+        AND organization_worker_membership_id = ${membershipId} AND response_status = 'accepted'
+      LIMIT 1 FOR UPDATE
     `.execute(trx)).rows[0];
-    if (!accepted?.ok) throw new ShiftClosureError("NO_ACCEPTED_ASSIGNMENT", 409);
+    if (!accepted) throw new ShiftClosureError("NO_ACCEPTED_ASSIGNMENT", 409);
     const already = (await sql<{ ok: boolean }>`
       SELECT EXISTS (SELECT 1 FROM verification_events WHERE shift_id = ${shiftId} AND organization_id = ${organizationId}
         AND organization_worker_membership_id = ${membershipId} AND event_type = 'check_in') AS ok

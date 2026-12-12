@@ -118,6 +118,22 @@ export class NotOrgManagerError extends Error {
   }
 }
 
+/**
+ * A supervisor correction that would record service evidence without a valid relation between
+ * the caregiver and the shift. The code is the API error (always 409: the request is well formed,
+ * the state does not allow it).
+ */
+export type SupervisorOverrideRefusal =
+  | "OVERRIDE_REQUIRES_ACCEPTED_ASSIGNMENT"
+  | "OVERRIDE_CAREGIVER_NOT_ACTIVE"
+  | "SHIFT_CLOSED_WITHOUT_SERVICE";
+export class SupervisorOverrideRefusedError extends Error {
+  constructor(public readonly code: SupervisorOverrideRefusal) {
+    super(code);
+    this.name = "SupervisorOverrideRefusedError";
+  }
+}
+
 const uuidSchema = z.string().uuid();
 function assertUuid(value: string, label: string): void {
   if (!uuidSchema.safeParse(value).success) {
@@ -627,24 +643,56 @@ export async function supervisorOverrideCheckEvent(
     const managerCheck = await sql<{ exists: boolean }>`SELECT app_is_org_manager() as exists`.execute(trx);
     if (!managerCheck.rows[0]?.exists) throw new NotOrgManagerError();
 
-    const membershipRow = await sql<{ id: string }>`
-      SELECT id FROM organization_worker_memberships
+    const membershipRow = await sql<{ id: string; status: string }>`
+      SELECT id, status FROM organization_worker_memberships
       WHERE id = ${input.organizationWorkerMembershipId} AND organization_id = ${organizationId}
       LIMIT 1
     `.execute(trx);
-    if (!membershipRow.rows[0]) throw new NoAssignmentError();
+    const membership = membershipRow.rows[0];
+    if (!membership) throw new NoAssignmentError();
 
     const shiftRow = await sql<{ id: string; status: string }>`
       SELECT id, status FROM shifts WHERE id = ${shiftId} AND organization_id = ${organizationId} LIMIT 1
     `.execute(trx);
-    if (!shiftRow.rows[0]) throw new ShiftNotFoundError();
+    const shift = shiftRow.rows[0];
+    if (!shift) throw new ShiftNotFoundError();
 
-    if (input.eventType === "check_in") await assertNotResidentialPunchMode(trx, shiftId);
+    // Evidence of service needs a valid relation between this caregiver and this shift: an
+    // ACCEPTED assignment, the same rule as the caregiver's own check-in, the omitted-visit
+    // correction (154) and the timesheet function (058/114). FOR UPDATE: a concurrent removal or
+    // decline of this assignment waits for this transaction, and if it committed first the row is
+    // gone (or no longer accepted) and the correction is refused -- never orphan evidence.
+    const accepted = await sql<{ id: string }>`
+      SELECT id FROM assignments
+      WHERE shift_id = ${shiftId} AND organization_id = ${organizationId}
+        AND organization_worker_membership_id = ${membership.id} AND response_status = 'accepted'
+      LIMIT 1
+      FOR UPDATE
+    `.execute(trx);
+    if (!accepted.rows[0]) throw new SupervisorOverrideRefusedError("OVERRIDE_REQUIRES_ACCEPTED_ASSIGNMENT");
+
+    let activeCheckIn: VerificationEventRow | null = null;
+    if (input.eventType === "check_in") {
+      // Starting a visit: same limits as the caregiver's own «Comenzar», except the verification
+      // method (that is what the correction replaces). A caregiver deactivated in this agency does
+      // not start new visits; a cancelled shift has no service; a shift closed without service is
+      // rectified first (154), never contradicted by a correction; one open visit per caregiver.
+      await assertNotResidentialPunchMode(trx, shiftId);
+      if (membership.status !== "active") throw new SupervisorOverrideRefusedError("OVERRIDE_CAREGIVER_NOT_ACTIVE");
+      if (shift.status === "cancelled") throw new ShiftCancelledError();
+      const closed = await sql<{ ok: boolean }>`
+        SELECT EXISTS (SELECT 1 FROM shift_attention_closures
+          WHERE shift_id = ${shiftId} AND organization_id = ${organizationId} AND rectified_at IS NULL) AS ok
+      `.execute(trx);
+      if (closed.rows[0]?.ok) throw new SupervisorOverrideRefusedError("SHIFT_CLOSED_WITHOUT_SERVICE");
+      if (await findActiveCheckIn(trx, shiftId, membership.id)) throw new AlreadyCheckedInError();
+    } else {
+      // Closing a visit: only an open one. Allowed for a caregiver deactivated since (the agency
+      // closes any visit left open, as in checkOut) -- the accepted assignment is still required.
+      activeCheckIn = await findActiveCheckIn(trx, shiftId, membership.id);
+      if (!activeCheckIn) throw new NoActiveCheckInError();
+    }
     const methodId = await resolveVerificationMethodId(trx, "SUPERVISOR_OVERRIDE");
-
-    const activeCheckIn = input.eventType === "check_out"
-      ? await findActiveCheckIn(trx, shiftId, input.organizationWorkerMembershipId)
-      : null;
 
     const eventResult = await sql<VerificationEventRow>`
       INSERT INTO verification_events (
@@ -662,7 +710,7 @@ export async function supervisorOverrideCheckEvent(
       VALUES (${eventResult.rows[0].id}, ${organizationId}, ${supervisorUserId}, ${input.reason})
     `.execute(trx);
 
-    if (input.eventType === "check_out" && activeCheckIn) {
+    if (activeCheckIn) {
       await recordTimesheetFromCheckout(trx, {
         actorUserId: supervisorUserId,
         organizationId,

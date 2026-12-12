@@ -498,6 +498,25 @@ async function insertManual(trx: Trx, userId: string, organizationId: string, p:
     WHERE s.id = ${p.shiftId} AND s.organization_id = ${organizationId}`.execute(trx);
   if (!s.rows[0]) throw notFound();
   if (s.rows[0].worker_user === userId) throw new AttendanceError("ATTENDANCE_SELF_REVIEW", 403);
+  // A manual punch is evidence of service: it needs the same relation as the person's own punch
+  // (174: an ACCEPTED assignment on a shift that is not cancelled). The membership may have been
+  // deactivated since: a retroactive correction for someone who worked and left stays possible.
+  // FOR UPDATE: a concurrent removal or decline waits, and if it committed first this is refused.
+  // The declared time is not limited here: the allowed window is a pending business decision (8-dic-2026).
+  const rel = await sql<{ shift_status: string; accepted: boolean }>`
+    SELECT s.status::text AS shift_status, (a.id IS NOT NULL) AS accepted
+    FROM shifts s
+    LEFT JOIN LATERAL (
+      SELECT id FROM assignments
+      WHERE shift_id = s.id AND organization_id = s.organization_id
+        AND organization_worker_membership_id = ${p.membershipId} AND response_status = 'accepted'
+      LIMIT 1 FOR UPDATE
+    ) a ON true
+    WHERE s.id = ${p.shiftId} AND s.organization_id = ${organizationId}`.execute(trx);
+  const relation = rel.rows[0];
+  if (!relation) throw notFound();
+  if (relation.shift_status === "cancelled") throw new AttendanceError("ATTENDANCE_SHIFT_CANCELLED", 409);
+  if (!relation.accepted) throw new AttendanceError("ATTENDANCE_REQUIRES_ACCEPTED_ASSIGNMENT", 409);
   const r = await sql<{ id: string }>`
     INSERT INTO attendance_punches (organization_id, location_id, shift_id, organization_worker_membership_id, user_id, punch_type, origin, declared_at,
       effective_at, code_method, code_status, location_status, initial_validation, manual_reason, created_by_user_id)
