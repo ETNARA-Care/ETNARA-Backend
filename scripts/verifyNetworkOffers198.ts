@@ -573,14 +573,36 @@ async function main() {
       const fExpired = await st(oF);
       const fOpen = await call("GET", `/organizations/${N}/network/applications/${aVc}/contact`, tN);
       const fr = [await caregiver("fr1", "Fr Uno"), await caregiver("fr2", "Fr Dos"), await caregiver("fr3", "Fr Tres")];
-      const frs: number[] = []; for (const r of fr) frs.push((await call("POST", `/me/network/offers/${oF}/flags`, await login(r.email), { reason: "ASKS_FOR_MONEY" })).status);
+      const frTok = [await login(fr[0].email), await login(fr[1].email), await login(fr[2].email)];
+      const frs: Json[] = []; for (const t of frTok) { const r = await call("POST", `/me/network/offers/${oF}/flags`, t, { reason: "ASKS_FOR_MONEY" }); frs.push({ s: r.status, b: r.body }); }
+      const fAfterReports = await st(oF);
+      const fStill = await call("GET", `/organizations/${N}/network/applications/${aVc}/contact`, tN);
+      const fQueue = ((await call("GET", "/platform/network/flags?status=PENDING", tC)).body.items ?? []).filter((x: Json) => x.offerId === oF);
+      // Vencida SIN aceptaciones: la denuncia responde exactamente igual (no revela si hay aceptaciones activas).
+      const oE2 = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta vencida sin aceptaciones" }))).body.id as string;
+      await call("POST", `/organizations/${N}/network/offers/${oE2}/publish`, tN, {});
+      await q(`UPDATE network_offers SET expires_at = now() - interval '1 minute' WHERE id = $1`, [oE2]);
+      await networkTickOnce();
+      const e2 = await call("POST", `/me/network/offers/${oE2}/flags`, frTok[0], { reason: "ASKS_FOR_MONEY" });
+      const e2St = await st(oE2);
+      check("F1 (decisión 12-dic). Una oferta vencida se puede denunciar tenga o no aceptaciones activas, con la misma respuesta; las denuncias van a Central y no la retienen solas: la contratación pendiente sigue disponible",
+        fExpired.status === "EXPIRED" && fOpen.status === 200 && frs.every((x) => x.s === 201) && e2.status === 201
+          && JSON.stringify(Object.keys(e2.body).sort()) === JSON.stringify(Object.keys(frs[0].b).sort()) && e2St.status === "EXPIRED"
+          && fAfterReports.status === "EXPIRED" && fStill.status === 200 && fQueue.length === 3,
+        [fExpired, fOpen.status, frs.map((x) => x.s), e2.status, e2St, fAfterReports, fStill.status, fQueue.length]);
+      // Central sí puede retener de inmediato una vencida con aceptación viva; al liberarla vuelve a EXPIRED.
+      const fPause = await call("POST", `/platform/network/offers/${oF}/action`, tC, { action: "PAUSE", reason: "Central revisa denuncias de una vencida (12-dic)" });
       const fHeld = await st(oF);
       const fBlocked = await call("GET", `/organizations/${N}/network/applications/${aVc}/contact`, tN);
-      const fRelease = await call("POST", `/platform/network/offers/${oF}/action`, tC, { action: "RESUME", reason: "Liberar tras revisión (R3-4)" });
+      const fHireBlocked = await call("POST", `/organizations/${N}/network/applications/${aVc}/hire`, tN);
+      await networkTickOnce();
+      const fHeldAfterTick = await st(oF);
+      const fRelease = await call("POST", `/platform/network/offers/${oF}/action`, tC, { action: "RESUME", reason: "Liberar tras revisión (12-dic)" });
       const fAfter = await st(oF);
-      check("F1 (R3-4). Una oferta vencida con una aceptación viva se puede reportar; al umbral queda en retención por reportes y el contacto se bloquea; liberada por Central vuelve a EXPIRED",
-        fExpired.status === "EXPIRED" && fOpen.status === 200 && frs.every((x) => x === 201) && fHeld.status === "PAUSED" && fHeld.paused_reason === "REPORTS"
-          && fBlocked.status === 409 && fRelease.status === 200 && fAfter.status === "EXPIRED", [fExpired, fOpen.status, frs, fHeld, fBlocked.status, fRelease.status, fAfter]);
+      check("F1b. Central retiene de inmediato una vencida con aceptación viva (contacto y contratación bloqueados; la tarea no la libera); al liberarla vuelve a EXPIRED",
+        fPause.status === 200 && fHeld.status === "PAUSED" && fHeld.paused_reason === "CENTRAL" && fBlocked.status === 409 && fHireBlocked.status === 409
+          && fHeldAfterTick.status === "PAUSED" && fRelease.status === 200 && fAfter.status === "EXPIRED",
+        [fPause.status, fHeld, fBlocked.status, fHireBlocked.status, fHeldAfterTick, fRelease.status, fAfter]);
       const oG = (await call("POST", `/organizations/${N}/network/offers`, tN, offerBody({ title: "Oferta pausada por identidad que Central retiene" }))).body.id as string;
       await call("POST", `/organizations/${N}/network/offers/${oG}/publish`, tN, {});
       await q(`UPDATE network_offers SET status = 'PAUSED', paused_reason = 'IDENTITY', paused_at = now() WHERE id = $1`, [oG]);

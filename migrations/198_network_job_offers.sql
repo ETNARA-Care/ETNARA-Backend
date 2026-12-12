@@ -1028,9 +1028,9 @@ BEGIN
   IF NOT public.app_network_email_verified(v_uid) THEN RAISE EXCEPTION 'NETWORK_EMAIL_NOT_VERIFIED' USING ERRCODE = 'P0001'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('network-reporter:' || v_uid::text, 198));
   SELECT * INTO o FROM public.network_offers WHERE id = p_offer FOR UPDATE;
-  -- F1 (R3-4): también se reporta una vencida que conserva aceptaciones vivas (aún daría contacto o contratación).
-  IF NOT FOUND OR NOT (o.status IN ('PUBLISHED', 'PAUSED')
-                       OR (o.status = 'EXPIRED' AND EXISTS (SELECT 1 FROM public.network_applications x WHERE x.offer_id = o.id AND x.status = 'ACCEPTED'))) THEN
+  -- F1 (decisión de Rafa, 12-dic): cualquier oferta vencida se puede denunciar, tenga o no aceptaciones activas (la respuesta
+  -- no revela si existen). Va a revisión de Central y nunca retiene sola (ver más abajo).
+  IF NOT FOUND OR o.status NOT IN ('PUBLISHED', 'PAUSED', 'EXPIRED') THEN
     RAISE EXCEPTION 'NETWORK_OFFER_NOT_FOUND' USING ERRCODE = 'P0002';
   END IF;
   v_problem := public.app_network_text_problem(p_note, NULL);
@@ -1052,9 +1052,10 @@ BEGIN
    WHERE r.offer_id = p_offer AND r.status = 'PENDING' AND r.counts_for_pause;
   -- R2 (R3-3): también si ya estaba pausada por otro motivo (identidad, Network apagado, suspensión): pasa a retención por
   -- reportes y no se reanuda sin Central. R3: una publicada ya vencida no se pausa (la tarea la vence).
-  -- F1 (R3-4): una publicada o vencida con aceptaciones vivas también se retiene; al liberarla, Central la vence.
-  IF v_pending >= v_threshold AND (o.status IN ('PUBLISHED', 'EXPIRED')
-                                  OR (o.status = 'PAUSED' AND o.paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED'))) THEN
+  -- Vencidas (EXPIRED, o publicadas/pausadas cuyo plazo ya pasó): nunca se retienen solas; las contrataciones pendientes
+  -- siguen su curso salvo que Central intervenga (PAUSE o UPHELD).
+  IF v_pending >= v_threshold AND o.expires_at > now() AND o.starts_at > now()
+     AND (o.status = 'PUBLISHED' OR (o.status = 'PAUSED' AND o.paused_reason IN ('IDENTITY', 'NETWORK_OFF', 'SUSPENDED'))) THEN
     UPDATE public.network_offers SET status = 'PAUSED', paused_reason = 'REPORTS', paused_at = now(), updated_at = now() WHERE id = p_offer;
     INSERT INTO public.network_events (organization_id, offer_id, application_id, actor_user_id, event)
     VALUES (o.organization_id, p_offer, NULL, NULL, 'OFFER_PAUSED_REPORTS');
