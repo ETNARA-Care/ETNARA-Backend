@@ -1,4 +1,6 @@
 import express, { Router, type Response } from "express";
+import { inspectUpload, UploadRejectedError, uploadRejectStatus } from "../storage/uploadInspection.js";
+import { UPLOAD_POLICIES } from "../storage/uploadEntryPoints.js";
 import { z } from "zod";
 import {
   createCredential,
@@ -46,6 +48,8 @@ import {
 import { env } from "../../config/env.js";
 
 const router = Router();
+// Lista de tipos y reescritura: registro único (uploadEntryPoints.ts).
+const CREDENTIAL_POLICY = UPLOAD_POLICIES.credentialDocument;
 const uuidParam = z.string().uuid();
 
 function logUnexpectedCredentialStorageError(operation: string, err: unknown): void {
@@ -202,12 +206,16 @@ router.post(
       return;
     }
     try {
+      // Auditoría 8-dic-2026 (punto 12): el contenido debe ser de verdad el tipo declarado. Sin reescritura, porque el
+      // tamaño exacto ya quedó registrado al crear el archivo; PDF con inspección estructural, imagen decodificada entera.
+      await inspectUpload(req.body, { allowed: CREDENTIAL_POLICY.allowed, maxBytes: env.STORAGE_MAX_FILE_BYTES, declaredContentType: contentTypeParsed.data, reencodeImages: CREDENTIAL_POLICY.reencodeImages });
       const upload = await uploadMyCredentialDocumentContent(
         req.auth!.userId, orgIdParsed.data, credentialId.data, fileId.data,
         contentTypeParsed.data, req.body
       );
       res.status(200).json({ upload });
     } catch (err) {
+      if (err instanceof UploadRejectedError) { res.status(uploadRejectStatus(err.code)).json({ error: err.code }); return; }
       if (!handleTenantError(err, res)) {
         logUnexpectedCredentialStorageError("uploadMyCredentialDocumentContent", err);
         res.status(500).json({ error: "INTERNAL_ERROR" });
@@ -379,6 +387,9 @@ router.post(
       return;
     }
     try {
+      // Auditoría 8-dic-2026 (punto 12): el contenido debe ser de verdad el tipo declarado. Sin reescritura, porque el
+      // tamaño exacto ya quedó registrado al crear el archivo; PDF con inspección estructural, imagen decodificada entera.
+      await inspectUpload(req.body, { allowed: CREDENTIAL_POLICY.allowed, maxBytes: env.STORAGE_MAX_FILE_BYTES, declaredContentType: contentTypeParsed.data, reencodeImages: CREDENTIAL_POLICY.reencodeImages });
       const upload = await uploadCredentialDocumentContent(
         req.auth!.userId, orgIdParsed.data, String(req.params.workerId),
         String(req.params.credentialId), String(req.params.fileId),
@@ -386,6 +397,7 @@ router.post(
       );
       res.status(200).json({ upload });
     } catch (err) {
+      if (err instanceof UploadRejectedError) { res.status(uploadRejectStatus(err.code)).json({ error: err.code }); return; }
       if (!handleTenantError(err, res)) {
         logUnexpectedCredentialStorageError("uploadCredentialDocumentContent", err);
         res.status(500).json({ error: "INTERNAL_ERROR" });

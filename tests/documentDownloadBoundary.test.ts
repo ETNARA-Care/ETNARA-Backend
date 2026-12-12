@@ -44,7 +44,8 @@ describe("tenant document download boundaries", () => {
 
   it("issues short-lived signed downloads only after authorization in each service", () => {
     const storage = read("src/modules/storage/objectStorage.ts");
-    expect(storage).toContain("expiresIn: 300");
+    // 8-dic-2026: la única URL firmada es de DESCARGA (5 min por defecto); la de subida se eliminó.
+    expect(storage).toContain("expiresIn: options.expiresInSeconds ?? 300");
     expect(storage).toContain("GetObjectCommand");
     expect(storage).toContain("ResponseContentDisposition");
   });

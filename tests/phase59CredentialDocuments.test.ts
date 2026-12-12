@@ -12,7 +12,8 @@ describe("Phase 5.9 private credential documents", () => {
 
     expect(storage).toContain("PutObjectCommand");
     expect(storage).toContain("GetObjectCommand");
-    expect(storage).toContain("expiresIn: 300");
+    // 8-dic-2026: la única URL firmada es de DESCARGA (5 min por defecto); la de subida se eliminó.
+    expect(storage).toContain("expiresIn: options.expiresInSeconds ?? 300");
     expect(service).toContain("INSERT INTO stored_files");
     expect(service).not.toContain("createPrivateUploadUrl");
     expect(service).not.toMatch(/bytea|base64/i);

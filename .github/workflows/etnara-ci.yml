@@ -729,6 +729,15 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyDocumentAccess.ts
 
+      - name: PostgreSQL upload security (audit 8-dic-2026 point 12) - content-based allowlist, HTML/SVG/.doc/executables/active PDF rejected with nothing stored, 413 cap, image re-encoding, strict .docx, safe delivery headers incl. legacy rows
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyUploadSecurity.ts
+
+      - name: Upload entry points (cross-cutting) - permanent mutation controls (an unregistered binary route, a presigned upload URL, a missing PDF inspection in the wallet or consent form, or an establishment upload without image re-encoding must make tests/uploadEntryPoints.test.ts fail)
+        run: bash scripts/ci/uploadEntryPointsMutationControl.sh
+
       - name: PostgreSQL credential self-management and self-approval (149) — caregivers never manage or approve their own credentials, admin/supervisor-caregivers neither, colleagues can, other agency and ETNARA Central cannot, history and eligibility unchanged
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
