@@ -1,4 +1,4 @@
-# D-01 · Resultados (13-dic-2026, en curso)
+# D-01 · Resultados (13-dic-2026) — **CERRADO** (Rafa, 13-dic 18:10)
 
 **Cómo se ejecutó.** Lo ejecutó Rafa desde el teléfono, en la pestaña Data de Railway (servicio
 `etnara-care-staging-db`, usuario `postgres`).
@@ -55,6 +55,32 @@
   un correo personal y **no se ha confirmado que la persona sea ficticia**.
 - **La migración 210 sigue sin autorizar.**
 
-## Pendiente
+## D-13 · B-008 (migración 210): turnos futuros y personal en funciones
 
-K3 (D-13), K4 y K4b (D-06).
+- **K3:** 0 turnos futuros pasarían a sin cubrir, en 0 agencias.
+- **K2:** 0 administraciones de hogar a archivar. Por eso K2c no hace falta: nadie en funciones perdería la
+  administración de hogar.
+- **Para D-13:** sin impacto. No hace falta dar roles de gestión antes del paso 4. La 210 sigue sin autorizar.
+
+## D-06 · B-004 (migración 199): segundo factor obligatorio
+
+- **K4:** 1 cuenta de plataforma vigente y 8 administradores de agencia.
+- **K4b:** 9 personas obligadas, 0 sin correo. Cumple el criterio de DUET: nadie quedaría fuera al encender
+  `MFA_ENFORCEMENT`.
+- La activación del segundo factor sigue sin autorizar.
+
+## Cierre
+
+Todas las comprobaciones cumplen los criterios de DUET. No se modificó ningún registro ni ninguna configuración.
+
+**Observaciones que se conservan:**
+
+1. La sesión de la consola de Railway no está en solo lectura; la protección fue de procedimiento (un `SELECT` revisado
+   por ejecución).
+2. `ALLOWED_ORIGIN` incluye `https://etnara-care.github.io`. Con #344 el código deja de permitirlo por sí solo; se decide
+   en el paso 2.
+3. La hoja pendiente de demostración (K1 y K1c) espera la decisión de D-04.
+4. D-05: la única membresía afectada es de una organización de demostración, pero usa un correo personal y no se ha
+   confirmado que la persona sea ficticia.
+5. K2b-cuenta: la primera versión filtraba distinto que K2b (exigía no tener ningún rol) y devolvió 0 filas. Se corrigió
+   reutilizando el filtro literal de K2b antes de concluir.
