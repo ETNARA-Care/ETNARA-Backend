@@ -30,6 +30,10 @@
 - Mejor candidato a eliminación: **e332ea9c** (25-oct 13:24), cubierto por 1a84b873 una hora después (mismo tamaño). Segundo: 1503efd7. Evaluación en docs/network/N1_198_EVIDENCIA_REVISION_CRUZADA.md §9.1. Nada eliminado; requiere 2FA de Rafa y confirmación de la Auditoría Maestra.
 - Lectura directa de schema_migrations: propuesta en docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md (no ejecutada; requiere autorización).
 
+### STAGING-PG-DESPLIEGUE-0951 — Aclarar el despliegue de la base de staging del 13-dic 09:51 UTC (pendiente)
+- La base `Postgres` de etnara-smartmatch-staging tiene un despliegue 6902f038-c9e8-45bb-83cc-f378d6a3fd86 del 13-dic-2026 09:51 UTC, ajeno a la verificación de schema_migrations. Pendiente de aclaración; no modificado (decisión de Rafa, 13-dic). También: la base de producción tuvo un despliegue 8fc858f4 el 13-dic 04:49 UTC.
+- Staging conserva 6 cambios pendientes previos (patch 7a535b68: eliminar recursos de ensayo de octubre); no aplicados.
+
 ### PROD-PUSH-TICK-23514 — Producción: la tarea de avisos push falla cada 15 min (detectado 12-dic, NO investigado)
 - Desde el 10-dic 23:51 UTC el backend de producción (despliegue 1e1587b5) registra `PUSH_TICK failed {code: '23514'}` (violación de CHECK) cada 15 min. Ajeno a N1 (no desplegado). Diagnóstico aparte en solo lectura, con autorización de Rafa.
 
