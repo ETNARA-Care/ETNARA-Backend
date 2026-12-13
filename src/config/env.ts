@@ -113,6 +113,8 @@ const envSchema = z.object({
   CAREGIVER_WALLET_JOB: z.enum(["off", "on"]).default("off"),
   // 194: purga de solicitudes de alta de cuidadores vencidas. Apagada por defecto.
   CAREGIVER_SIGNUP_PURGE_JOB: z.enum(["off", "on"]).default("off"),
+  // 198 · ETNARA Network: vencimientos de ofertas y selecciones. Apagada salvo NETWORK_JOB=on (y además SHIFT_BOARD).
+  NETWORK_JOB: z.enum(["off", "on"]).default("off"),
   CAREGIVER_WALLET_JOB_INTERVAL_MINUTES: z
     .string()
     .default("30")

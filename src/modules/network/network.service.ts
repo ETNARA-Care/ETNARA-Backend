@@ -1,0 +1,234 @@
+import { sql } from "kysely";
+import { db } from "../../config/db.js";
+import { withPlatformContext, withTenantContext, withUserContext } from "../../context/tenantContext.js";
+
+/**
+ * 198 · ETNARA Network N1: ofertas de trabajo. Toda regla vive en la base (funciones SECURITY DEFINER de la 198):
+ * quién llama, organización, producto Network, interruptor SHIFT_BOARD, plazas, plazos, límites y consentimiento.
+ * Aquí solo se elige el contexto correcto y se traducen los nombres de columna.
+ *   - cuidadora: withUserContext (sin organización)
+ *   - administración: withTenantContext con product NETWORK (una organización sin Network no entra)
+ *   - ETNARA Central: withPlatformContext
+ */
+export class NetworkError extends Error {
+  constructor(public readonly code: string, public readonly status: number, public readonly detail?: string) { super(code); }
+}
+
+const STATUS: Record<string, number> = {
+  NETWORK_NOT_AVAILABLE: 404, NETWORK_FORBIDDEN: 403, PRODUCT_NOT_AVAILABLE: 403, NETWORK_ADMIN_REQUIRED: 403,
+  NETWORK_PROFILE_REQUIRED: 403, PLATFORM_ADMIN_REQUIRED: 403,
+  NETWORK_OFFER_NOT_FOUND: 404, NETWORK_APPLICATION_NOT_FOUND: 404, NETWORK_REPORT_NOT_FOUND: 404, NETWORK_IDENTITY_NOT_FOUND: 404,
+  ORGANIZATION_NOT_FOUND: 404,
+  NETWORK_TEXT_NOT_ALLOWED: 422, NETWORK_OFFER_SCHEDULE_INVALID: 400, NETWORK_OFFER_PAY_REQUIRED: 400,
+  NETWORK_OFFER_CREDENTIAL_INVALID: 400, NETWORK_IDENTITY_EVIDENCE_INVALID: 400, REASON_REQUIRED: 400, NETWORK_ACTION_INVALID: 400,
+  NETWORK_OFFER_NOT_EDITABLE: 409, NETWORK_OFFER_LIMIT: 409, NETWORK_IDENTITY_REQUIRED: 409, NETWORK_OFFER_NOT_RESUMABLE: 409,
+  NETWORK_OFFER_NOT_CLOSABLE: 409, NETWORK_APPLICATION_STATE: 409, NETWORK_OFFER_NOT_OPEN: 409, NETWORK_OFFER_FULL: 409,
+  NETWORK_JOIN_CONSENT_REQUIRED: 409, NETWORK_ALREADY_APPLIED: 409, NETWORK_APPLICATION_LIMIT: 409, NETWORK_CREDENTIALS_NOT_ALLOWED: 409,
+  NETWORK_CONSENT_REQUIRED: 409, NETWORK_ACCEPTANCE_EXPIRED: 409, NETWORK_JOIN_REQUIRED: 409, NETWORK_CONTACT_NOT_APPLICABLE: 409,
+  NETWORK_JOIN_NOT_APPLICABLE: 409, NETWORK_ALREADY_REPORTED: 409, NETWORK_REPORT_ALREADY_REVIEWED: 409, NETWORK_IDENTITY_EXPIRED: 409,
+  PRODUCT_NOT_AVAILABLE_FOR_MODALITY: 409, NETWORK_OFFER_PAUSED: 409, NETWORK_ORGANIZATION_UNAVAILABLE: 409,
+  NETWORK_CREDENTIALS_UNAVAILABLE: 409, NETWORK_HIRE_MODE_CHANGED: 409, NETWORK_CONTACT_PHONE_MISSING: 409, NETWORK_REPORT_LIMIT: 429,
+  NETWORK_DRAFT_LIMIT: 409, NETWORK_IDENTITY_EXPIRY_REQUIRED: 400, NETWORK_EMAIL_NOT_VERIFIED: 403,
+};
+
+/** Error de la base → NetworkError con código fijo (nunca el texto de PostgreSQL). */
+export function toNetworkError(error: unknown): NetworkError | null {
+  const e = error as { message?: unknown; code?: unknown; detail?: unknown } | null;
+  if (!e || typeof e.message !== "string") return null;
+  if (STATUS[e.message] !== undefined) {
+    const detail = e.message === "NETWORK_TEXT_NOT_ALLOWED" && typeof e.detail === "string" && /^[A-Z]{3,12}$/.test(e.detail) ? e.detail : undefined;
+    return new NetworkError(e.message, STATUS[e.message], detail);
+  }
+  if (e.code === "23514" || e.code === "22P02" || e.code === "22007" || e.code === "22008" || e.code === "22003") return new NetworkError("INVALID_PAYLOAD", 400);
+  return null;
+}
+
+async function run<T>(work: () => Promise<T>): Promise<T> {
+  try { return await work(); } catch (err) {
+    const mapped = toNetworkError(err);
+    if (mapped) throw mapped;
+    throw err;
+  }
+}
+
+const camel = (k: string) => k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+function rows<T = Record<string, unknown>>(r: { rows: unknown[] }): T[] {
+  return (r.rows as Record<string, unknown>[]).map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [camel(k), v]))) as T[];
+}
+
+export async function isNetworkEnabled(): Promise<boolean> {
+  const r = await sql<{ enabled: boolean }>`SELECT public.app_platform_feature_enabled('SHIFT_BOARD') AS enabled`.execute(db);
+  return r.rows[0]?.enabled === true;
+}
+
+// ----------------------------------------------------------------------------------------------- cuidadora
+export interface OfferFilters { municipalities?: string[]; careSetting?: string; from?: string; to?: string; compatibleOnly?: boolean; limit?: number; offset?: number }
+
+export function listOffers(userId: string, f: OfferFilters, offerId: string | null = null) {
+  return run(() => withUserContext(userId, async (trx) => rows(await sql`
+    SELECT * FROM public.app_network_cg_offers(${offerId}::uuid, ${f.municipalities ?? null}::text[], ${f.careSetting ?? null},
+      ${f.from ?? null}::timestamptz, ${f.to ?? null}::timestamptz, ${f.compatibleOnly ?? false}, ${f.limit ?? 50}, ${f.offset ?? 0})`.execute(trx))));
+}
+
+export async function getOffer(userId: string, offerId: string) {
+  const [offer] = await listOffers(userId, {}, offerId);
+  if (!offer) throw new NetworkError("NETWORK_OFFER_NOT_FOUND", 404);
+  return offer;
+}
+
+export function applicationConsent(userId: string) {
+  return run(() => withUserContext(userId, async (trx) => {
+    const r = await sql<{ version: string | null; url: string | null }>`
+      SELECT public.app_caregiver_approved_legal_version('NETWORK_APPLICATIONS') AS version,
+             public.app_caregiver_approved_legal_url('NETWORK_APPLICATIONS') AS url`.execute(trx);
+    const { version, url } = r.rows[0] ?? { version: null, url: null };
+    return { version: url ? version : null, url, available: !!(version && url) };
+  }));
+}
+
+export function apply(userId: string, offerId: string, credentialIds: string[], consentVersion: string | null) {
+  return run(() => withUserContext(userId, async (trx) => (await sql<{ id: string }>`
+    SELECT public.app_network_cg_apply(${offerId}::uuid, ${credentialIds}::uuid[], ${consentVersion}) AS id`.execute(trx)).rows[0].id));
+}
+
+export function withdraw(userId: string, applicationId: string) {
+  return run(() => withUserContext(userId, async (trx) => { await sql`SELECT public.app_network_cg_withdraw(${applicationId}::uuid)`.execute(trx); }));
+}
+
+export function revokeConsent(userId: string, applicationId: string) {
+  return run(() => withUserContext(userId, async (trx) => (await sql<{ status: string }>`
+    SELECT public.app_network_cg_revoke_consent(${applicationId}::uuid) AS status`.execute(trx)).rows[0].status));
+}
+
+export function respond(userId: string, applicationId: string, input: { accept: boolean; sharePhone?: boolean; shareEmail?: boolean; joinOrganization?: boolean }) {
+  return run(() => withUserContext(userId, async (trx) => (await sql<{ status: string }>`
+    SELECT public.app_network_cg_respond(${applicationId}::uuid, ${input.accept}, ${input.sharePhone ?? false}, ${input.shareEmail ?? false},
+      ${input.joinOrganization ?? false}) AS status`.execute(trx)).rows[0].status));
+}
+
+export function myApplications(userId: string) {
+  return run(() => withUserContext(userId, async (trx) => rows(await sql`SELECT * FROM public.app_network_cg_applications()`.execute(trx))));
+}
+
+export function report(userId: string, offerId: string, reason: string, note: string | null) {
+  return run(() => withUserContext(userId, async (trx) => { await sql`SELECT public.app_network_cg_report(${offerId}::uuid, ${reason}, ${note})`.execute(trx); }));
+}
+
+export function offerLogo(userId: string, offerId: string) {
+  return run(() => withUserContext(userId, async (trx) => (await sql<{ object_key: string; sha256: string; content_type: string }>`
+    SELECT * FROM public.app_network_offer_logo(${offerId}::uuid)`.execute(trx)).rows[0] ?? null));
+}
+
+// ----------------------------------------------------------------------------------------------- administración
+const inOrg = <T>(userId: string, organizationId: string, work: Parameters<typeof withTenantContext<T>>[1]) =>
+  run(() => withTenantContext({ userId, organizationId, product: "NETWORK" }, work));
+
+export interface OfferInput {
+  title: string; description?: string | null; role: string; careSetting: string; municipality: string; startsAt: string; endsAt: string;
+  payType: string; payAmountCents: number; seats?: number; requiredCredentialCodes?: string[];
+}
+
+export function saveOffer(userId: string, organizationId: string, offerId: string | null, o: OfferInput) {
+  return inOrg(userId, organizationId, async (trx) => (await sql<{ id: string }>`
+    SELECT public.app_network_org_save_offer(${offerId}::uuid, ${o.title}, ${o.description ?? null}, ${o.role}, ${o.careSetting},
+      ${o.municipality}, ${o.startsAt}::timestamptz, ${o.endsAt}::timestamptz, ${o.payType}, ${o.payAmountCents}, ${o.seats ?? 1},
+      ${o.requiredCredentialCodes ?? []}::text[]) AS id`.execute(trx)).rows[0].id);
+}
+
+export function publishOffer(userId: string, organizationId: string, offerId: string, expiresAt: string | null) {
+  return inOrg(userId, organizationId, async (trx) => (await sql<{ expires_at: string }>`
+    SELECT public.app_network_org_publish(${offerId}::uuid, ${expiresAt}::timestamptz) AS expires_at`.execute(trx)).rows[0].expires_at);
+}
+
+export function resumeOffer(userId: string, organizationId: string, offerId: string) {
+  return inOrg(userId, organizationId, async (trx) => { await sql`SELECT public.app_network_org_resume(${offerId}::uuid)`.execute(trx); });
+}
+
+export function closeOffer(userId: string, organizationId: string, offerId: string) {
+  return inOrg(userId, organizationId, async (trx) => { await sql`SELECT public.app_network_org_close(${offerId}::uuid)`.execute(trx); });
+}
+
+export function orgOffers(userId: string, organizationId: string, offerId: string | null = null) {
+  return inOrg(userId, organizationId, async (trx) => rows(await sql`SELECT * FROM public.app_network_org_offers(${offerId}::uuid)`.execute(trx)));
+}
+
+export async function orgOffer(userId: string, organizationId: string, offerId: string) {
+  const [offer] = await orgOffers(userId, organizationId, offerId);
+  if (!offer) throw new NetworkError("NETWORK_OFFER_NOT_FOUND", 404);
+  return offer;
+}
+
+export function orgApplications(userId: string, organizationId: string, offerId: string) {
+  return inOrg(userId, organizationId, async (trx) => rows(await sql`SELECT * FROM public.app_network_org_applications(${offerId}::uuid)`.execute(trx)));
+}
+
+export function orgApplicationCredentials(userId: string, organizationId: string, applicationId: string) {
+  return inOrg(userId, organizationId, async (trx) => rows(await sql`
+    SELECT * FROM public.app_network_org_application_credentials(${applicationId}::uuid)`.execute(trx)));
+}
+
+export function decide(userId: string, organizationId: string, applicationId: string, action: string) {
+  return inOrg(userId, organizationId, async (trx) => (await sql<{ status: string }>`
+    SELECT public.app_network_org_decide(${applicationId}::uuid, ${action}) AS status`.execute(trx)).rows[0].status);
+}
+
+export function confirmHire(userId: string, organizationId: string, applicationId: string) {
+  return inOrg(userId, organizationId, async (trx) => (await sql<{ mode: string }>`
+    SELECT public.app_network_org_confirm_hire(${applicationId}::uuid) AS mode`.execute(trx)).rows[0].mode);
+}
+
+export async function applicationContact(userId: string, organizationId: string, applicationId: string) {
+  const r = await inOrg(userId, organizationId, async (trx) => rows<{ phone: string | null; email: string | null }>(await sql`
+    SELECT * FROM public.app_network_org_contact(${applicationId}::uuid)`.execute(trx)));
+  if (!r[0]) throw new NetworkError("NETWORK_CONTACT_NOT_SHARED", 404);
+  return r[0];
+}
+
+export function orgIdentity(userId: string, organizationId: string) {
+  return inOrg(userId, organizationId, async (trx) => {
+    const r = await sql<{ verified: boolean }>`SELECT public.app_org_identity_verified(${organizationId}::uuid) AS verified`.execute(trx);
+    return { identityVerified: r.rows[0]?.verified === true };
+  });
+}
+
+// ----------------------------------------------------------------------------------------------- ETNARA Central
+const central = <T>(userId: string, work: Parameters<typeof withPlatformContext<T>>[1]) => run(() => withPlatformContext(userId, work));
+
+export function centralSettings(userId: string) {
+  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_settings()`.execute(trx))[0]);
+}
+export function setCentralSettings(userId: string, s: { maxActiveOffersPerOrg: number; maxActiveApplicationsPerCaregiver: number; reportPauseThreshold: number }) {
+  return central(userId, async (trx) => {
+    await sql`SELECT public.app_platform_network_set_settings(${s.maxActiveOffersPerOrg}, ${s.maxActiveApplicationsPerCaregiver}, ${s.reportPauseThreshold})`.execute(trx);
+  });
+}
+export function centralOffers(userId: string, organizationId: string | null, status: string | null) {
+  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_offers(${organizationId}::uuid, ${status})`.execute(trx)));
+}
+export function centralOfferAction(userId: string, offerId: string, action: string, reason: string) {
+  return central(userId, async (trx) => { await sql`SELECT public.app_platform_network_offer_action(${offerId}::uuid, ${action}, ${reason})`.execute(trx); });
+}
+export function centralReports(userId: string, status: string | null) {
+  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_reports(${status})`.execute(trx)));
+}
+export function centralReviewReport(userId: string, reportId: string, decision: string) {
+  return central(userId, async (trx) => { await sql`SELECT public.app_platform_network_review_report(${reportId}::uuid, ${decision})`.execute(trx); });
+}
+export function centralIdentity(userId: string, organizationId: string) {
+  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_identity(${organizationId}::uuid)`.execute(trx)));
+}
+export interface IdentityEvidence { type: string; issuer: string; refLast4?: string | null; expiresOn?: string | null }
+export function centralVerifyIdentity(userId: string, organizationId: string, evidence: IdentityEvidence[], expiresOn: string | null) {
+  return central(userId, async (trx) => (await sql<{ id: string }>`
+    SELECT public.app_platform_network_verify_identity(${organizationId}::uuid, ${JSON.stringify(evidence)}::jsonb, ${expiresOn}::date) AS id`.execute(trx)).rows[0].id);
+}
+export function centralRevokeIdentity(userId: string, organizationId: string, reason: string) {
+  return central(userId, async (trx) => (await sql<{ n: number }>`
+    SELECT public.app_platform_network_revoke_identity(${organizationId}::uuid, ${reason}) AS n`.execute(trx)).rows[0].n);
+}
+
+// ----------------------------------------------------------------------------------------------- tarea periódica
+export async function runNetworkTick(): Promise<Record<string, number>> {
+  const r = await sql<{ out: Record<string, number> }>`SELECT public.app_network_tick() AS out`.execute(db);
+  return r.rows[0]?.out ?? {};
+}

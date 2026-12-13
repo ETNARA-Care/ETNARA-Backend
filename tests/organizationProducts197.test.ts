@@ -32,16 +32,21 @@ async function routeInventory(): Promise<string[]> {
 const concrete = (path: string) => { let n = 0; return path.replace(/:[A-Za-z]+/g, () => (n++ === 0 ? ID : ID2)); };
 
 describe("197: inventario de rutas para una organización sin Care", () => {
-  it("toda ruta /organizations/:id/* está cerrada salvo las 3 de la lista permitida", async () => {
+  it("toda ruta /organizations/:id/* está cerrada salvo equipo (3) y las de ETNARA Network (198)", async () => {
     const routes = await routeInventory();
     const org = routes.filter((r) => r.split(" ")[1].startsWith("/organizations/:"));
     expect(org.length).toBeGreaterThan(300);
     const open = org.filter((r) => { const [m, p] = r.split(" "); return allowedWithoutCare(concrete(p), m); });
-    expect(open.sort()).toEqual([
+    const network = open.filter((r) => r.split(" ")[1].startsWith("/organizations/:organizationId/network/"));
+    expect(open.filter((r) => !network.includes(r)).sort()).toEqual([
       "GET /organizations/:organizationId/team",
       "POST /organizations/:organizationId/team/invitations",
       "POST /organizations/:organizationId/team/invitations/:invitationId/revoke",
     ]);
+    // 198: TODAS las rutas registradas bajo /network quedan abiertas a Network sin Care (y ninguna más).
+    const allNetwork = org.filter((r) => r.split(" ")[1].startsWith("/organizations/:organizationId/network/"));
+    expect(allNetwork.length).toBe(13);
+    expect(network.sort()).toEqual(allNetwork.sort());
     for (const r of org) expect(organizationIdFromPath(concrete(r.split(" ")[1]))).toBe(ID);
   });
   it("las rutas fuera de /organizations no llevan organización en la ruta, salvo las de ETNARA Central", async () => {
@@ -50,7 +55,10 @@ describe("197: inventario de rutas para una organización sin Care", () => {
     for (const r of other) expect(r.split(" ")[1]).toMatch(/^\/platform\//);
   });
   it("la lista permitida no abre nada de Care: ni roles, ni mensajes, ni personal, ni variantes", () => {
-    expect(NETWORK_ONLY_ALLOWED).toHaveLength(3);
+    expect(NETWORK_ONLY_ALLOWED).toHaveLength(4);
+    expect(allowedWithoutCare(`/organizations/${ID}/network/offers/../../workers`, "GET")).toBe(false);
+    expect(allowedWithoutCare(`/organizations/${ID}/network/offers/${ID2}/applications/x`, "GET")).toBe(false);
+    expect(allowedWithoutCare(`/organizations/${ID}/network/offers`, "DELETE")).toBe(false);
     const O = `/organizations/${ID}`;
     expect(allowedWithoutCare(`${O}/team`, "GET")).toBe(true);
     expect(allowedWithoutCare(`${O}/team/invitations`, "POST")).toBe(true);
@@ -82,7 +90,8 @@ describe("197: capas de defensa", () => {
   });
   it("solo las comprobaciones de pertenencia comunes piden ANY (guardas, elegir organización, equipo)", () => {
     const files = ["src/middleware/modalityGate.ts", "src/middleware/orgFeatureGate.ts", "src/middleware/residentialGate.ts", "src/middleware/contractEnforcementGate.ts",
-      "src/middleware/productGate.ts", "src/modules/organizationContext/organizationContext.service.ts", "src/modules/team/team.service.ts"];
+      "src/middleware/productGate.ts", "src/modules/organizationContext/organizationContext.service.ts", "src/modules/team/team.service.ts",
+      "src/modules/network/network.service.ts"];
     const all = (dir: string): string[] => {
       return readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith(".ts") ? [`${dir}/${e.name}`] : []);
