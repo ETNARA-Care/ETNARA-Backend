@@ -1,50 +1,47 @@
-# D-01 · Comprobaciones de solo lectura (integración controlada, 13-dic-2026)
+# D-01 · Comprobaciones de solo lectura (integración controlada) · v3, 13-dic-2026
 
-**Estado: preparado para revisión. NO EJECUTADO.** Requiere la autorización expresa de Rafa. Las consultas de impacto
-K1, K1c, K2, K2b, K2c y K3 del plan de DUET se incorporarán sin duplicar cuando se reciban.
+**Estado: preparado para revisión. NO EJECUTADO.** Requiere la autorización expresa de Rafa.
 
-## Parte A · Railway (plano de control, sin tocar la base). Ya hecho el 13-dic, se reutiliza
+Fuente: `03-COMPROBACIONES-RAILWAY.md` y `consultas/C-solo-lectura-produccion.sql` v2 del paquete de DUET, revisados por
+los auditores A y B. Esta v3 **no añade consultas**. Solo cambia el resultado esperado de R3, porque #347 (migración 211)
+ya está en producción. Las consultas propias de la v1 de este PR quedan retiradas porque duplicaban R1–R3: R4–R7 de la
+v1 eran específicas de #341 y #347 y ya no hacen falta.
 
-| Comprobación | Resultado (13-dic, 14:34 UTC) |
-|---|---|
-| Motor de producción | PostgreSQL **18** (`postgres-ssl:18`), standalone, sin PgBouncer |
-| Recuperación a un punto (PITR) | **Activada** |
-| Copias del volumen | 12. Para #347: «Antes de 211 (#347) limpieza Web Push», 13-dic 17:16 UTC, 1093 MB, se conserva hasta borrarla (id 123b07ad). Antes: «Pre-Security-Patch Backup», 13-dic 04:49 UTC, caduca 12-ene. Sin programación automática |
-| Volumen | 5 GB, 1,1 GB usados (22 %); datos 27 MB, WAL 134 MB |
-| Carga | 2 de 500 conexiones, 0 en transacción inactiva, 0 bloqueos, 0 interbloqueos |
-| Último despliegue del backend | 9-dic 11:34 UTC, `main` 749f2f1 (#338). Nada desplegado después |
-| Registros | Desde el 10-dic 23:51 UTC, «PUSH_TICK failed 23514» cada 15 min: es la limpieza (corrige #347) |
+## Parte A · Panel de Railway (R5–R10): resuelta con la evidencia existente, sin nuevas lecturas
 
-**Diferencia detectada:** la CI usa `postgres:16` y producción `18`. Es el motivo de D-02.
+| # | Resultado | Fuente |
+|---|---|---|
+| R5 | `NODE_ENV=production` (el arranque registra «listening … (production)»). **Existen** `ALLOWED_ORIGIN`, `RESEND_API_KEY`, `PLATFORM_ADMIN_PASSWORD` y `APP_RUNTIME_PASSWORD`. **No existen** `ORIGIN_VERIFY_MODE`, `HEALTH_DB_TOKEN` ni ninguna `MFA_*`, que son necesarias antes del paso 3. **Pendiente:** que Rafa mire en el panel el valor de `ALLOWED_ORIGIN` (no es secreto, pero leer los valores por la API trae también los secretos) | Nombres de las variables del servicio (sin valores) y registro de arranque del 13-dic |
+| R6 | 12 respaldos manuales; el último es «Antes de 211 (#347)», de las 17:16 UTC. Se creó sin error con 11 ya existentes, así que el límite de 10 del documento de operaciones no aplica hoy (D-10 se resuelve sin borrar nada) | Lista de respaldos, 13-dic |
+| R7 | `DB_RUNTIME_ROLE role=app_runtime superuser=false bypassrls=false`; `DB_RUNTIME_READINESS ready=true` | Registro de arranque del despliegue 573ce4c4 (13-dic 18:05 UTC) |
+| R8 | **Punto de vuelta atrás nuevo:** despliegue `573ce4c4`, `main` `000af9c` (ya no 749f2f1) | Lista de despliegues |
+| R9 | `bootstrap:staging` completo, con la contraseña de `app_runtime` rotada y la cuenta de plataforma separada | Registro de preDeploy, 13-dic |
+| R10 | La base no tiene proxy TCP público | Comprobación del 8-dic; sin cambios de red desde entonces |
 
-Pendiente en Railway, también de solo lectura: los **nombres** de las variables del backend (nunca los valores) para
-comprobar que no falta ninguna que exijan #344/#345 (`MFA_*`, `ORIGIN_VERIFY_*`, `HEALTH_DB_TOKEN`).
+## Parte B · SQL: `D-01_C-solo-lectura-produccion.v3.sql`
 
-## Parte B · Base de datos: `D-01_solo_lectura.sql`
+- **Bloques:** R1–R4 (roles, conexiones, migraciones, visibilidad), K1, K1b y K1c (B-007), K2, K2b v3 y K2c (B-008), K3 (turnos sin cubrir), K4 y K4b (B-004).
+- **Garantías:**
+  - cada bloque es `BEGIN TRANSACTION READ ONLY` con `row_security = off` y termina en `ROLLBACK`;
+  - solo devuelve conteos, ids de agencia y cargos internos;
+  - con un rol sin `BYPASSRLS` falla en lugar de dar ceros falsos.
+- **Probado hoy** sobre una base desechable con las migraciones del `main` nuevo (hasta 211), en modo solo lectura:
+  - `rc=0`;
+  - R3 da `211_push_cleanup_inactive_reason.sql | 194 | 0`.
 
-- Una transacción `READ ONLY` (PostgreSQL rechaza cualquier escritura o DDL), con límites de 15 s por consulta, 2 s de bloqueo y 30 s de inactividad. Termina en `ROLLBACK`.
-- Solo conteos, nombres de objetos y fechas; ningún dato de personas. No crea roles ni funciones y no necesita `BYPASSRLS`.
-- Bloques:
-  - **R1** motor;
-  - **R2–R3** migraciones aplicadas frente a main (esperado: 193, la última 197, ninguna de 198/199/210/211);
-  - **R4** `app_runtime` sin superusuario ni BYPASSRLS, y ningún resto `etnara_inv`;
-  - **R5** transacciones largas y bloqueos;
-  - **R6** extensiones;
-  - **R7** acumulación de la limpieza de push para #347;
-  - **R8** confirma que la función aún tiene el defecto.
-- Probado en una base desechable con las 193 migraciones de main: 26 filas, `rc=0`. Una escritura dentro de la misma transacción es rechazada.
+**Esperado en producción:** R3 = `211_… | 194 | 0`; R1 con `app_runtime` sin superusuario ni BYPASSRLS. K1/K1c, K2/K2b/K2c,
+K3 y K4/K4b deciden D-04, D-05, D-13 y D-06.
 
-Ejecución (solo con autorización), desde el contenedor del backend, sin abrir la base:
+## Cómo ejecutarlo sin infraestructura nueva (recomendado, y válido desde el teléfono)
 
-```
-railway ssh --service etnara-care-backend-staging
-psql "$MIGRATIONS_DATABASE_URL" -X -A -t -F' | ' -v ON_ERROR_STOP=1 -f ops/integracion-controlada/D-01_solo_lectura.sql
-```
-
-(El archivo llega al contenedor solo cuando esta rama esté desplegada; alternativa: pegar el SQL en `psql` dentro de
-`railway ssh`. No se copia nada fuera de Railway.)
+1. Railway → proyecto `hopeful-education` → servicio `etnara-care-staging-db` → pestaña **Data**, que conecta con el administrador de la base, nunca con `app_runtime`.
+2. Pegar **un bloque cada vez**, de `BEGIN …` a `ROLLBACK;`, y copiar el resultado.
+3. Si un bloque responde «query would be affected by row-level security policy», parar e informar. Nunca se leen ceros como buena noticia.
+4. Pasar los resultados a Claude: son solo conteos, sin datos personales.
 
 ## Criterios para dar D-01 por bueno
 
-R2 = 193 y 197; R2 pendientes = 0; R4 sin superusuario ni BYPASSRLS y 0 restos; R5 sin transacciones de más de 60 s.
-Cualquier diferencia se informa antes de seguir y no se corrige desde D-01.
+- R3 = 211, 194 y 0.
+- R1: `app_runtime` sin superusuario ni BYPASSRLS.
+- R4: las filas visibles coinciden con la estimación.
+- Cualquier diferencia se informa antes de seguir; desde D-01 no se corrige nada.
