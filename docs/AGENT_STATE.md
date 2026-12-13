@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-13 — 211 · la limpieza de Web Push vuelve a funcionar (rama claude/push-limpieza-motivo, PR en borrador)
+
+- Autorizado por Rafa (13-dic): PR en borrador con migración, regresión y separación de los mensajes de error. Sin merge, despliegue, consultas a producción ni cambios de infraestructura.
+- Causa (registros de producción, solo lectura): «PUSH_TICK failed {code 23514}» cada 15 min desde el 10-dic 23:51 UTC, sin despliegue desde el 9-dic. Cadencia de 15 min = la limpieza, no el envío (que corre cada 5 s). app_push_cleanup (146) registra el motivo 'INACTIVE_30_DAYS', que incumple push_subscription_events.reason ~ '^[A-Z_]{3,40}$'; en cuanto un teléfono pasa 30 días sin uso, toda la limpieza se deshace. Reproducido en base desechable.
+- 211: el motivo pasa a 'INACTIVE_THIRTY_DAYS' (no se afloja la restricción). Rollback: ops/211_push_cleanup_inactive_reason.rollback.sql (restaura el defecto).
+- push.worker.ts: envío y limpieza en bloques separados; un fallo de limpieza se registra como «PUSH_CLEANUP failed» y no impide enviar.
+- Pruebas: verifyPushNotifications 106/106 (nuevas S24 permisos al enviar con teléfonos que la limpieza no borró, S25 limpieza completa con 20.000 entregas antiguas, S26 registro separado; S20 reaplica 211). Control negativo scripts/ci/pushCleanupMutationControl.sh 3/3. Compatibilidad con 199, 210 y Cloudflare Fase 0 combinadas: 107/107, privilegios 23/23, MFA 22/22 (conflicto trivial con #346 en el verificador: conservar ambas líneas).
+- Siguiente paso: aprobación de Rafa; tras desplegar, comprobar en registros que aparece «PUSH_CLEANUP {…}» y desaparece el error.
+
 ## 2026-12-12 — Cloudflare Fase 0 · H13, H14, H17, H18, H19, H20 (rama claude/cf-fase0-borde-ip-limites, PR en revisión)
 
 - Autorizado por Rafa (12 dic, 16:14 UTC): desarrollo y pruebas aisladas de la Fase 0 de la auditoría de Cloudflare. Sin merge, despliegue, variables de Railway, DNS ni Cloudflare. Seguimiento: registro maestro de seguridad (CF-H13…CF-H20).
