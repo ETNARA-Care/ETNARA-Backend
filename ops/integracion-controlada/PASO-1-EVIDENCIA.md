@@ -92,3 +92,33 @@ Los dos están al día con `main`, así que no se reescribió nada. El alcance e
 
 - Revisión de GPT de esta evidencia.
 - Después, la autorización D-11 de Rafa por separado para #343 y para #344.
+
+## 8. Despliegue de #343 (D-11 de Rafa, 13-dic 18:12 y 18:37 AST)
+
+**Antes del merge:**
+
+- Commit `00e4d08` con la aprobación de `rafaelvegafigueroa-eng` sobre ese mismo commit.
+- `main` en `0cad190` y la rama sin atraso.
+- `validate-frontend` en verde y `mergeable_state = clean`.
+- Sin bypass.
+
+**Merge:** `91fbd8a` (método merge, fijado al commit `00e4d08`), a las 22:37:32 UTC.
+
+**Workflows del merge:**
+
+- «ETNARA Frontend CI» en verde.
+- «Validate and deploy ETNARA V23 to GitHub Pages» (run 49173589392) en verde:
+  - compilación 22:38:43 UTC: 631/631 pruebas, con `VITE_API_URL` de producción `…-2a3a`, y paquete
+    `index-BDFgBp2f.js`;
+  - despliegue 22:38:55 UTC.
+
+**Versión publicada:** `https://app.etnaracare.com/assets/index-BDFgBp2f.js` se sirve (JavaScript), así que la
+versión de este merge está en línea.
+
+**Vigilancia del backend, 22:37–22:53 UTC (16 minutos):**
+
+- 0 peticiones HTTP, 0 errores 5xx y sin registros de error nuevos.
+- No hubo tráfico: la prueba funcional desde el teléfono (inicio de sesión demo, navegación, recarga) **no había empezado
+  todavía**. Queda pendiente y se documenta aquí al recibirla.
+
+**Incidencias:** ninguna.
