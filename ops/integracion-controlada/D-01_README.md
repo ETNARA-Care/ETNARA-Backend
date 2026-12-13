@@ -9,7 +9,7 @@ K1, K1c, K2, K2b, K2c y K3 del plan de DUET se incorporarán sin duplicar cuando
 |---|---|
 | Motor de producción | PostgreSQL **18** (`postgres-ssl:18`), standalone, sin PgBouncer |
 | Recuperación a un punto (PITR) | **Activada** |
-| Copias del volumen | 11; la más reciente «Pre-Security-Patch Backup», 13-dic 04:49 UTC, caduca 12-ene. Sin programación automática |
+| Copias del volumen | 12. Para #347: «Antes de 211 (#347) limpieza Web Push», 13-dic 17:16 UTC, 1093 MB, se conserva hasta borrarla (id 123b07ad). Antes: «Pre-Security-Patch Backup», 13-dic 04:49 UTC, caduca 12-ene. Sin programación automática |
 | Volumen | 5 GB, 1,1 GB usados (22 %); datos 27 MB, WAL 134 MB |
 | Carga | 2 de 500 conexiones, 0 en transacción inactiva, 0 bloqueos, 0 interbloqueos |
 | Último despliegue del backend | 9-dic 11:34 UTC, `main` 749f2f1 (#338). Nada desplegado después |
