@@ -163,7 +163,8 @@ Método (sin credenciales, sin conexión a las bases, sin variables): el registr
 - **Producción:** en el arranque del despliegue vigente 1e1587b5 (9-dic 11:35 UTC) el registro termina en `197_organization_products_care_network.sql`; **198 no figura**. No ha habido despliegues después. Última migración aplicada: **197**.
 - **Staging:** su último despliegue es del 23-oct, desde una rama cuya última migración es `109_smartmatch_cancel_published_and_expiry.sql`. Los registros de ese arranque ya no se conservan en Railway, así que la última migración exacta se infiere del código desplegado: **109** (como máximo). La 198 se creó el 8-dic-2026 (commit 6efeb93, 22:52 −04:00): el ejecutor nunca pudo aplicarla allí.
 - **Otros proyectos revisados:** `etnara-tmp-integracion` (care-api desplegado el 1-dic, antes de que existiera la 198), `etnara-connect-produccion` (otro repositorio, `etnara-connect`), `etnara-prueba-inspeccion-aislada` (vacío). Ninguno pudo aplicar la 198.
-- Propuesta de lectura directa (no ejecutada): `docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md`.
+- **Lectura directa de `schema_migrations` en staging (13-dic-2026 22:16 UTC, autorizada por Rafa):** servicio temporal `etnara-tmp-lectura-migraciones`, credencial por referencia, sesión de solo lectura. Resultado: 120 migraciones registradas; última `109_smartmatch_cancel_published_and_expiry.sql` (aplicada el 23-oct-2026 18:34 UTC); **198 no registrada**; 0 tablas `network_*`; `transaction_read_only = on`. Producción: pendiente (ver estado en el informe a Rafa).
+- Procedimiento: `docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md`.
 - Limitación: no se leyó `schema_migrations` directamente (exigiría la credencial de la base). La conclusión se apoya en el registro del ejecutor y en las fechas; una aplicación manual fuera del ejecutor no dejaría rastro en estos registros.
 
 ## 7. Riesgos residuales y su clasificación
