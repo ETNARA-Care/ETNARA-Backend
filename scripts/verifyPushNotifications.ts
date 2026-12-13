@@ -483,6 +483,103 @@ async function main() {
   const offTick = await runPushTick(sender as never, null);
   check("S19 without VAPID configuration the sender does nothing", offTick.sent === 0 && offTick.expanded === 0);
 
+  // ---------------------------------------------------------------- 211: limpieza completa y permisos al enviar
+  // Teléfonos insertados directamente (sin pasar por el registro) para fijar sesión y última actividad.
+  const phoneRow = async (p: P, sessionId: string | null, lastSeenDaysAgo = 0) => (await q<{ id: string }>(
+    `INSERT INTO push_subscriptions (user_id,session_id,endpoint,p256dh,auth,last_seen_at) VALUES ($1,$2,$3,$4,$5, now() - make_interval(days => $6)) RETURNING id`,
+    [p.userId, sessionId, p.phone.endpoint, p.phone.p256dh, p.phone.auth, lastSeenDaysAgo])).rows[0].id;
+  const subsOf = async (userId: string) => (await q(`SELECT count(*)::int n FROM push_subscriptions WHERE user_id=$1`, [userId])).rows[0].n as number;
+
+  // S24 mientras la limpieza no corre (como en producción desde el 10-dic), un teléfono que quedó registrado no
+  // recibe nada si su dueña perdió el acceso: el envío vuelve a comprobar los permisos vigentes.
+  const ghostRevoked = await person("ghost-revoked", orgA, ["WORKER"], true);
+  const ghostDisabled = await person("ghost-disabled", orgA, ["ORGANIZATION_ADMIN"]);
+  const ghostFamily = await person("ghost-family", orgA, ["FAMILY"]);
+  await phoneRow(ghostRevoked, null); await phoneRow(ghostDisabled, null); await phoneRow(ghostFamily, null);
+  await q(`UPDATE organization_memberships SET status='revoked', revoked_at=now() WHERE user_id=$1`, [ghostRevoked.userId]);
+  await q(`UPDATE users SET status='disabled' WHERE id=$1`, [ghostDisabled.userId]);
+  const nGhost1 = await notify(ghostRevoked, "SHIFT_ASSIGNMENT_PENDING", orgA);
+  const nGhost2 = await notify(ghostDisabled, "SHIFT_LATE_ARRIVAL", orgA, { entityId: randomUUID() });
+  const nGhost3 = await notify(ghostFamily, "NEW_MESSAGE", orgA, { entityType: "message_thread", entityId: randomUUID() });
+  const g24 = await tick();
+  check("S24 phone left behind, membership revoked: nothing sent (NO_ACTIVE_MEMBERSHIP)",
+    to(g24, ghostRevoked).length === 0 && (await reasonOf(nGhost1)).reason === "NO_ACTIVE_MEMBERSHIP", JSON.stringify(await reasonOf(nGhost1)));
+  check("S24 phone left behind, account disabled: nothing sent (USER_INACTIVE)",
+    to(g24, ghostDisabled).length === 0 && (await reasonOf(nGhost2)).reason === "USER_INACTIVE", JSON.stringify(await reasonOf(nGhost2)));
+  check("S24 phone left behind, family role without an active relationship: nothing sent (NOT_FOR_THIS_ROLE)",
+    to(g24, ghostFamily).length === 0 && (await reasonOf(nGhost3)).reason === "NOT_FOR_THIS_ROLE", JSON.stringify(await reasonOf(nGhost3)));
+  // Si la persona pierde el acceso con la entrega ya creada (entre expandir y reclamar), tampoco se envía.
+  const late = await person("late-revoked", orgA, ["ORGANIZATION_ADMIN"]);
+  await phoneRow(late, null);
+  const nLate = await notify(late, "SHIFT_LATE_ARRIVAL", orgA, { entityId: randomUUID() });
+  await runtime.query(`SELECT app_push_expand(200)`);
+  await q(`UPDATE organization_memberships SET status='revoked', revoked_at=now() WHERE user_id=$1`, [late.userId]);
+  const g24b = await tick();
+  const lateDelivery = (await q<{ state: string; reason: string | null }>(`SELECT state, reason FROM push_deliveries WHERE notification_id=$1`, [nLate])).rows[0];
+  check("S24 access lost after the delivery was queued: skipped at send time, never sent",
+    to(g24b, late).length === 0 && lateDelivery?.state === "skipped" && lateDelivery.reason === "NO_ACTIVE_MEMBERSHIP", JSON.stringify(lateDelivery));
+
+  // S25 limpieza completa: las cuatro ramas en una sola ejecución, con el motivo de 30 días incluido (el que fallaba).
+  const keeper = await person("keeper", orgA, ["ORGANIZATION_ADMIN"]);
+  const stale = await person("stale", orgA, ["ORGANIZATION_ADMIN"]);
+  const sessionGone = await person("session-gone", orgA, ["ORGANIZATION_ADMIN"]);
+  const keeperSub = await phoneRow(keeper, null, 29);
+  await phoneRow(stale, null, 31);
+  const goneLogin = await call("POST", "/auth/login", "", { email: sessionGone.email, password });
+  const goneSession = (await q<{ id: string }>(`SELECT id FROM sessions WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`, [sessionGone.userId])).rows[0].id;
+  await q(`UPDATE sessions SET revoked_at = now() WHERE id=$1`, [goneSession]); // el disparador no ve teléfonos: aún no hay
+  await phoneRow(sessionGone, goneSession); // teléfono que quedó atado a una sesión ya cerrada
+  // Historial: entregas y cola de más de 7 días (se borran) y una entrega antigua aún pendiente (se conserva).
+  const histN = 20_000;
+  await q(`INSERT INTO notifications (user_id,organization_id,notification_type,related_entity_type,related_entity_id,channel,status,sent_at)
+           SELECT $1,$2,'SHIFT_LATE_ARRIVAL','shift',gen_random_uuid(),'in_app','sent',now() FROM generate_series(1,$3)`, [keeper.userId, orgA, histN]);
+  await q(`UPDATE push_outbox ob SET state='expanded', processed_at=now(), created_at = now() - interval '8 days'
+            FROM notifications n WHERE n.id = ob.notification_id AND n.user_id=$1`, [keeper.userId]);
+  await q(`INSERT INTO push_deliveries (notification_id,subscription_id,state,created_at)
+           SELECT n.id,$2,'sent',now() - interval '8 days' FROM notifications n WHERE n.user_id=$1`, [keeper.userId, keeperSub]);
+  const pendingOld = (await q<{ id: string }>(`SELECT id FROM push_deliveries WHERE subscription_id=$1 LIMIT 1`, [keeperSub])).rows[0].id;
+  await q(`UPDATE push_deliveries SET state='pending' WHERE id=$1`, [pendingOld]);
+  void goneLogin;
+  const t0 = Date.now();
+  let cleanAll: Record<string, number> = {}; let cleanErr = "";
+  try { cleanAll = await runPushCleanup(); } catch (e) { cleanErr = `${(e as { code?: string }).code} ${(e as Error).message}`; }
+  const cleanMs = Date.now() - t0;
+  const evs = (await q<{ reason: string; subscription_count: number }>(`SELECT reason, subscription_count FROM push_subscription_events
+     WHERE reason IN ('INACTIVE_THIRTY_DAYS','SESSION_ENDED','NO_ACTIVE_ACCESS') AND user_id IS NULL AND created_at > now() - interval '1 minute'`)).rows;
+  check("S25 full cleanup runs without error with a phone over 30 days old (regression for the 23514 of 10-dic)", cleanErr === "", cleanErr);
+  check("S25 inactive > 30 days: removed and audited as INACTIVE_THIRTY_DAYS; 29 days: kept",
+    (await subsOf(stale.userId)) === 0 && (await subsOf(keeper.userId)) === 1 && (cleanAll.stale ?? 0) >= 1
+    && evs.some((e) => e.reason === "INACTIVE_THIRTY_DAYS" && e.subscription_count >= 1), JSON.stringify({ cleanAll, evs }));
+  check("S25 phone tied to a closed session: removed (SESSION_ENDED)", (await subsOf(sessionGone.userId)) === 0 && (cleanAll.session ?? 0) >= 1
+    && evs.some((e) => e.reason === "SESSION_ENDED"), JSON.stringify(cleanAll));
+  check("S25 phones of people without access (S24): removed in the same run (NO_ACTIVE_ACCESS)",
+    (await subsOf(ghostRevoked.userId)) === 0 && (await subsOf(ghostDisabled.userId)) === 0 && (await subsOf(late.userId)) === 0
+    && evs.some((e) => e.reason === "NO_ACTIVE_ACCESS"), JSON.stringify(cleanAll));
+  const leftHist = (await q(`SELECT count(*)::int n FROM push_deliveries WHERE subscription_id=$1`, [keeperSub])).rows[0].n;
+  const leftOutbox = (await q(`SELECT count(*)::int n FROM push_outbox ob JOIN notifications n ON n.id = ob.notification_id WHERE n.user_id=$1`, [keeper.userId])).rows[0].n;
+  check(`S25 backlog of ${histN} deliveries and queue rows older than 7 days: removed in one run in under 10 s; an old PENDING delivery is kept`,
+    cleanErr === "" && leftHist === 1 && leftOutbox === 0 && (cleanAll.history ?? 0) >= histN - 1 && cleanMs < 10_000,
+    JSON.stringify({ leftHist, leftOutbox, history: cleanAll.history, cleanMs }));
+  check("S25 the in-app notices themselves are untouched by the cleanup",
+    (await q(`SELECT count(*)::int n FROM notifications WHERE user_id=$1`, [keeper.userId])).rows[0].n === histN);
+  const again2 = await runPushCleanup();
+  check("S25 a second run finds nothing left (idempotent)", Object.values(again2).every((n) => n === 0), JSON.stringify(again2));
+
+  // S26 el registro distingue la limpieza del envío y un fallo de la limpieza no impide enviar.
+  const cleanupDef = (await q<{ d: string }>(`SELECT pg_get_functiondef('public.app_push_cleanup()'::regprocedure) d`)).rows[0].d;
+  await q(`CREATE OR REPLACE FUNCTION public.app_push_cleanup() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public
+           AS $f$ BEGIN RAISE EXCEPTION 'synthetic' USING ERRCODE = '23514'; END $f$`);
+  const logStart = logged.length;
+  const stop26 = startPushWorker(sender as never);
+  await notify(keeper, "SHIFT_LATE_ARRIVAL", orgA, { entityId: randomUUID() });
+  const sentBefore = received.length;
+  await new Promise((r) => setTimeout(r, 6_500)); stop26();
+  await q(cleanupDef);
+  const log26 = logged.slice(logStart).join("\n");
+  check("S26 a cleanup failure is logged as PUSH_CLEANUP failed (code only), never as PUSH_TICK failed",
+    /PUSH_CLEANUP failed.*23514/.test(log26) && !log26.includes("PUSH_TICK failed"), log26.split("\n").filter((l) => l.includes("PUSH")).slice(-3).join(" | "));
+  check("S26 …and sending keeps working while the cleanup fails", received.slice(sentBefore).some((g) => g.endpoint === keeper.phone.endpoint));
+
   // S20 rollback, then the migration again (idempotent)
   const rollback147 = readFileSync(new URL("../ops/147_web_push_smartmatch_activities.rollback.sql", import.meta.url), "utf8");
   const rollback = readFileSync(new URL("../ops/146_web_push_notifications.rollback.sql", import.meta.url), "utf8");
@@ -503,8 +600,12 @@ async function main() {
     await q(readFileSync(new URL("../migrations/146_web_push_notifications.sql", import.meta.url), "utf8"));
     await q(readFileSync(new URL("../migrations/147_web_push_smartmatch_activities.sql", import.meta.url), "utf8"));
     await q(readFileSync(new URL("../migrations/155_smartmatch_new_opportunity_push.sql", import.meta.url), "utf8"));
+    await q(readFileSync(new URL("../migrations/211_push_cleanup_inactive_reason.sql", import.meta.url), "utf8"));
   }
-  check("S20 146 + 147 + 155 re-apply cleanly twice after a rollback", (await q(`SELECT count(*)::int n FROM push_notification_catalog`)).rows[0].n === 31);
+  check("S20 146 + 147 + 155 + 211 re-apply cleanly twice after a rollback", (await q(`SELECT count(*)::int n FROM push_notification_catalog`)).rows[0].n === 31);
+  await phoneRow(stale, null, 31);
+  let reErr = ""; try { await q(`SELECT app_push_cleanup()`); } catch (e) { reErr = `${(e as { code?: string }).code} ${(e as Error).message}`; }
+  check("S20 after re-applying, the cleanup still handles a phone over 30 days old", reErr === "" && (await subsOf(stale.userId)) === 0, reErr);
 
   console.log = origLog; console.error = origError;
   await runtime.end(); await db.end();

@@ -2,6 +2,10 @@
 
 ## In Progress
 
+### PUSH-211 — Limpieza de Web Push bloqueada desde el 10-dic (23514)
+- Rama claude/push-limpieza-motivo, migración 211, PR en borrador. NO autorizado: merge, despliegue.
+- Pendiente tras desplegar: confirmar en registros «PUSH_CLEANUP {…}» y ausencia de «PUSH_CLEANUP failed».
+
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
 - Alcance propuesto: una foto opcional en Perfil → Datos; cambiar/borrar; incluida en «Descargar mis datos»; privada (solo su dueña). Compartirla con organizaciones requeriría aprobación aparte y consentimiento, como la Wallet.
