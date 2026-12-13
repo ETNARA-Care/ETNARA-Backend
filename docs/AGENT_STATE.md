@@ -1,5 +1,11 @@
 # ETNARA Agent State
 
+## 2026-12-13 — Lectura directa de schema_migrations y actualización de #339 con main
+- Lectura directa (autorizada): staging 120 migraciones, última 109, sin 198 (5 ejecuciones idénticas); producción 194, última 211, sin 198 (1 ejecución). Credencial del propietario por referencia en sesión de solo lectura (desviación documentada). Servicios temporales eliminados; producción estable (0 errores, sin cambios pendientes); los 10 respaldos evaluados intactos (ahora 12: +123b07ad de otra sesión, +cbf3105c automático de Railway).
+- #339 actualizado con main 000af9c (211) en 84aeac1: merge automático, huellas de 198 idénticas, compatibilidad 198↔211 validada (8/8, orden de producción y rollback sobre main), CI en verde (49173379459), séptima revisión APROBADO.
+- Evidencia: docs/network/N1_198_EVIDENCIA_REVISION_CRUZADA.md y docs/operations/evidencia/.
+- Siguiente: revisión cruzada de GPT. Sin merge, sin despliegue, interruptores apagados, N2 no comenzado.
+
 ## 2026-12-12 (tarde) — N1: denuncias de vencidas (4782b76), respaldos y propuesta de lectura directa
 - Decisión de Rafa aplicada en #339 (4782b76): ofertas vencidas denunciables sin revelar aceptaciones; a Central; sin retención automática. Verificador 198 67/67; rollback 4/4; unitarias 1080/1080. Sexta revisión independiente: APROBADO (Bajas: cola de Central, oráculo de estado previo, prueba recomendada).
 - 70f04c86 se conserva hasta decisión escrita de la Auditoría Maestra. Mejor candidato a eliminar: e332ea9c (nada eliminado).

@@ -1,6 +1,6 @@
 # N1 (migración 198) · Paquete de evidencia para la revisión cruzada (GPT)
 
-Fecha: 12-dic-2026 (actualizado tras el commit 4782b76) · Preparado por Claude (sesión de implementación) · Estado: **PR #339 en borrador, sin fusionar ni desplegar; interruptores apagados; N2 no comenzado.**
+Fecha: 13-dic-2026 (actualizado tras actualizar el PR con main: commit 84aeac1) · Preparado por Claude (sesión de implementación) · Estado: **PR #339 en borrador, sin fusionar ni desplegar; interruptores apagados; N2 no comenzado.**
 
 Este documento reúne todo lo necesario para que un revisor externo (GPT) revise N1 de forma independiente y en solo lectura. No contiene datos personales, credenciales ni variables selladas.
 
@@ -12,12 +12,12 @@ Este documento reúne todo lo necesario para que un revisor externo (GPT) revise
 |---|---|
 | Repositorio | `ETNARA-Care/ETNARA-Backend` |
 | PR | #339 (borrador), rama `claude/198-network-ofertas` |
-| Commit final | `4782b76d34575931b758b9b18e936ee412fd7127` |
+| Commit a revisar | `84aeac17c7e09c9a5b21794ea37a6f200a719bd3` = alcance funcional congelado en `4782b76d34575931b758b9b18e936ee412fd7127` + merge de `main` 000af9c (PR #347, migración 211), sin cambios en N1 |
 | Base del ciclo de correcciones | `912f575` (commit revisado en la primera R3) |
-| Diferencia 912f575 → 4782b76 | 10 archivos, +742 / −71 |
-| CI del commit final | **ETNARA CI** run `49020442500`: success (20:08–20:40 UTC, 12-dic) · **SmartMatch isolated PostgreSQL security** run `49020442548`: success. (Commit anterior ab9ebdf: runs `48421250060` y `48421249794`, success.) |
+| Diferencia 912f575 → 4782b76 | 10 archivos, +742 / −71 · Diferencia main (000af9c) → 84aeac1: exactamente N1 (17 archivos) · 4782b76 → 84aeac1: exactamente #347 (8 archivos) |
+| CI del commit a revisar (84aeac1) | **ETNARA CI** run `49173379459`: success (22:35–23:09 UTC, 13-dic) · **SmartMatch isolated PostgreSQL security** run `49173379460`: success. (4782b76: runs `49020442500` y `49020442548`, success; ab9ebdf: `48421250060` y `48421249794`, success.) |
 
-SHA-256 en `4782b76`:
+SHA-256 en `4782b76` y en `84aeac1` (**idénticas**, comprobado después del merge):
 
 ```
 af06becfe847e2ebabeffcb1cab9b28dcdca99bb810825ce8bf16a61b95be774  migrations/198_network_job_offers.sql
@@ -49,7 +49,8 @@ Cada revisión la hizo una sesión distinta, de solo lectura, sobre una copia ai
 | 3 | 73be200 | Aprobado con condiciones | R1, R2 (Media), R3, R4, R5, R6 (Baja) |
 | 4 | a89c63b | Aprobado con condiciones | F1, F2 (Baja), F3 (Info) |
 | 5 | ab9ebdf | Aprobado | 2 Bajas y 1 Info no bloqueantes |
-| 6 | 4782b76 | **Aprobado** | Cambio por decisión del propietario sobre denuncias de vencidas; 2 Bajas y 1 Info (ver §5) |
+| 6 | 4782b76 | Aprobado | Cambio por decisión del propietario sobre denuncias de vencidas; 2 Bajas y 1 Info (ver §5) |
+| 7 | 84aeac1 | **Aprobado** | Merge con main: sin cambios en N1; 198↔211 compatibles; 2 Bajas de entorno (ver §5.0) |
 
 ## 4. Matriz de hallazgos, correcciones y evidencia
 
@@ -85,11 +86,29 @@ Las pruebas son del verificador `scripts/verifyNetworkOffers198.ts` (67/67 en 47
 | F1 | Denuncias de ofertas vencidas | ab9ebdf: se reportaban solo con aceptaciones vivas y se retenían. **4782b76 (decisión del 12-dic):** cualquier vencida se denuncia con la misma respuesta, tenga o no aceptaciones; va a Central; nunca retiene sola | ab9ebdf, 4782b76 | F1, F1b |
 | F2 | Central solo pausaba PUBLISHED | Central retiene pausadas por otro motivo y vencidas con aceptaciones (intervención inmediata) | ab9ebdf | F2, F1b |
 
-Otras pruebas en 4782b76 (local): rollback 198 4/4; unitarias 1080/1080. En ab9ebdf además: 193 73/73; 194 30/30; 190 59/59; 192 61/61; 191 46/46 (dos corridas). CI de GitHub en verde.
+**Conciliación de las pruebas unitarias (1055 frente a 1080):** son las mismas pruebas. En una copia limpia del repositorio (CI y las copias aisladas de los revisores) `npx vitest run` encuentra 186 archivos y **1055 pruebas**. En mi copia de trabajo había además una carpeta `dist/` generada por `npm run build` (no versionada, ignorada por git) con 11 copias compiladas de pruebas de `src/modules/etnaraTower` (`*.test.js`), que la configuración de vitest también recoge: 197 archivos y 1080 pruebas (25 duplicadas). Con `npx vitest run --exclude 'dist/**'` mi copia da 186/1055. La cifra correcta es **1055**; las menciones a 1080 en este documento y en los commits se refieren a la cuenta con duplicados.
+
+Otras pruebas en 4782b76 (local): rollback 198 4/4; unitarias 1055 únicas (1080 con los duplicados de `dist/`). En ab9ebdf además: 193 73/73; 194 30/30; 190 59/59; 192 61/61; 191 46/46 (dos corridas). CI de GitHub en verde.
 
 Nota de CI: la CI de 73be200 falló en `verifyCaregiverWallet191` por un corte de conexión (`terminating connection due to administrator command`), sin prueba fallida. 191 no depende de Network; pasó en local y en la CI de a89c63b y ab9ebdf. Clasificado como intermitente.
 
-## 5. Informes de las revisiones independientes 6 y 5
+## 5. Informes de las revisiones independientes 7, 6 y 5
+
+### 5.0 Séptima revisión (sobre 84aeac1, merge con main): resumen completo
+
+**Veredicto: APROBADO.** El merge no cambia nada de N1; 198 y 211 no comparten objetos; todas las verificaciones pasan sobre una base migrada desde cero.
+
+1. **Integridad del merge.** `diff 4782b76 84aeac1` es idéntico a `diff 749f2f1 000af9c` (el delta de main); `diff 000af9c 84aeac1` es el delta de N1 (solo cambia el desplazamiento de un bloque en `etnara-ci.yml`). `git merge-tree --write-tree 4782b76 000af9c` produce exactamente el árbol de 84aeac1: merge automático, sin ediciones. La CI conserva los pasos de 211 (:714–718, :720–724) y de 198 (:941–945, :947–951).
+2. **SHA-256** de la migración, el rollback y el verificador de 198: iguales a los de 4782b76; sin cambios en los tres archivos.
+3. **Compatibilidad 198↔211.** 211 solo redefine `app_push_cleanup()`. 198 no toca `push_*` ni esa función; sus avisos son `in_app` y no añade tipos al catálogo de push. Validación local `docs/operations/evidencia/verify198OrdenYRollbackSobreMain.ts`: 8/8 (main sin 198 incluida 211; 198 aplicada después de 211 como ocurriría en producción; esquema idéntico al del orden por nombre, 10 073 elementos; `app_push_cleanup` intacta; rollback de 198 sobre el esquema de main idéntico a main; filas intactas; reaplicación; idempotencia). Limitaciones señaladas por el revisor: R4 es trivial (el ejecutor salta lo ya registrado); pocas filas de datos; la instantánea no incluye secuencias, tipos ni vistas; no ejecuta `app_push_cleanup` en orden de producción. El script se corrigió para salir con error ante cualquier excepción.
+4. **Ejecuciones (PostgreSQL 16.15, como la CI):** verificador 198 67/67; rollback 198 4/4; rollback 211 4/4; Web Push 106/106 (incluida la regresión del 23514) sobre una base nueva con 198 y 211; control de mutantes de 211 3/3; unitarias 186 archivos / 1055.
+5. **Discrepancias locales explicadas.** (a) `verifyPushNotifications` no crea su base: usa la que recibe. La base local `postgres` estaba en 197 y con restos de corridas anteriores, así que tenía la versión de 146 de `app_push_cleanup` (motivo con dígitos) y falló en S11 con 23514, igual en main 000af9c; nada que ver con 198. (b) 1080 frente a 1055 pruebas: vitest 4 ya no excluye `dist/`, y la copia de trabajo tenía 11 pruebas compiladas allí (25 casos duplicados).
+6. **Regresiones o controles debilitados:** ninguno.
+
+Hallazgos: **Baja (entorno)** usar siempre una base nueva para los verificadores que no crean la suya; **Baja (higiene)** excluir `dist/**` en vitest, en un PR aparte (no en #339); **Info** limitaciones del script de validación.
+Riesgos residuales: en producción la 198 se aplicará después de la 211 y la verificación funcional completa de push se ha corrido en orden por nombre (mitigado: objetos sin solapamiento y esquema idéntico); el rollback con datos de Network se probó sobre la base 197, no sobre la 211.
+
+
 
 ### 5.1 Sexta revisión (sobre 4782b76): informe completo
 
@@ -149,24 +168,47 @@ Nota de CI: la CI de 73be200 falló en `verifyCaregiverWallet191` por un corte d
 - **Ronda 3 (73be200, Aprobado con condiciones):** R1 y R2 reproducidos con SQL en base desechable; R3, R4 bajas; R5 condición de despliegue; R6 falsos positivos («Empleado del E.L.A.», «Pago @ 15»). 45 frases del filtro probadas; sin falsos positivos en «8 a.m.», «Sra.», «EE.UU.», «Bo. Obrero».
 - **Ronda 4 (a89c63b, Aprobado con condiciones):** R1–R4 corregidos; `app_network_expire_offer_internal` sin EXECUTE para app_runtime/PUBLIC, `search_path` fijo, en el rollback. F1, F2 bajas; F3 info.
 
-## 6. Entornos verificados (solo lectura, 12-dic-2026)
+## 6. Entornos verificados: la 198 no está aplicada en ningún entorno
 
-Identificación inequívoca en Railway:
+Identificación en Railway (comprobada el 12 y el 13-dic-2026):
 
-| Entorno | Proyecto / entorno | Servicio backend | Base | Rama desplegada |
-|---|---|---|---|---|
-| **Producción** | `hopeful-education` (f273ef8c-4794-4f1c-95c1-1e38a20af013) / `production` (ce3de819-5507-4544-9a16-333f9101b864) | `etnara-care-backend-staging` (a7e108bf-…) — el nombre «staging» es histórico; es el backend en producción (dominio …staging-production-2a3a.up.railway.app, `NODE_ENV=production`) | `etnara-care-staging-db` (1f01e1f3-…) | `main` 749f2f1 (despliegue 1e1587b5, 9-dic 11:34 UTC) |
-| **Staging** | `etnara-smartmatch-staging` (30d0b5d2-8398-45a1-ba30-6d7237488505) / `staging` (4cff4d3f-4b5f-44d7-b688-5ded6444660e) | `smartmatch-api-staging` (803044b5-…) | `Postgres` (6f1cb22c-…) | `claude/smartmatch-gate1-rls` 0a31b72 (despliegue fbf68e99, 23-oct 22:31 UTC) |
+| Entorno | Proyecto / entorno | Servicio backend | Base |
+|---|---|---|---|
+| **Producción** | `hopeful-education` (f273ef8c-4794-4f1c-95c1-1e38a20af013) / `production` (ce3de819-5507-4544-9a16-333f9101b864) | `etnara-care-backend-staging` (a7e108bf-…) — el nombre «staging» es histórico; es el backend en producción | `etnara-care-staging-db` (1f01e1f3-…) |
+| **Staging** | `etnara-smartmatch-staging` (30d0b5d2-8398-45a1-ba30-6d7237488505) / `staging` (4cff4d3f-4b5f-44d7-b688-5ded6444660e) | `smartmatch-api-staging` (803044b5-…) | `Postgres` (6f1cb22c-…) |
 
-Método (sin credenciales, sin conexión a las bases, sin variables): el registro de despliegue del ejecutor de migraciones (`scripts/lib/runMigrations.ts`) lista cada archivo registrado en `schema_migrations` («SKIP (ya registrada)») en cada arranque, y la historia de git fecha la creación de la 198.
+### 6.1 Lectura directa de `schema_migrations` (13-dic-2026) — prueba principal
 
-- **Producción:** en el arranque del despliegue vigente 1e1587b5 (9-dic 11:35 UTC) el registro termina en `197_organization_products_care_network.sql`; **198 no figura**. No ha habido despliegues después. Última migración aplicada: **197**.
-- **Staging:** su último despliegue es del 23-oct, desde una rama cuya última migración es `109_smartmatch_cancel_published_and_expiry.sql`. Los registros de ese arranque ya no se conservan en Railway, así que la última migración exacta se infiere del código desplegado: **109** (como máximo). La 198 se creó el 8-dic-2026 (commit 6efeb93, 22:52 −04:00): el ejecutor nunca pudo aplicarla allí.
-- **Otros proyectos revisados:** `etnara-tmp-integracion` (care-api desplegado el 1-dic, antes de que existiera la 198), `etnara-connect-produccion` (otro repositorio, `etnara-connect`), `etnara-prueba-inspeccion-aislada` (vacío). Ninguno pudo aplicar la 198.
-- **Lectura directa de `schema_migrations` en staging (13-dic-2026 22:16 UTC, autorizada por Rafa):** servicio temporal `etnara-tmp-lectura-migraciones`, credencial por referencia, sesión de solo lectura. Resultado: 120 migraciones registradas; última `109_smartmatch_cancel_published_and_expiry.sql` (aplicada el 23-oct-2026 18:34 UTC); **198 no registrada**; 0 tablas `network_*`; `transaction_read_only = on`. Evidencia literal: `docs/operations/evidencia/2026-12-13_schema_migrations_staging.md` (cinco ejecuciones idénticas, documentadas).
-- **Lectura directa en producción (13-dic-2026 22:27 UTC, una sola ejecución):** 194 migraciones registradas (= 194 archivos de `main`); última `211_push_cleanup_inactive_reason.sql` (13-dic 18:05 UTC, PR #347 de otra sesión); **198 no registrada**; 0 tablas `network_*`; `transaction_read_only = on`. Evidencia: `docs/operations/evidencia/2026-12-13_schema_migrations_produccion.md`. Nota: con la 211 en `main`, el PR #339 deberá actualizarse con `main` antes de fusionarse.
-- Procedimiento: `docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md`.
-- Limitación: no se leyó `schema_migrations` directamente (exigiría la credencial de la base). La conclusión se apoya en el registro del ejecutor y en las fechas; una aplicación manual fuera del ejecutor no dejaría rastro en estos registros.
+Autorizada por Rafa. Un servicio temporal por entorno (imagen `postgres:18-alpine`, sin dominio ni volumen, reinicio NEVER), credencial **por referencia**, sesión `default_transaction_read_only=on` con límite de 5 s; consulta fija sobre `schema_migrations` y el catálogo `pg_tables`. Ambos servicios se eliminaron después, con aprobación, y se verificó que no quedaron recursos temporales ni cambios pendientes nuevos.
+
+| Entorno | Hora (UTC) | Ejecuciones | Registradas | Última | 198 | Tablas `network_*` | Solo lectura |
+|---|---|---|---|---|---|---|---|
+| Staging | 22:16–22:20 | 5 (idénticas; ver nota) | 120 (= archivos de la rama desplegada 0a31b72) | `109_smartmatch_cancel_published_and_expiry.sql` (23-oct 18:34) | **no** | 0 | on |
+| Producción | 22:27 | 1 | 194 (= archivos de `main` 000af9c) | `211_push_cleanup_inactive_reason.sql` (13-dic 18:05) | **no** | 0 | on |
+
+Nota de staging: tras la primera ejecución la salida no se veía en la vista de registros (Railway guarda una línea JSON como atributos); se pidió «redeploy» cuatro veces, pero «redeploy» reutiliza la configuración anterior, así que las cinco ejecuciones corrieron la misma consulta de solo lectura. En producción la configuración se fijó antes del primer despliegue y hubo una sola ejecución.
+
+Evidencia literal: `docs/operations/evidencia/2026-12-13_schema_migrations_staging.md` y `docs/operations/evidencia/2026-12-13_schema_migrations_produccion.md`. Procedimiento: `docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md`.
+
+### 6.2 Comprobación indirecta previa (12-dic-2026), ahora superada por 6.1
+
+Antes de la lectura directa, la conclusión se apoyaba en el registro de arranque del ejecutor de migraciones (lista cada archivo registrado) y en las fechas de git: producción terminaba en la 197 (despliegue 1e1587b5) y staging no se despliega desde el 23-oct (la 198 se creó el 8-dic). Esa comprobación no detectaba una aplicación manual fuera del ejecutor; la lectura directa de 6.1 cierra esa limitación. Desde entonces, otra sesión desplegó en producción la 211 (PR #347, 13-dic 17:41 UTC), por eso la última migración pasó de 197 a 211.
+
+### 6.3 Desviación del requisito de permisos mínimos (documentada)
+
+La lectura directa usó la credencial del **propietario de la base** (`DATABASE_URL` del servicio de PostgreSQL), no un rol de solo lectura dedicado. Es una desviación del requisito de permisos mínimos:
+- **Motivo:** no existe un rol de solo lectura con acceso a `schema_migrations`; crearlo habría sido una escritura en la base (fuera de lo autorizado), y `app_runtime` no tiene permiso sobre esa tabla.
+- **Mitigaciones aplicadas:** credencial solo por referencia (nunca vista, copiada ni registrada); sesión `default_transaction_read_only=on` (confirmado `on` en el resultado); `statement_timeout=5000`; una consulta fija sin datos de personas; servicio sin dominio ni volumen, reinicio NEVER, eliminado al terminar.
+- **Riesgo residual:** mientras existió el servicio, una variable de ese servicio resolvía la credencial del propietario. Recomendación para futuras lecturas: un rol `etnara_readonly_migrations` con `SELECT` solo sobre `schema_migrations` (requiere autorización y una migración propia).
+
+### 6.4 Otros proyectos revisados
+
+`etnara-tmp-integracion` (care-api desplegado el 1-dic, antes de que existiera la 198), `etnara-connect-produccion` (otro repositorio, `etnara-connect`), `etnara-prueba-inspeccion-aislada` (vacío). Ninguno pudo aplicar la 198.
+
+### 6.5 Observaciones del entorno (no modificadas)
+
+- Staging conserva 6 cambios pendientes previos (patch 7a535b68: eliminar recursos de ensayo de octubre); no se aplicaron.
+- Despliegues de las bases el 13-dic: staging 09:51 UTC (6902f038) y producción 04:49 UTC (8fc858f4). Cada uno va precedido, segundos antes, de un respaldo automático de Railway llamado «Pre-Security-Patch Backup» (staging e01568b5, 09:51:01; producción cbf3105c, 04:49:52, ambos con caducidad a 30 días), lo que apunta a un parche de seguridad de la plataforma. Pendiente de confirmación formal; no se modificaron.
 
 ## 7. Riesgos residuales y su clasificación
 
@@ -175,7 +217,7 @@ Método (sin credenciales, sin conexión a las bases, sin variables): el registr
 | # | Riesgo | Bloquea despliegue | Bloquea activación pública | Nota |
 |---|---|---|---|---|
 | RR1 | Respaldo de volumen nuevo antes de aplicar la 198 (cuota 10/10) | **Sí** | Sí | Condición ya acordada |
-| RR2 | Desplegar exactamente `4782b76` (la 198 se registra por nombre; cualquier cambio posterior exige nueva revisión antes del primer despliegue) | **Sí** | — | Verificado que no está aplicada (§6) |
+| RR2 | Desplegar exactamente `84aeac1` (o el commit que resulte de una nueva actualización con main, que exigiría repetir CI y revisión) (la 198 se registra por nombre; cualquier cambio posterior exige nueva revisión antes del primer despliegue) | **Sí** | — | Verificado que no está aplicada (§6) |
 | RR3 | Bloqueantes de activación previos (consulta legal Ley 417-1947, consentimiento y textos de Network publicados, registro de cuidadoras encendido, al menos una organización verificada) | No | **Sí** | Del plan aprobado |
 | RR4 | Límite de escrituras en memoria por sesión (se reinicia al volver a iniciar sesión; no compartido entre réplicas) | No | **Condición**: una sola réplica, o limitador compartido antes de escalar | Producción tiene 1 réplica |
 | RR5 | Retenciones vencidas sin salida automática (ocupan cupo; dependen de Central) | No | **Sí (operativo)**: procedimiento y tiempo de respuesta de Central definidos | Sin riesgo de seguridad |
@@ -206,6 +248,8 @@ Decisión provisional del propietario (12-dic): **mantener E.L.A. bloqueado.** F
 
 ### 9.1 Los otros nueve respaldos de volumen: candidato a eliminación (evaluación, nada eliminado)
 
+Actualización del 13-dic: la base de producción tiene ahora **12** respaldos. Los diez evaluados siguen intactos y se añadieron dos que no tomé yo: `123b07ad` «Antes de 211 (#347) limpieza Web Push» (13-dic 17:16 UTC, otra sesión) y `cbf3105c` «Pre-Security-Patch Backup» (13-dic 04:49 UTC, automático de Railway, caduca el 12-ene-2027). Por decisión de Rafa se conservan los diez hasta que la Auditoría Maestra lo autorice.
+
 Base `etnara-care-staging-db` (producción), 10/10 respaldos, todos «Manual», sin programación:
 
 | Id | Fecha (UTC) | Tamaño | Solo en él | Evaluación |
@@ -229,14 +273,17 @@ Base `etnara-care-staging-db` (producción), 10/10 respaldos, todos «Manual», 
 
 ```bash
 git clone https://github.com/ETNARA-Care/ETNARA-Backend && cd ETNARA-Backend
-git checkout 4782b76d34575931b758b9b18e936ee412fd7127
+git checkout 84aeac17c7e09c9a5b21794ea37a6f200a719bd3
 npm ci
 # PostgreSQL 16+ local con usuario postgres/postgres; el verificador crea y borra su propia base
 PGPASSWORD=postgres ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/verifyNetworkOffers198.ts            # 67/67
 PGPASSWORD=postgres ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/verifyMigrationRollback.ts 198 caregiver_legal_document_versions   # 4/4
 PGPASSWORD=postgres ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres npx tsx scripts/verifyOrganizationProducts197.ts      # 28/28
 npx vitest run
-git diff 912f575 4782b76
+git diff 912f575 4782b76   # alcance funcional de N1
+git diff 4782b76 84aeac1   # solo el merge de main (#347)
+# Orden de producción y rollback sobre main (copiar el script a un directorio con node_modules del repo y ajustar ROOT):
+# npx tsx docs/operations/evidencia/verify198OrdenYRollbackSobreMain.ts   # 8/8
 ```
 
 ## 11. Preguntas para la revisión cruzada
