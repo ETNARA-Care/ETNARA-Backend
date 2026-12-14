@@ -11,88 +11,133 @@ obligado hasta 3C.**
 
 | # | Pieza | Repositorio | Migración | Variables | Riesgo |
 |---|---|---|---|---|---|
-| 3B-0 | D-10: política de retención y liberar espacios | Railway (respaldos) | — | — | Bajo, pero **irreversible** (borrar respaldos) |
+| 3B-0 | D-10: inventario, política de retención y liberar espacios | Railway (respaldos) | — | — | Bajo, pero **irreversible** (borrar respaldos) |
 | 3B-1 | R-07: correo después del commit y tiempo límite en Resend | ETNARA-Backend | Ninguna | Ninguna | Bajo |
 | 3B-2 | Pantalla «Mi cuenta → Verificación en dos pasos» | ETNARAMVP | — | Ninguna | Bajo |
-| 3B-3 | Entrega real de correos (E1 y E2) | — | — | — | Ninguno (lecturas y un correo de recuperación) |
+| 3B-3 | Recepción (E1a), proceso completo (E1b), casos negativos (E1c) y proveedor (E2) | — | — | — | Bajo (una cuenta demo) |
 | 3B-4 | Respaldo «Antes de activar el segundo factor» | Railway | — | — | Coste incremental |
 | 3B-5 | `MFA_ENCRYPTION_KEY` generada y custodiada | Railway | — | **1 variable nueva** | Medio: pérdida = reinscripción |
 | 3B-6 | Inscripción voluntaria de Rafa (E3 y E4) con `off` | — | — | — | Bajo, con salida (§6) |
 
 Cada fila necesita su propia autorización. 3B-1 y 3B-2 pasan revisión DUET o GPT antes del merge, como hasta ahora.
 
-## 1. 3B-0 · D-10: política de retención de respaldos
+## 1. 3B-0 · D-10: inventario y política de retención de respaldos
 
-**Hechos** (14-dic):
+### 1.1 Inventario individual (14-dic, `list-service-backups`; base `etnara-care-staging-db`)
 
-- límite del plan: **10 respaldos por volumen**, y hay **12** manuales;
-- PITR activo; según Railway, la ventana se estabiliza en unas 4 semanas de escritura;
-- volumen de 5 GB con 1,1 GB usados;
-- el respaldo «Pre-Security-Patch Backup» caduca solo el 12-ene.
+- **Contexto:** a qué cambio precede cada respaldo se deduce cruzando su hora (UTC) con la de los merges de `main` que
+  añadieron migraciones (hora de Puerto Rico, UTC−4). Es **una deducción, no un registro**: los respaldos «Manual» no
+  tienen descripción.
+- **Datos:** en octubre ETNARA Care no tenía clientes reales; esos respaldos solo contienen datos de demostración y de
+  prueba.
+- **PITR** cubre unas 4 semanas (≈ desde mediados de noviembre). Los respaldos de octubre son la **única** fuente de esos
+  estados.
 
-**Política propuesta:**
+| # | Id | Nombre | Fecha (UTC) | Tamaño / solo en él | Caduca | Estado que conserva (deducido) | Propuesta | Justificación |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `123b07ad` | Antes de 211 (#347) limpieza Web Push | 13-dic 17:16 | 1.093 / 155 MB | No | Producción con 197 aplicada, antes de 211 | **Conservar** | Previo a una migración de la integración; respaldo de referencia de los pasos 3A, 4 y 5 |
+| 2 | `cbf3105c` | Pre-Security-Patch Backup | 13-dic 04:49 | 1.098 / 157 MB | **12-ene** | Producción el 13-dic de madrugada (el servicio de la base se redesplegó a la misma hora) | **Conservar** (caduca solo) | Lo creó otra sesión; su caducidad libera el hueco sin borrar nada |
+| 3 | `8abc02f5` | Antes de 196 (#320) y 197 N0 (#332) | 9-dic 01:15 | 1.046 / 160 MB | No | Producción con 195, antes de 196 y 197 | **Conservar** | Último estado anterior a ETNARA Network y a los documentos legales publicados |
+| 4 | `c4557feb` | Manual | 28-oct 12:15 | 517 / 138 MB | No | Antes de 136 (mensajería directa) y de 132/134 (ventana de acceso de cuidadoras). Último de octubre | **Conservar** (prueba histórica) | Estado más antiguo con RLS 130/131 y previo a `app_runtime`; referencia para la investigación histórica #341 (correcciones y evidencia anteriores a #334) |
+| 5 | `15e316ec` | Manual | 27-oct 21:10 | 509 / 137 MB | No | Después de 130 y 131 (RLS), antes de 132–136 | **Conservar por ahora** | Primer estado con 130 y 131. Si #341 se ejecuta y no lo necesita, puede borrarse después |
+| 6 | `d1f4bde4` | Manual | 25-oct 21:12 | 484 / 140 MB | No | Antes de 124 (borradores de facturación) | Borrable | Estado intermedio del 25-oct; lo recogen el #4 y el #5 |
+| 7 | `3a495c4c` | Manual | 25-oct 17:14 | 482 / 139 MB | No | Antes de 125 y 126 (documentos e Informe de Turno F1) | Borrable | Ídem |
+| 8 | `1a84b873` | Manual | 25-oct 14:24 | 244 / 134 MB | No | Antes de 122 (ubicación propuesta por familiares) | Borrable | Ídem |
+| 9 | `e332ea9c` | Manual | 25-oct 13:24 | 244 / 134 MB | No | Antes de 121 (Finanzas F1.1) | Borrable | Ídem |
+| 10 | `1503efd7` | Manual | 25-oct 02:27 | 211 / 140 MB | No | Antes de 119 (Finanzas F1) | Borrable | Ídem |
+| 11 | `6bd293e7` | Manual | 24-oct 23:04 | 211 / 140 MB | No | Antes de 118 (Finanzas F0) | Borrable | Ídem; previo a toda la parte financiera |
+| 12 | `70f04c86` | Manual | 23-oct 20:35 | 123 / 57 MB | No | Antes de Finanzas, con SmartMatch y el hotfix de seguridad de octubre | Borrable | El más antiguo; demostración previa a todo lo financiero |
+
+**Propuesta (la decide Rafa respaldo por respaldo; cada borrado es irreversible):**
+
+- **Conservar 5:** #1 a #5.
+- **Borrar 7:** #6 a #12. Liberan unos 980 MB de almacenamiento exclusivo.
+- **Lo que se pierde:** la posibilidad de restaurar los estados intermedios del 23 al 25-oct, que solo tienen datos de
+  demostración. Ninguna investigación pendiente los usa:
+  - #341 compara la evidencia de servicio, que sigue completa en la base actual porque es de solo añadir, y en el peor
+    caso tiene #4 y #5;
+  - D-04 y D-05 se resolvieron con la base actual.
+- **Opción más prudente:** borrar solo #10–#12 (3 huecos). Vuelve a ser necesaria otra decisión antes del paso 5.
+
+### 1.2 Política de retención y límite de Railway (10 por volumen)
 
 | Clase | Cuántos | Regla |
 |---|---|---|
-| Antes de cada migración o activación | Los **3 más recientes** | Nombre `Antes de NNN (#PR)`. El 4.º más antiguo se borra cuando la migración siguiente lleva **7 días** verificada en producción |
-| Mensual | **3** (los 3 últimos meses) | El día 1 de cada mes, nombre `Mensual AAAA-MM`. Se borra el de hace 4 meses |
-| Prueba histórica | **1** | El último estado previo a la integración: «Manual» del **28-oct** (`c4557feb`). Se conserva mientras siga pendiente la investigación histórica #341 o mientras lo diga el asesor legal |
-| Margen operativo | **≥ 2 libres** | Siempre hay hueco para un respaldo de emergencia y otro previo a una migración |
+| A · Antes de cada migración o activación | Los **3** más recientes | Nombre `Antes de NNN (#PR)`. El 4.º más antiguo se borra cuando la migración siguiente lleva **7 días** verificada |
+| B · Mensual | **2** | El día 1, `Mensual AAAA-MM`. Al crear uno se borra el de hace 3 meses |
+| C · Prueba histórica | **1 o 2** | #4, y #5 mientras siga pendiente #341 o lo pida el asesor legal |
+| D · Automáticos de Railway («Before turning on/off…») | 0–1 | Los crea Railway antes de cambios de configuración y caducan en 21 días. Ocupan hueco |
+| Libres | **≥ 2** | Siempre: uno de emergencia y otro previo a una migración |
 
-Total: 3 + 3 + 1 + 2 libres = 9 ocupados como máximo.
+**Compatibilidad con el límite de 10, en el peor caso:**
 
-**Para aplicarla hoy hay que liberar espacio. Requiere la autorización expresa de Rafa respaldo por respaldo; no está
-autorizado.**
+- **Estable:** A 3 + B 2 + C 2 + D 1 = **8 ocupados, 2 libres**. ✅
+- **Dos migraciones seguidas en menos de 7 días** (pasos 4 y 5): A llega a 5 temporalmente, 5 + 2 + 2 + 1 = **10**. Justo
+  en el límite y sin hueco de emergencia.
+  - Para evitarlo, **los pasos 4 y 5 se separan al menos 7 días**, o antes del paso 5 se borra el A más antiguo, que ya
+    tiene su sucesor verificado.
+- **«Pre-Security-Patch»** (#2) cuenta como A hasta que caduque (12-ene).
+- **Con la propuesta de §1.1** quedan 5 de 10 (A: #1, #2, #3; C: #4, #5) y 5 libres: suficiente para 3B-4, los pasos 4
+  y 5 y la primera copia mensual.
 
-- **Se conservarían 4:** 13-dic «Antes de 211 (#347)», 13-dic «Pre-Security-Patch» (caduca solo), 9-dic «Antes de 196 y
-  197» y 28-oct «Manual» (prueba histórica).
-- **Se borrarían 8:** los «Manual» del 23, 24 y 25-oct (×5) y del 27-oct. Son estados anteriores a la integración que ya
-  cubre el del 28-oct.
-- Resultado: **4 de 10**, y 6 huecos para 3B-4, los pasos 4 y 5 y la copia mensual.
-- **Alternativa sin borrar nada:** seguir con la excepción (b) en las migraciones de riesgo bajo. **No vale** para 3B-4
-  (credenciales) ni para los pasos 4 y 5 (datos), según el protocolo del 8-dic.
-- **Pendiente desde el 8-dic:** una copia cifrada fuera de Railway, que es infraestructura nueva y no está autorizada.
+**Pendiente desde el 8-dic:** una copia cifrada fuera de Railway, que es infraestructura nueva y no está autorizada.
 
 ## 2. 3B-1 · R-07 (backend)
 
 **Archivos:**
 
-- `src/modules/auth/mfa.service.ts`: `beginEnrollment`, `startEnrollmentForSelf`, `startEnrollmentFromChallenge` y el
-  reenvío;
-- `src/modules/email/email.service.ts`: las cuatro llamadas a `fetch("https://api.resend.com/emails")`.
+- `src/modules/auth/mfa.service.ts`: `beginEnrollment` y sus tres llamadores (alta desde el inicio de sesión, alta
+  voluntaria y cambio de app);
+- `src/modules/email/email.service.ts`: las cuatro llamadas a Resend;
+- `GET /me/mfa`: el campo `available`.
 
-**Cambio:**
+### 2.1 Diseño: reservar, enviar y confirmar o liberar
 
-1. `beginEnrollment(trx, …)` guarda el secreto pendiente y el hash del código con `email_code_sent_at = NULL`, y
-   **devuelve el código** junto con el correo de destino. No envía nada.
-2. El llamador, **fuera** de la transacción, envía el correo con `sendMfaMail`.
-   - Si se envía bien: un `UPDATE user_mfa SET email_code_sent_at = now()` corto.
-   - Si falla: `MfaEmailUnavailableError` (`503`) sin marcar el envío, así que se puede reintentar enseguida.
-3. Se mantiene el límite de un código por minuto, pero cuenta desde el envío correcto.
-4. `signal: AbortSignal.timeout(10_000)` en las cuatro llamadas a Resend. Un tiempo agotado cuenta como fallo de envío
-   (`SEND_FAILED`), sin datos en el registro.
-5. `GET /me/mfa` añade `available: boolean`: hay clave **y** hay transporte de correo.
-   - Hoy esa ruta responde `200` aunque no haya clave; el `503 MFA_NOT_CONFIGURED` solo aparece al pulsar «Activar».
-   - Con el campo, la pantalla de 3B-2 sabe de antemano si debe ofrecer la activación.
-   - Es un campo nuevo; los clientes existentes no lo usan.
+1. **Transacción corta.** La fila de `user_mfa` ya se lee con bloqueo (`ensureMfaRow`, `FOR UPDATE`).
+   - Se guarda el secreto pendiente.
+   - Si **no** hay un envío vigente (`email_code_sent_at` de hace menos de 60 s), se guarda el hash de un código nuevo y
+     se **reserva** el envío con `email_code_sent_at = now()`.
+   - Se devuelve el código y el hash al llamador. `COMMIT`.
+2. **Fuera de la transacción**, el correo se envía con `AbortSignal.timeout(10_000)`.
+3. **Si el envío falla**, se libera la reserva con un `UPDATE` condicional:
+   `SET email_code_sent_at = NULL WHERE user_id = $1 AND email_code_hash = $hash`. Respuesta `503 MFA_EMAIL_UNAVAILABLE`.
+4. **Si el envío va bien**, no hace falta otra escritura: la reserva ya cuenta como envío.
 
-**Pruebas nuevas en `verifyMfaLogin`:**
+### 2.2 Controles
+
+| Riesgo | Control | Resultado |
+|---|---|---|
+| **Consistencia:** transacción abierta durante el envío (R-07) | El envío ocurre después del `COMMIT` | Ninguna fila bloqueada mientras Resend responde |
+| **Consistencia:** falla el envío | Se libera la reserva solo si el hash sigue siendo el mismo | Se puede reintentar enseguida; nunca se libera el código de otra petición |
+| **Consistencia:** el proceso muere entre el `COMMIT` y el envío | La reserva caduca sola a los 60 s y el código, a los 10 minutos | Reintento en ≤ 60 s; nada queda incoherente |
+| **Consistencia:** el proceso muere después de enviar | La reserva ya cuenta como envío | Sin correo duplicado |
+| **Concurrencia:** dos «Activar» a la vez de la misma cuenta | `FOR UPDATE` serializa las dos transacciones; la segunda ve la reserva y **no** genera ni envía otro código | **Un solo correo** y un solo código válido |
+| **Concurrencia:** confirmar mientras otra petición inicia | `finishEnrollment` también toma `FOR UPDATE` y compara con el hash vigente | Solo vale el código vigente; sin estados mezclados |
+| **Duplicados:** reintento del cliente tras un fallo de red con el correo ya enviado | Reserva vigente → no hay correo nuevo y el código anterior sigue valiendo | Ni correos repetidos ni códigos que se invaliden entre sí |
+| **Duplicados:** QR distinto en cada reintento | Si hay un secreto pendiente de menos de 10 minutos, se **devuelve el mismo** en vez de generar otro | La app escaneada sigue valiendo tras un reintento |
+| **Reintentos:** Resend lento o caído | Tiempo límite de 10 s y respuesta `503` con la reserva liberada | Sin conexiones colgadas; el usuario puede reintentar |
+| **Reintentos:** abuso de «Activar» | Límites existentes (bloqueo por intentos fallidos y 1 correo/60 s) | Sin cambios |
+| **Privacidad del registro** | Solo `SEND_FAILED` o `EMAIL_NOT_CONFIGURED`, sin direcciones ni códigos | Sin cambios |
+
+### 2.3 Pruebas nuevas en `verifyMfaLogin`, con control negativo
 
 | ID | Caso | Esperado |
 |---|---|---|
-| M23 | Transporte que tarda 3 s | Durante el envío, la transacción del alta **ya está cerrada**: ninguna fila de `user_mfa` bloqueada en `pg_locks` desde otra conexión |
-| M24 | El transporte falla | `503`, `email_code_sent_at` NULL; un segundo intento inmediato envía y responde `200` |
-| M25 | Envío correcto | `email_code_sent_at` fijado; un reenvío antes de 60 s no manda otro correo |
-| M26 | Resend simulado que no responde | Se corta a los 10 s y responde `503`; no queda ninguna conexión colgada |
-| M27 | `GET /me/mfa` sin clave, y con clave y transporte | `available: false` y luego `true`; el resto de la respuesta, sin cambios |
+| M23 | Transporte que tarda 3 s | Desde otra conexión, `pg_locks` no muestra ninguna fila de `user_mfa` bloqueada durante el envío |
+| M24 | El transporte falla | `503`; `email_code_sent_at` NULL; un reintento inmediato envía y responde `200` |
+| M25 | Envío correcto y reenvío antes de 60 s | 1 solo correo; `email_code_sent_at` fijado |
+| M26 | Resend simulado que no responde | Se corta a los 10 s y responde `503`, con la reserva liberada |
+| M27 | `GET /me/mfa` sin clave, y con clave y transporte | `available: false` y luego `true` |
+| M28 | **10 «Activar» en paralelo** de la misma cuenta | **Exactamente 1 correo** y 1 código válido; las 10 respuestas son `200` con el **mismo** secreto pendiente |
+| M29 | Falla el envío **y a la vez** llega otro «Activar» | La liberación es condicional al hash: nunca se libera ni se invalida la reserva de la otra petición |
+| M30 | Reintento tras un fallo de red simulado después del envío | Sin correo nuevo; el código del primer correo confirma el alta |
+| M31 | Confirmar con el código del correo mientras otra petición inicia | Sin estados mezclados; o vale el código vigente o responde `409`, nunca `500` |
 
-**Control negativo:** devolver el envío dentro de la transacción hace fallar M23.
-
-**CI:** la completa en GitHub.
-
-**Reversión:** Revert del PR. No hay migraciones ni variables.
-
-**Volumen estimado:** unas 130 líneas de código y 170 de pruebas.
+- **Control negativo:** devolver el envío dentro de la transacción hace fallar M23, y quitar el `WHERE email_code_hash`
+  de la liberación hace fallar M29.
+- **CI:** la completa en GitHub.
+- **Reversión:** Revert del PR. No hay migraciones ni variables. Las columnas existentes no cambian de significado.
+- **Volumen estimado:** unas 160 líneas de código y 250 de pruebas.
 
 ## 3. 3B-2 · Pantalla de inscripción voluntaria (frontend)
 
@@ -125,15 +170,22 @@ autorizado.**
 
 **Volumen estimado:** unas 300–400 líneas.
 
-## 4. 3B-3 · Entrega real de correos
+## 4. 3B-3 · Entrega real de correos y proceso completo de recuperación
 
-| # | Acción | Dónde | Criterio |
+Hasta ahora solo consta que **Resend aceptó** el correo (14-dic 15:13:30 UTC). Se separan tres niveles:
+
+| # | Nivel | Prueba | Criterio de aceptación |
 |---|---|---|---|
-| E1 | «Olvidé mi contraseña» en una cuenta demo cuyo buzón lea Rafa | app.etnaracare.com | Llega a la bandeja de entrada (no a spam) en menos de 2 minutos; remitente correcto; el enlace permite cambiar la contraseña. **Cierra REC-PASO2-1** |
-| E2 | Panel de Resend → Domains y Emails | resend.com (teléfono) | Dominio remitente **Verified** (SPF y DKIM); el envío de E1 aparece como **Delivered** |
+| **E1a** | **Recepción** | «Olvidé mi contraseña» en una cuenta demo cuyo buzón lea Rafa | El correo llega a la **bandeja de entrada** (no a spam) en menos de 2 minutos; remitente `EMAIL_SENDER_ADDRESS`; asunto y texto correctos; el enlace apunta a `app.etnaracare.com` |
+| **E1b** | **Proceso completo** | Seguir el enlace y fijar una contraseña nueva | El cambio se acepta. **La contraseña nueva entra** y **la anterior da `401`**. **El mismo enlace, usado otra vez, se rechaza** (un solo uso). Las sesiones anteriores de la cuenta quedan cerradas si el código lo hace; si no, se anota |
+| **E1c** | **Límites y casos negativos** | Un enlace manipulado (un carácter cambiado) y una dirección inexistente | El enlace manipulado se rechaza. Una dirección inexistente recibe la **misma** respuesta `200`, sin revelar si existe, y no envía correo |
+| E2 | Proveedor | Panel de Resend → Domains y Emails, desde el teléfono | Dominio remitente **Verified** (SPF y DKIM); el envío de E1a aparece como **Delivered** |
 
-Sin código, variables ni costes. Las escrituras son las de la recuperación: un token y un cambio de contraseña de una
-cuenta demo.
+- **REC-PASO2-1** se cierra solo con E1a, E1b y E2. E1a sola demuestra la recepción, no el proceso.
+- **No se prueba:** la caducidad del enlace (habría que esperar a que caduque) y los límites de 5/10/20 por ventana (están
+  en la CI). Se anotan como limitaciones.
+- **Escrituras:** un token por solicitud, un cambio de contraseña de una cuenta demo y las sesiones de la prueba. Sin
+  costes ni cambios de variables.
 
 ## 5. 3B-4 y 3B-5 · Respaldo y clave
 
@@ -170,12 +222,24 @@ puerta a 3C queda abierta, sin cruzarla.**
 
 ## 7. Autorizaciones que Rafa tendría que dar (en orden)
 
-1. 3B-0: aprobar la política y **qué respaldos borrar** (lista exacta), o mantener la excepción.
+1. 3B-0: aprobar la política y **qué respaldos borrar** (por id, de la tabla de §1.1), o mantener la excepción.
 2. 3B-1: implementar R-07 → revisión → D-11.
 3. 3B-2: implementar la pantalla → revisión → D-11.
-4. 3B-3: E1 y E2.
+4. 3B-3: E1a, E1b, E1c y E2.
 5. 3B-4: respaldo, con su coste.
 6. 3B-5: crear la variable `MFA_ENCRYPTION_KEY`.
 7. 3B-6: inscripción voluntaria de su cuenta.
 
 Después, por separado, 3C: `MFA_ENFORCEMENT=on`, con aviso a las 9 cuentas de K4 y la repetición de K4b.
+
+Las siete autorizaciones son **independientes**: aprobar una no implica ninguna de las demás, y cada una puede
+denegarse o aplazarse sin bloquear las que no dependen de ella. Dependencias:
+
+- 3B-5 necesita 3B-1 (R-07) y 3B-4 (respaldo);
+- 3B-6 necesita 3B-2, 3B-3 y 3B-5.
+
+## 8. Dictamen de los auditores
+
+- **GPT:** favorable con condiciones (14-dic). Las condiciones 1 a 5 se resuelven en §1.1, §1.2, §2.2–2.3, §4 y §7.
+- **Auditor B (DUET):** conformidad final del paso 3A y revisión de este paquete **pendientes**. Se incorporan aquí cuando
+  estén disponibles; esta sesión no tiene canal con DUET.
