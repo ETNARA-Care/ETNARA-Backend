@@ -12,7 +12,7 @@ v1 eran específicas de #341 y #347 y ya no hacen falta.
 | # | Resultado | Fuente |
 |---|---|---|
 | R5 | `NODE_ENV=production` (el arranque registra «listening … (production)»). **Existen** `ALLOWED_ORIGIN`, `RESEND_API_KEY`, `PLATFORM_ADMIN_PASSWORD` y `APP_RUNTIME_PASSWORD`. **No existen** `ORIGIN_VERIFY_MODE`, `HEALTH_DB_TOKEN` ni ninguna `MFA_*`, que son necesarias antes del paso 3. **Pendiente:** que Rafa mire en el panel el valor de `ALLOWED_ORIGIN` (no es secreto, pero leer los valores por la API trae también los secretos) | Nombres de las variables del servicio (sin valores) y registro de arranque del 13-dic |
-| R6 | 12 respaldos manuales; el último es «Antes de 211 (#347)», de las 17:16 UTC. Se creó sin error con 11 ya existentes, así que el límite de 10 del documento de operaciones no aplica hoy (D-10 se resuelve sin borrar nada) | Lista de respaldos, 13-dic |
+| R6 | 12 respaldos manuales; el último es «Antes de 211 (#347)», de las 17:16 UTC. Se creó sin error con 11 ya existentes. **Corrección (14-dic):** Railway sí aplica el límite de 10 por volumen y rechazó el respaldo n.º 13; D-10 sigue abierto (ver el registro de remediación) | Lista de respaldos, 13-dic |
 | R7 | `DB_RUNTIME_ROLE role=app_runtime superuser=false bypassrls=false`; `DB_RUNTIME_READINESS ready=true` | Registro de arranque del despliegue 573ce4c4 (13-dic 18:05 UTC) |
 | R8 | **Punto de vuelta atrás nuevo:** despliegue `573ce4c4`, `main` `000af9c` (ya no 749f2f1) | Lista de despliegues |
 | R9 | `bootstrap:staging` completo, con la contraseña de `app_runtime` rotada y la cuenta de plataforma separada | Registro de preDeploy, 13-dic |

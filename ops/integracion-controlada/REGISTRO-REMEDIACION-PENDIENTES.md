@@ -21,3 +21,4 @@ cuando lo hay.
 | INT-TMP-1 | El proyecto `etnara-tmp-integracion` (ocho servicios, ≈ $7/mes o más) sigue activo | Abierto (decisión) | Retirarlo o conservarlo | Inventario del 13-dic |
 | INT-CONFLICTO-1 | B-007 cambia los mismos archivos que mis PR abiertos #334 y #340 | Abierto | Actualizar #334 y #340 después del paso 5 | PLAN-v3 §2 |
 | INT-CI-1 | El paso 193 de la CI necesita la corrección de B-007 0004 (R-18); solo se comprobará en GitHub al convertir B-007 en PR | Abierto | D-07, paso 5 | R-18 |
+| D10-CORRECCION | El 13-dic se dio D-10 por resuelto porque el respaldo n.º 12 se creó sin error. El 14-dic a las 20:53 UTC, Railway rechazó «Antes de 199 (#345)» con «Plan limit of 10 backups per volume exceeded». **D-10 no estaba resuelto**: el límite de 10 se aplica (hay 12 manuales) | **Abierto**, bloquea el paso 3A con la opción (a) | Rafa elige qué respaldos antiguos borrar (decisión destructiva) o cambia a la opción (b) | D-10, D-01 R6, PASO-3 §5 |
