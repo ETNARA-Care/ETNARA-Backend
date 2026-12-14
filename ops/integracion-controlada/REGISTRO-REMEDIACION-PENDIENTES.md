@@ -1,4 +1,4 @@
-# Registro de remediación: pendientes surgidos de la integración controlada (14-dic-2026)
+# Registro de remediación: pendientes surgidos de la integración controlada (actualizado 14-dic-2026, cierre del paso 2)
 
 El registro principal es `05-PLAN-REMEDIACION-30.md` del paquete de DUET; sus identificadores (B-xxx, A-xxx, R-xx, D-xx)
 **no se repiten aquí**. Este archivo solo recoge lo que surgió o cambió durante la integración, con su vínculo a DUET
@@ -7,7 +7,10 @@ cuando lo hay.
 | ID | Origen | Estado | Qué falta | Vínculo |
 |---|---|---|---|---|
 | PUSH-211 | La limpieza de Web Push fallaba (23514) desde el 10-dic | **Cerrado**, nivel 6 (13-dic) | — | #347 y la 211 |
-| B-003 / O-A2 | El limitador de inicio de sesión se puede vaciar llenando el almacén | Abierto. Oleada 1 de DUET; #344 lo encarece pero no lo cierra | Limitador persistente por cuenta | 05-PLAN, dictamen A |
+| B-003 / O-A2 | El limitador de inicio de sesión se puede vaciar llenando el almacén | **Abierto, prioridad antes del lanzamiento comercial** (Rafa, 14-dic). Oleada 1 de DUET; #344 lo encarece pero no lo cierra | Limitador persistente por cuenta | 05-PLAN, dictamen A |
+| REC-PASO2-1 | Recuperación de contraseña: no se verificó en producción ni la llegada del correo ni el cambio completo, y sus límites viven en memoria | Abierto, **media provisional** (GPT, 14-dic) | Prueba completa con una cuenta demo; limitador persistente (B-003) | PASO-2 §10.3 y §10.4 |
+| CORS-PASO2-1 | En producción no se observaron las cabeceras CORS ni se probaron orígenes ajenos; lo cubre la CI | Informativo | Observarlo cuando se active Cloudflare | PASO-2 §10.3 |
+| PASO2 | Backend #344 desplegado (6def808, b93a12a0) | **Cerrado** (14-dic, GPT conforme con observaciones) | — | PASO-2-INFORME-GPT |
 | PASO1-OBS-1 | #343 y #344: la vigilancia no tuvo tráfico y la prueba funcional se delegó en DUET | Aceptado por Rafa con observaciones (14-dic) | Resultado de las pruebas de DUET (sección 11 de PASO-1) | PASO-1-EVIDENCIA |
 | INT-ORIGEN-1 | `ALLOWED_ORIGIN` mantiene `https://etnara-care.github.io`, que ya no hace falta | Abierto (decisión) | Quitarlo cuando se active Cloudflare; es un cambio de variable | PASO-2 §4 |
 | INT-HEALTH-1 | `HEALTH_DB_TOKEN` no debe definirse sin decidir el monitor | Abierto (decisión) | D-08 | R-04 |
