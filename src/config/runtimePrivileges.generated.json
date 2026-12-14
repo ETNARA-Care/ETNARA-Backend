@@ -336,6 +336,17 @@
       "INSERT",
       "SELECT"
     ],
+    "mfa_challenges": [
+      "INSERT",
+      "SELECT",
+      "UPDATE"
+    ],
+    "mfa_recovery_codes": [
+      "DELETE",
+      "INSERT",
+      "SELECT",
+      "UPDATE"
+    ],
     "notifications": [
       "INSERT",
       "SELECT",
@@ -600,6 +611,11 @@
       "UPDATE"
     ],
     "units": [
+      "INSERT",
+      "SELECT",
+      "UPDATE"
+    ],
+    "user_mfa": [
       "INSERT",
       "SELECT",
       "UPDATE"

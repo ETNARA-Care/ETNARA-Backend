@@ -31,6 +31,19 @@ const envSchema = z.object({
     .default("168")
     .transform((val) => Number.parseInt(val, 10))
     .pipe(z.number().int().positive().max(168)),
+  // DUET-A-004 / DUET-B-004: second factor (authenticator app). "on" makes it
+  // mandatory for platform administration and ORGANIZATION_ADMIN; "off" keeps it
+  // optional for everyone (accounts that enabled it still need it). Turn it on only
+  // after the frontend with the code screens is live.
+  MFA_ENFORCEMENT: z.enum(["off", "on"]).default("off"),
+  // 32 random bytes, base64. Encrypts the authenticator secrets at rest.
+  // Required when MFA_ENFORCEMENT=on (the app refuses to start without it).
+  MFA_ENCRYPTION_KEY: z.string().min(1).optional(),
+  // How the second-factor emails go out (code to prove the mailbox before adding an app,
+  // notice when an app is added or removed). "resend" uses RESEND_API_KEY; "capture"
+  // writes them to MFA_EMAIL_CAPTURE_FILE and is for the lab only (refused in production).
+  MFA_EMAIL_TRANSPORT: z.enum(["resend", "capture"]).default("resend"),
+  MFA_EMAIL_CAPTURE_FILE: z.string().min(1).optional(),
   // Cloudflare Fase 0 · H14: extra exact https origins, comma-separated. https://app.etnaracare.com is
   // always allowed (src/security/cors.ts); nothing else is allowed by default.
   ALLOWED_ORIGIN: z.string().default(""),

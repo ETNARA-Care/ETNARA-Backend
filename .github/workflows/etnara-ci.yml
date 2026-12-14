@@ -753,6 +753,13 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyPasswordRecovery.ts
 
+      - name: PostgreSQL second factor on login verification (DUET-B-004)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          MFA_VERIFY_PADDING_IPS: "0"
+        run: npx tsx scripts/verifyMfaLogin.ts
+
       - name: PostgreSQL invitation activation verification
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci

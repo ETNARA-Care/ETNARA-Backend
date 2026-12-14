@@ -27,6 +27,12 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   try {
     const result = await login(identifier, parsed.data.password, { ipAddress: storableClientIp(req) });
     loginSucceeded(attempt);
+    if (result.kind === "mfa") {
+      // DUET-B-004: a correct password for an account with a second factor (or one that
+      // must enroll) gives a short-lived challenge, never a session.
+      res.status(200).json({ mfaRequired: true, mfa: result.purpose, challengeToken: result.challengeToken, challengeExpiresAt: result.challengeExpiresAt.toISOString() });
+      return;
+    }
     // Never echo back password_hash, token_hash, or any other internal
     // field -- only the one-time raw token and its expiration.
     res.status(200).json({ token: result.token, expiresAt: result.expiresAt.toISOString(), keepSignedIn: result.keepSignedIn });
