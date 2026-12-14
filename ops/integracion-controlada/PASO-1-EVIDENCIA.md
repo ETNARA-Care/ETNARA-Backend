@@ -183,3 +183,14 @@ demostración** (Casa Demo, Hogar Demo, práctica demo). Sin cambios de backend,
 
 **Si algo falla:** parar y avisar. La reversión del #344 está en la sección 6: botón **Revert** del PR, CI, aprobación y
 merge.
+
+## 12. Vigilancia posterior al despliegue de #344 (01:59–02:15 UTC, 16 minutos)
+
+- **Backend** (despliegue 573ce4c4, sin cambios):
+  - 0 peticiones HTTP, 0 errores 5xx y ningún registro de error nuevo;
+  - 0 peticiones en la última hora.
+  - No hay usuarios reales, así que sin la prueba de DUET no hubo tráfico que observar.
+- **Frontend:** Pages publicado y paquete `index-CuQRKRF-.js` servido.
+- **Incidencias:** ninguna.
+- **Limitación (igual que en #343):** el inicio de sesión real, la organización seleccionada, la consola y la
+  persistencia quedan para la prueba de DUET (sección 11).
