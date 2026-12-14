@@ -75,13 +75,35 @@ PHOTO_STORAGE_SELF_CHECK PASS
 
 ## 6. Validación independiente (DUET)
 
-- **Estado:** pendiente; se pidió a Rafa a las 20:56 UTC.
-- **Guion** (`PASO-3-PAQUETE.md` §9):
-  - entrada **sin código** en los tres roles;
-  - cierre de sesión y nueva entrada;
-  - que el portal no muestre nada de segundo factor;
-  - horas UTC y escrituras.
-- Sus resultados se añadirán aquí antes de cerrar el paso, como en el paso 2.
+- **Autorización:** Rafa la dio el 14-dic a las 17:43 AST. El Auditor A ejecuta y el Auditor B revisa.
+- **Lo que muestran los registros de producción** en las 3 horas anteriores a las 23:46 UTC, que incluyen la prueba:
+
+| Ruta | Peticiones | 2xx | 4xx | 5xx |
+|---|---|---|---|---|
+| Todas | 280 | 224 (más 52 `304`) | 4 | **0** |
+| `POST /auth/login` | 12 | **12** | 0 | 0 |
+| `POST /auth/logout` | 12 | 12 | 0 | 0 |
+| `/auth/mfa/verify` | **0** | — | — | — |
+
+- **Lectura:**
+  - 12 entradas correctas y 12 cierres de sesión, coherentes con entrar, salir y volver a entrar en los tres portales;
+  - **ninguna** llamada al paso del código (`/auth/mfa/verify`);
+  - ningún error del servidor.
+  - Las 4 respuestas 4xx no son de inicio ni de cierre de sesión. Quedan para la revisión del Auditor B.
+- **Consulta 9.4** (solo lectura; la ejecutó Rafa en la pestaña Data de Railway el 14-dic, 23:46 UTC):
+
+| Tabla | Filas |
+|---|---|
+| `user_mfa` | **0** |
+| `mfa_recovery_codes` | **0** |
+| `mfa_challenges` | **0** |
+
+  Las tres tablas existen y están vacías: nadie se inscribió y no se creó ningún desafío. El segundo factor siguió
+  inactivo durante la prueba.
+- **Escrituras de la prueba:** filas en `sessions` (12 inicios y 12 cierres). En las tablas del segundo factor, ninguna.
+  Recálculo de hashes: no se esperaba ninguno (§5) y no hubo «Password rehash failed».
+- **Informe detallado de los auditores A y B:** este documento no lo tiene. La **conformidad final del Auditor B** se
+  pidió a través de Rafa (§11).
 
 ## 7. Incidencias
 
@@ -107,5 +129,12 @@ D-10 queda abierto.
 
 ## 10. Estado
 
-Paso 3A desplegado con el segundo factor inactivo y estable. **Se detiene aquí** a la espera de la prueba de DUET y del
-dictamen de GPT. 3B y 3C siguen sin autorizar.
+Paso 3A desplegado con el segundo factor inactivo y estable. 3B y 3C siguen sin autorizar.
+
+## 11. Cierre
+
+- **GPT:** dictamen **conforme con observaciones** (14-dic).
+- **Consulta 9.4:** 0, 0 y 0, el criterio de cierre.
+- **Conformidad final del Auditor B:** **pendiente de registrar.** Esta sesión no tiene canal con DUET; Rafa la solicita y
+  se anota aquí con su fecha.
+- **Rafa** cerró formalmente el paso 3A el 14-dic (19:46 AST), condicionado a esa conformidad.
