@@ -1,0 +1,20 @@
+# Registro de remediación: pendientes surgidos de la integración controlada (14-dic-2026)
+
+El registro principal es `05-PLAN-REMEDIACION-30.md` del paquete de DUET; sus identificadores (B-xxx, A-xxx, R-xx, D-xx)
+**no se repiten aquí**. Este archivo solo recoge lo que surgió o cambió durante la integración, con su vínculo a DUET
+cuando lo hay.
+
+| ID | Origen | Estado | Qué falta | Vínculo |
+|---|---|---|---|---|
+| PUSH-211 | La limpieza de Web Push fallaba (23514) desde el 10-dic | **Cerrado**, nivel 6 (13-dic) | — | #347 y la 211 |
+| B-003 / O-A2 | El limitador de inicio de sesión se puede vaciar llenando el almacén | Abierto. Oleada 1 de DUET; #344 lo encarece pero no lo cierra | Limitador persistente por cuenta | 05-PLAN, dictamen A |
+| PASO1-OBS-1 | #343 y #344: la vigilancia no tuvo tráfico y la prueba funcional se delegó en DUET | Aceptado por Rafa con observaciones (14-dic) | Resultado de las pruebas de DUET (sección 11 de PASO-1) | PASO-1-EVIDENCIA |
+| INT-ORIGEN-1 | `ALLOWED_ORIGIN` mantiene `https://etnara-care.github.io`, que ya no hace falta | Abierto (decisión) | Quitarlo cuando se active Cloudflare; es un cambio de variable | PASO-2 §4 |
+| INT-HEALTH-1 | `HEALTH_DB_TOKEN` no debe definirse sin decidir el monitor | Abierto (decisión) | D-08 | R-04 |
+| D04-OBS-1 | Una hoja de horas pendiente de demostración (50 min fuera de la ventana de la 200) | Abierto (decisión) | Revisarla o dejarla antes del paso 5 | D-04, D-01 K1c |
+| D05-OBS-1 | La única membresía que revocaría la 210 es de una organización de demostración, pero usa un correo personal y no se ha confirmado que la persona sea ficticia | Cerrado como D-05; queda la observación | Opcional: confirmar quién es antes del paso 4 | D-01 K2b |
+| D01-OBS-1 | La consola de datos de Railway no abre la sesión en solo lectura | Informativo | Para futuras consultas: un `SELECT` revisado por ejecución | D-01 |
+| INT-PG18-1 | La CI usa PostgreSQL 16 y producción 18 | Abierto | D-02: instalación oficial bloqueada por la red de la sesión, o ensayo con infraestructura si Rafa lo decide | D-02, R-03 |
+| INT-TMP-1 | El proyecto `etnara-tmp-integracion` (ocho servicios, ≈ $7/mes o más) sigue activo | Abierto (decisión) | Retirarlo o conservarlo | Inventario del 13-dic |
+| INT-CONFLICTO-1 | B-007 cambia los mismos archivos que mis PR abiertos #334 y #340 | Abierto | Actualizar #334 y #340 después del paso 5 | PLAN-v3 §2 |
+| INT-CI-1 | El paso 193 de la CI necesita la corrección de B-007 0004 (R-18); solo se comprobará en GitHub al convertir B-007 en PR | Abierto | D-07, paso 5 | R-18 |
