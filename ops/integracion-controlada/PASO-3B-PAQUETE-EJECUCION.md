@@ -48,39 +48,58 @@ Cada fila necesita su propia autorización. 3B-1 y 3B-2 pasan revisión DUET o G
 | 11 | `6bd293e7` | Manual | 24-oct 23:04 | 211 / 140 MB | No | Antes de 118 (Finanzas F0) | Borrable | Ídem; previo a toda la parte financiera |
 | 12 | `70f04c86` | Manual | 23-oct 20:35 | 123 / 57 MB | No | Antes de Finanzas, con SmartMatch y el hotfix de seguridad de octubre | Borrable | El más antiguo; demostración previa a todo lo financiero |
 
-**Propuesta (la decide Rafa respaldo por respaldo; cada borrado es irreversible):**
+### 1.2 Alternativa conservadora (elegida por Rafa el 14-dic): los 3 más antiguos
 
-- **Conservar 5:** #1 a #5.
-- **Borrar 7:** #6 a #12. Liberan unos 980 MB de almacenamiento exclusivo.
-- **Lo que se pierde:** la posibilidad de restaurar los estados intermedios del 23 al 25-oct, que solo tienen datos de
-  demostración. Ninguna investigación pendiente los usa:
-  - #341 compara la evidencia de servicio, que sigue completa en la base actual porque es de solo añadir, y en el peor
-    caso tiene #4 y #5;
-  - D-04 y D-05 se resolvieron con la base actual.
-- **Opción más prudente:** borrar solo #10–#12 (3 huecos). Vuelve a ser necesaria otra decisión antes del paso 5.
+No se borra nada solo por deducciones sobre el contenido. Lo que sí está **verificado** (Railway) para cada uno es el
+nombre, la fecha, el tamaño, la caducidad y que el contenido es de octubre. Lo **deducido** es a qué migración precede,
+por la hora. Leer el contenido real exigiría restaurarlo en un servicio aparte, lo que tiene coste y no está autorizado.
 
-### 1.2 Política de retención y límite de Railway (10 por volumen)
+| Orden | Id completo | Fecha (UTC) | Tamaño / solo en él | Relevancia histórica | ¿Lo necesita #341? |
+|---|---|---|---|---|---|
+| 1 | `70f04c86-6914-47e7-8c3d-68135d55dbef` | 23-oct-2026 20:35 | 123 MB / 57 MB | Estado más antiguo que queda. Anterior a Finanzas F0 (118); con datos de demostración y de prueba (sin clientes reales en octubre) | **No.** #341 investiga correcciones de supervisor y evidencia de servicio sin relación válida. Esa evidencia es de solo añadir y está completa en la base actual; para el estado previo a #334 bastan #4 (28-oct) y #5 (27-oct), que se **conservan** |
+| 2 | `6bd293e7-f8d8-4fd2-bd91-4236c2c9521b` | 24-oct-2026 23:04 | 211 MB / 140 MB | Inmediatamente anterior a Finanzas F0 (118) | **No**, por lo mismo |
+| 3 | `1503efd7-4669-4cef-8085-1905fa393d5e` | 25-oct-2026 02:27 | 211 MB / 140 MB | Inmediatamente anterior a Finanzas F1 (119) | **No**, por lo mismo |
+
+- **Se conservan:** los nueve restantes, incluidos #4 (`c4557feb`, 28-oct) y #5 (`15e316ec`, 27-oct) para #341, y los
+  estados intermedios del 25-oct (#6–#9).
+- **Capacidad después** de borrar los 3: **9 de 10, con 1 hueco libre.** Se liberan ≈ 337 MB de almacenamiento exclusivo
+  (pequeña reducción del coste). Hoy hay 12 de 10: no se puede crear ninguno.
+- **Lo que se pierde:** la posibilidad de restaurar los estados del 23, el 24 y la madrugada del 25-oct.
+
+### 1.3 Seguir sin retrasos con 1 hueco libre (sin separar los pasos 4 y 5)
+
+Antes de 3C hacen falta 3 respaldos nuevos: 3B-4 (credenciales), paso 4 (210, cambia datos) y paso 5 (200). Alternativas,
+compatibles entre sí:
+
+| # | Alternativa | Hueco | Coste | Autorización | Comentario |
+|---|---|---|---|---|---|
+| R1 | **Rotación por sucesor verificado:** antes de crear un respaldo previo a una migración, borrar el previo más antiguo cuyo **siguiente despliegue ya está verificado en producción**, sin esperar 7 días | Libera 1 cada vez | Ninguno | Borrado por id, en cada ocasión | Candidatos en orden: #3 «Antes de 196 y 197» (9-dic), cuyo sucesor #1 está verificado, y después #1 «Antes de 211» cuando 3A y la siguiente pieza estén verificadas |
+| R2 | **Caducidad automática:** «Pre-Security-Patch» (#2) caduca el **12-ene** | +1 sin borrar nada | Ninguno | Ninguna | Sirve si el paso 5 es después del 12-ene |
+| R3 | **Puntos de PITR** en las piezas de riesgo bajo (sin migraciones o con tablas vacías), como la excepción (b) de 3A | 0 | Ninguno | La de cada pieza | Se anota la hora UTC exacta del despliegue como punto de restauración. **No sustituye** al respaldo de 3B-4 ni al de los pasos 4 y 5 (protocolo del 8-dic) |
+| R4 | **Volcado lógico cifrado** (`pg_dump`) en el bucket existente `etnara-prod-backups` | No ocupa huecos de volumen | Almacenamiento y una ejecución | Nueva (cuenta como infraestructura y coste) | Es la «copia cifrada fuera del volumen» pendiente desde el 8-dic. Recomendable antes de 3C, no imprescindible para 3B |
+
+**Secuencia sin retrasos** (con R1 + R2 + R3, sin R4):
+
+1. 3B-0: borrar los 3 más antiguos → 9 de 10.
+2. 3B-1 y 3B-2: R3, con punto de PITR; no tocan la base.
+3. 3B-4: usa el hueco libre → 10 de 10.
+4. Paso 4: R1, borrar #3 (sucesor verificado) y crear «Antes de 210» → 10 de 10.
+5. Paso 5: R1, borrar #1, o R2 si ya pasó el 12-ene, y crear «Antes de 200» → 10 de 10.
+
+**Riesgo aceptado:** sin hueco de emergencia entre pasos. Lo cubre PITR (≈ 4 semanas). Si se quiere un hueco permanente,
+R4 o un 4.º borrado.
+
+### 1.4 Política de retención propuesta (régimen normal, después de los pasos 3B–5)
 
 | Clase | Cuántos | Regla |
 |---|---|---|
-| A · Antes de cada migración o activación | Los **3** más recientes | Nombre `Antes de NNN (#PR)`. El 4.º más antiguo se borra cuando la migración siguiente lleva **7 días** verificada |
-| B · Mensual | **2** | El día 1, `Mensual AAAA-MM`. Al crear uno se borra el de hace 3 meses |
-| C · Prueba histórica | **1 o 2** | #4, y #5 mientras siga pendiente #341 o lo pida el asesor legal |
-| D · Automáticos de Railway («Before turning on/off…») | 0–1 | Los crea Railway antes de cambios de configuración y caducan en 21 días. Ocupan hueco |
-| Libres | **≥ 2** | Siempre: uno de emergencia y otro previo a una migración |
+| A · Antes de cada migración o activación | 3 | Rotación por sucesor verificado (R1); no hay plazo fijo |
+| B · Mensual | 2 | `Mensual AAAA-MM` el día 1; se borra el de hace 3 meses |
+| C · Prueba histórica | 2 | #4 y #5 mientras siga pendiente #341 o lo pida el asesor legal; después, 1 |
+| D · Automáticos de Railway | 0–1 | Caducan en 21 días |
+| Libres | ≥ 1 | Si no se puede, R4 |
 
-**Compatibilidad con el límite de 10, en el peor caso:**
-
-- **Estable:** A 3 + B 2 + C 2 + D 1 = **8 ocupados, 2 libres**. ✅
-- **Dos migraciones seguidas en menos de 7 días** (pasos 4 y 5): A llega a 5 temporalmente, 5 + 2 + 2 + 1 = **10**. Justo
-  en el límite y sin hueco de emergencia.
-  - Para evitarlo, **los pasos 4 y 5 se separan al menos 7 días**, o antes del paso 5 se borra el A más antiguo, que ya
-    tiene su sucesor verificado.
-- **«Pre-Security-Patch»** (#2) cuenta como A hasta que caduque (12-ene).
-- **Con la propuesta de §1.1** quedan 5 de 10 (A: #1, #2, #3; C: #4, #5) y 5 libres: suficiente para 3B-4, los pasos 4
-  y 5 y la primera copia mensual.
-
-**Pendiente desde el 8-dic:** una copia cifrada fuera de Railway, que es infraestructura nueva y no está autorizada.
+**Límite:** 3 + 2 + 2 + 1 + 1 = **9 ≤ 10**. ✅
 
 ## 2. 3B-1 · R-07 (backend)
 
@@ -119,6 +138,39 @@ Cada fila necesita su propia autorización. 3B-1 y 3B-2 pasan revisión DUET o G
 | **Reintentos:** abuso de «Activar» | Límites existentes (bloqueo por intentos fallidos y 1 correo/60 s) | Sin cambios |
 | **Privacidad del registro** | Solo `SEND_FAILED` o `EMAIL_NOT_CONFIGURED`, sin direcciones ni códigos | Sin cambios |
 
+### 2.2 bis Respuestas ambiguas del proveedor, duplicados e interrupciones
+
+**Clave de idempotencia de Resend.** Cada envío lleva la cabecera `Idempotency-Key`. Resend comprueba si en las últimas
+24 horas ya se envió un correo con la misma clave, y para considerar duplicada una petición compara la clave y el
+contenido de la petición. Clave propuesta: `mfa-code/<user_id>/<primeros 16 de email_code_hash>`, sin datos personales.
+El cuerpo del reintento es idéntico, porque es el mismo código.
+
+**Clasificación de cada intento:**
+
+| Respuesta de Resend | Significado | Acción |
+|---|---|---|
+| `2xx` con id | Enviado | Reserva confirmada. `200` |
+| `400`, `401`, `403`, `422` | Rechazo definitivo; no se envió | Se libera la reserva (condicional al hash). `503 MFA_EMAIL_UNAVAILABLE`; el registro dice `SEND_REJECTED`, sin dirección |
+| `429` | No procesado | Se libera la reserva. `503` con espera |
+| `409` (clave en curso o reutilizada) | Hay otro envío con la misma clave | Se trata como **ambiguo** |
+| `5xx`, tiempo agotado (10 s), conexión cortada | **Ambiguo:** puede haberse enviado | **No** se libera la reserva. **Un** reintento inmediato con la **misma clave** y el mismo cuerpo. Si responde `2xx`, enviado; si no, `200` con `emailDelivery: "unconfirmed"`, y la pantalla dice «Si no llega en 1 minuto, pide otro código» |
+
+**Recuperación de operaciones pendientes.** No hace falta ningún proceso en segundo plano ni una tabla nueva, así que
+tampoco una migración. Lo pendiente se recupera **cuando la persona vuelve a pedir el código**:
+
+- **Reserva vigente (< 60 s)**, con el correo quizá en camino: no se genera otro código. Si el último intento fue
+  ambiguo, se repite el envío con la **misma clave**, y Resend no lo duplica si ya salió.
+- **Reserva vencida (≥ 60 s)**: código nuevo, clave nueva y envío. Un correo antiguo que llegue tarde trae un código que
+  ya no vale; la pantalla pide usar el más reciente.
+- **El proceso muere** entre el `COMMIT` y el envío, o durante el envío: la reserva queda en la base y se aplica lo
+  anterior. Nunca hay dos códigos válidos a la vez: solo vale el hash vigente.
+
+**Otros correos:**
+
+- **Avisos de activación y cambio** (`notifyMfaChange`): ya se envían después de la transacción. Se añade el tiempo límite
+  y la clave `mfa-notice/<user_id>/<tipo>/<marca de tiempo del cambio>`.
+- **Recuperación de contraseña e invitaciones:** tiempo límite y clave derivada del hash del token, sin cambiar su lógica.
+
 ### 2.3 Pruebas nuevas en `verifyMfaLogin`, con control negativo
 
 | ID | Caso | Esperado |
@@ -132,12 +184,17 @@ Cada fila necesita su propia autorización. 3B-1 y 3B-2 pasan revisión DUET o G
 | M29 | Falla el envío **y a la vez** llega otro «Activar» | La liberación es condicional al hash: nunca se libera ni se invalida la reserva de la otra petición |
 | M30 | Reintento tras un fallo de red simulado después del envío | Sin correo nuevo; el código del primer correo confirma el alta |
 | M31 | Confirmar con el código del correo mientras otra petición inicia | Sin estados mezclados; o vale el código vigente o responde `409`, nunca `500` |
+| M32 | Resend simulado responde `500` y el reintento `200` | **1** correo entregado (el simulador deduplica por clave); `200`; reserva confirmada |
+| M33 | Tiempo agotado en los dos intentos | `200` con `emailDelivery: "unconfirmed"`; reserva **no** liberada; nueva petición en menos de 60 s → sin código nuevo y mismo envío con la misma clave |
+| M34 | `429`, y luego `422` | Reserva liberada; `503`; reintento inmediato permitido |
+| M35 | Proceso interrumpido entre el `COMMIT` y el envío (simulado) | La reserva queda; a los 60 s una petición nueva genera código y clave nuevos; solo un hash válido |
+| M36 | `409` de clave en curso | Se trata como ambiguo; ningún correo adicional |
 
-- **Control negativo:** devolver el envío dentro de la transacción hace fallar M23, y quitar el `WHERE email_code_hash`
-  de la liberación hace fallar M29.
+- **Control negativo:** devolver el envío dentro de la transacción hace fallar M23; quitar el `WHERE email_code_hash` de
+  la liberación hace fallar M29; quitar la clave de idempotencia hace fallar M32.
 - **CI:** la completa en GitHub.
 - **Reversión:** Revert del PR. No hay migraciones ni variables. Las columnas existentes no cambian de significado.
-- **Volumen estimado:** unas 160 líneas de código y 250 de pruebas.
+- **Volumen estimado:** unas 220 líneas de código y 350 de pruebas.
 
 ## 3. 3B-2 · Pantalla de inscripción voluntaria (frontend)
 
@@ -181,7 +238,7 @@ Hasta ahora solo consta que **Resend aceptó** el correo (14-dic 15:13:30 UTC). 
 | **E1c** | **Límites y casos negativos** | Un enlace manipulado (un carácter cambiado) y una dirección inexistente | El enlace manipulado se rechaza. Una dirección inexistente recibe la **misma** respuesta `200`, sin revelar si existe, y no envía correo |
 | E2 | Proveedor | Panel de Resend → Domains y Emails, desde el teléfono | Dominio remitente **Verified** (SPF y DKIM); el envío de E1a aparece como **Delivered** |
 
-- **REC-PASO2-1** se cierra solo con E1a, E1b y E2. E1a sola demuestra la recepción, no el proceso.
+- **REC-PASO2-1 sigue abierto** hasta que E1a, E1b y E2 se superen. E1a sola demuestra la recepción, no el proceso.
 - **No se prueba:** la caducidad del enlace (habría que esperar a que caduque) y los límites de 5/10/20 por ventana (están
   en la CI). Se anotan como limitaciones.
 - **Escrituras:** un token por solicitud, un cambio de contraseña de una cuenta demo y las sesiones de la prueba. Sin
@@ -241,5 +298,8 @@ denegarse o aplazarse sin bloquear las que no dependen de ella. Dependencias:
 ## 8. Dictamen de los auditores
 
 - **GPT:** favorable con condiciones (14-dic). Las condiciones 1 a 5 se resuelven en §1.1, §1.2, §2.2–2.3, §4 y §7.
-- **Auditor B (DUET):** conformidad final del paso 3A y revisión de este paquete **pendientes**. Se incorporan aquí cuando
-  estén disponibles; esta sesión no tiene canal con DUET.
+- **GPT sobre este paquete ajustado** (14-dic, 19:55 AST): favorable con condiciones. Resueltas en §1.2–1.4 (alternativa
+  conservadora), §2.2 bis (ambigüedad, duplicados e interrupciones) y §4 (REC-PASO2-1 abierto).
+- **Auditor B (DUET):** conformidad final del paso 3A **emitida** (PASO-3A-EVIDENCIA §8.6).
+- **Revisión independiente de DUET sobre este paquete:** **solicitada** a través de Rafa, solo sobre este documento, sin
+  repetir pruebas de 3A. Se incorpora aquí cuando llegue.

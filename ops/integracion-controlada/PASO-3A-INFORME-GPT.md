@@ -135,6 +135,12 @@ Paso 3A desplegado con el segundo factor inactivo y estable. 3B y 3C siguen sin 
 
 - **GPT:** dictamen **conforme con observaciones** (14-dic).
 - **Consulta 9.4:** 0, 0 y 0, el criterio de cierre.
-- **Conformidad final del Auditor B:** **pendiente de registrar.** Esta sesión no tiene canal con DUET; Rafa la solicita y
-  se anota aquí con su fecha.
-- **Rafa** cerró formalmente el paso 3A el 14-dic (19:46 AST), condicionado a esa conformidad.
+- **Conformidad final del Auditor B (DUET):** **emitida**, según `PASO-3A-EVIDENCIA(1).pdf` §8.6, el documento de DUET
+  que revisó GPT. El Auditor A ejecutó la validación y el Auditor B la revisó por su cuenta.
+- **Dictamen definitivo de GPT** (14-dic, 19:55 AST): **conforme con observaciones**.
+  - Acepta las evidencias de 9.1 y 9.4.
+  - No se repite la consulta de producción ni se amplía la comprobación de hashes.
+  - No hace falta otra ventana de observación.
+  - B-004 sigue abierto hasta validar 3C.
+  - Confirma la opción (ii): inscripción voluntaria antes de la activación obligatoria.
+- **PASO 3A CERRADO DEFINITIVAMENTE** (Rafa, 14-dic, 19:55 AST). No queda ninguna aprobación pendiente sobre esta etapa.
