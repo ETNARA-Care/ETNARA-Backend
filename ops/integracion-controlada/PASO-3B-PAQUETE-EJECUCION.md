@@ -40,13 +40,13 @@ Cada fila necesita su propia autorización. 3B-1 y 3B-2 pasan revisión DUET o G
 | 3 | `8abc02f5` | Antes de 196 (#320) y 197 N0 (#332) | 9-dic 01:15 | 1.046 / 160 MB | No | Producción con 195, antes de 196 y 197 | **Conservar** | Último estado anterior a ETNARA Network y a los documentos legales publicados |
 | 4 | `c4557feb` | Manual | 28-oct 12:15 | 517 / 138 MB | No | Antes de 136 (mensajería directa) y de 132/134 (ventana de acceso de cuidadoras). Último de octubre | **Conservar** (prueba histórica) | Estado más antiguo con RLS 130/131 y previo a `app_runtime`; referencia para la investigación histórica #341 (correcciones y evidencia anteriores a #334) |
 | 5 | `15e316ec` | Manual | 27-oct 21:10 | 509 / 137 MB | No | Después de 130 y 131 (RLS), antes de 132–136 | **Conservar por ahora** | Primer estado con 130 y 131. Si #341 se ejecuta y no lo necesita, puede borrarse después |
-| 6 | `d1f4bde4` | Manual | 25-oct 21:12 | 484 / 140 MB | No | Antes de 124 (borradores de facturación) | Borrable | Estado intermedio del 25-oct; lo recogen el #4 y el #5 |
-| 7 | `3a495c4c` | Manual | 25-oct 17:14 | 482 / 139 MB | No | Antes de 125 y 126 (documentos e Informe de Turno F1) | Borrable | Ídem |
-| 8 | `1a84b873` | Manual | 25-oct 14:24 | 244 / 134 MB | No | Antes de 122 (ubicación propuesta por familiares) | Borrable | Ídem |
-| 9 | `e332ea9c` | Manual | 25-oct 13:24 | 244 / 134 MB | No | Antes de 121 (Finanzas F1.1) | Borrable | Ídem |
-| 10 | `1503efd7` | Manual | 25-oct 02:27 | 211 / 140 MB | No | Antes de 119 (Finanzas F1) | Borrable | Ídem |
-| 11 | `6bd293e7` | Manual | 24-oct 23:04 | 211 / 140 MB | No | Antes de 118 (Finanzas F0) | Borrable | Ídem; previo a toda la parte financiera |
-| 12 | `70f04c86` | Manual | 23-oct 20:35 | 123 / 57 MB | No | Antes de Finanzas, con SmartMatch y el hotfix de seguridad de octubre | Borrable | El más antiguo; demostración previa a todo lo financiero |
+| 6 | `d1f4bde4` | Manual | 25-oct 21:12 | 484 / 140 MB | No | Antes de 124 (borradores de facturación) | **Conservar** (alternativa conservadora) | Estado intermedio del 25-oct; lo recogen el #4 y el #5 |
+| 7 | `3a495c4c` | Manual | 25-oct 17:14 | 482 / 139 MB | No | Antes de 125 y 126 (documentos e Informe de Turno F1) | **Conservar** (alternativa conservadora) | Ídem |
+| 8 | `1a84b873` | Manual | 25-oct 14:24 | 244 / 134 MB | No | Antes de 122 (ubicación propuesta por familiares) | **Conservar** (alternativa conservadora) | Ídem |
+| 9 | `e332ea9c` | Manual | 25-oct 13:24 | 244 / 134 MB | No | Antes de 121 (Finanzas F1.1) | **Conservar** (alternativa conservadora) | Ídem |
+| 10 | `1503efd7` | Manual | 25-oct 02:27 | 211 / 140 MB | No | Antes de 119 (Finanzas F1) | Candidato (§1.2) | Ídem |
+| 11 | `6bd293e7` | Manual | 24-oct 23:04 | 211 / 140 MB | No | Antes de 118 (Finanzas F0) | Candidato (§1.2) | Ídem; previo a toda la parte financiera |
+| 12 | `70f04c86` | Manual | 23-oct 20:35 | 123 / 57 MB | No | Antes de Finanzas, con SmartMatch y el hotfix de seguridad de octubre | Candidato (§1.2) | El más antiguo; demostración previa a todo lo financiero |
 
 ### 1.2 Alternativa conservadora (elegida por Rafa el 14-dic): los 3 más antiguos
 
