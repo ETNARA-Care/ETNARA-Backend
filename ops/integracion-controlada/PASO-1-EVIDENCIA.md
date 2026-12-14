@@ -122,3 +122,64 @@ versión de este merge está en línea.
   todavía**. Queda pendiente y se documenta aquí al recibirla.
 
 **Incidencias:** ninguna.
+
+## 9. Cierre del #343
+
+GPT revisó este documento (PDF de 5 páginas) y dio un dictamen **conforme con observaciones**. Rafa aceptó el cierre
+funcional con las limitaciones documentadas en la sección 8: la prueba desde el teléfono no se registró durante la ventana
+de vigilancia. Las observaciones anteriores se conservan.
+
+## 10. Despliegue de #344 (D-11 de Rafa, 13-dic 21:27 y 21:58 AST)
+
+**Antes del merge:**
+
+- `main` estaba en `91fbd8a` (#343). La regla de `main` exige ramas al día (`strict`), así que la rama se actualizó con
+  el botón de GitHub (`update-branch`). El commit resultante es `0c973c8`, un merge de `main` sin cambios propios.
+- El diff del PR frente a `main` es **idéntico** al de `038f54d`, la versión revisada por DUET y GPT.
+- `validate-frontend` en verde sobre `0c973c8` y `mergeable_state = clean`.
+- Aprobación de `rafaelvegafigueroa-eng` sobre `0c973c8`. Sin bypass.
+
+**Merge:** `fc36159` (método merge, fijado a `0c973c8`), a las 01:59:05 UTC del 14-dic.
+
+**Workflows del merge:**
+
+- «ETNARA Frontend CI» en verde.
+- «Validate and deploy…» (run 49195301128) en verde:
+  - compilación 01:59:56 UTC: 637/637 pruebas, con `VITE_API_URL` `…-2a3a`;
+  - despliegue 02:00:10 UTC.
+
+**Versión publicada:**
+
+- `index-CuQRKRF-.js`, el **mismo nombre** que el paquete compilado en local el 13-dic sobre `main` + #343 + #344
+  (sección 3). La compilación es reproducible: el contenido publicado es el que se probó.
+- `https://app.etnaracare.com/assets/index-CuQRKRF-.js` se sirve.
+
+**Inicio de sesión sin segundo factor:** el backend desplegado (573ce4c4, sin #345) no tiene rutas ni respuestas de
+segundo factor. El frontend solo muestra el paso del código cuando recibe `mfaRequired: true`, comprobado con su propia
+función en la sección 5. El inicio de sesión real lo confirma DUET (sección 11).
+
+## 11. Pruebas funcionales delegadas en DUET (instrucciones)
+
+**Alcance:** solo verificación de la versión publicada. No es una auditoría ni desarrollo. Se usan **solo cuentas de
+demostración** (Casa Demo, Hogar Demo, práctica demo). Sin cambios de backend, variables ni segundo factor.
+
+1. **Versión:** abrir `https://app.etnaracare.com`. En las herramientas de desarrollo (Red), confirmar que carga
+   `assets/index-CuQRKRF-.js` y que las llamadas a la API van a `…-2a3a.up.railway.app`.
+2. **Inicio de sesión sin código:** entrar con la administradora de Casa Demo. Debe entrar **sin pedir código**. Repetir
+   con un cuidador demo y con un familiar demo.
+3. **Organización seleccionada:** tras entrar, la organización activa es la esperada. Cambiar de organización si la
+   cuenta tiene varias y confirmar que la pantalla se actualiza.
+4. **Navegación:** Inicio, Turnos, Equipo, Mensajes y Ajustes, sin errores ni pantallas en blanco.
+5. **Persistencia:** recargar en cada rol; sigue la sesión con la misma organización. En la app de la pantalla de inicio
+   (PWA): cerrar y reabrir.
+6. **Consola:** sin errores nuevos en rojo, en especial `MFA`, `401` en bucle o `CORS`. Anotar los avisos que ya
+   existían.
+7. **Invitaciones:** abrir un enlace de invitación demo ya usado o caducado; el mensaje de error es el de siempre, no el
+   de «verificación en dos pasos».
+8. **Escrituras automáticas:** anotar lo que las pruebas escriban por sí solas en producción (sesiones nuevas,
+   `last_seen` de teléfonos con push, registros de auditoría de inicio de sesión). Son esperables; no se debe crear,
+   editar ni borrar nada a propósito.
+9. **Entregar:** resultado de cada punto (correcto / incidencia), capturas sin datos personales y la hora UTC.
+
+**Si algo falla:** parar y avisar. La reversión del #344 está en la sección 6: botón **Revert** del PR, CI, aprobación y
+merge.
