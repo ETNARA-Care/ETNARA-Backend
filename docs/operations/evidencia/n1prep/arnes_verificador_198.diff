@@ -1,0 +1,24 @@
+diff --git a/scripts/verifyNetworkOffers198.ts b/scripts/verifyNetworkOffers198.ts
+index 26e7f73..c99428f 100644
+--- a/scripts/verifyNetworkOffers198.ts
++++ b/scripts/verifyNetworkOffers198.ts
+@@ -68,7 +68,8 @@ async function main() {
+   await srv.query(`CREATE DATABASE ${own}`);
+   const ownUrl = new URL(serverUrl!); ownUrl.pathname = `/${own}`; const adminUrl = ownUrl.toString();
+   { const m = new pg.Client({ connectionString: adminUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
+-    try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
++    // ARNÉS N1-PREP (no versionado): orden real de producción — todo main sin 198 (incluida 211) y después 198.
++    try { await applyPendingMigrations(m, process.env.N1PREP_SIN198_DIR!); await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
+   const db = new pg.Client({ connectionString: adminUrl }); await db.connect();
+   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
+   const runtimePassword = randomBytes(24).toString("hex");
+@@ -909,7 +910,8 @@ async function main() {
+   check("Z3. Ninguna contraseña, token ni teléfono en los registros", !logged.some((l) => l.includes(password) || (tA && l.includes(tA)) || /787555\d{4}/.test(l)));
+ 
+   server.close(); await pool.end(); await rt.end(); await db.end();
+-  await srv.query(`DROP DATABASE ${own} WITH (FORCE)`); await srv.end();
++  // ARNÉS N1-PREP: se conserva la base con los datos ficticios para probar el rollback.
++  process.stdout.write(`N1PREP_DB ${own}\n`); await srv.end();
+   const failed = results.filter((r) => !r.pass);
+   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"} ${r.check}${r.pass ? "" : ` — ${r.detail}`}\n`);
+   process.stdout.write(`${results.length - failed.length}/${results.length} PASS\n`);

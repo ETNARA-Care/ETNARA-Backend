@@ -216,7 +216,7 @@ La lectura directa usó la credencial del **propietario de la base** (`DATABASE_
 
 | # | Riesgo | Bloquea despliegue | Bloquea activación pública | Nota |
 |---|---|---|---|---|
-| RR1 | Respaldo de volumen nuevo antes de aplicar la 198 (cuota 10/10) | **Sí** | Sí | Condición ya acordada |
+| RR1 | Respaldo de volumen nuevo y verificado antes de aplicar la 198 (hoy 12 respaldos; límite de Railway: 50 % del volumen; ver `N1_CIERRE_PREPARACION_FINAL.md` §3) | **Sí** | Sí | Condición ya acordada |
 | RR2 | Desplegar exactamente `84aeac1` (o el commit que resulte de una nueva actualización con main, que exigiría repetir CI y revisión) (la 198 se registra por nombre; cualquier cambio posterior exige nueva revisión antes del primer despliegue) | **Sí** | — | Verificado que no está aplicada (§6) |
 | RR3 | Bloqueantes de activación previos (consulta legal Ley 417-1947, consentimiento y textos de Network publicados, registro de cuidadoras encendido, al menos una organización verificada) | No | **Sí** | Del plan aprobado |
 | RR4 | Límite de escrituras en memoria por sesión (se reinicia al volver a iniciar sesión; no compartido entre réplicas) | No | **Condición**: una sola réplica, o limitador compartido antes de escalar | Producción tiene 1 réplica |
@@ -232,7 +232,7 @@ La lectura directa usó la credencial del **propietario de la base** (`DATABASE_
 | RR11 | RESUME de Central sobre una retención CENTRAL con reportes sobre el umbral la reabre | No | No | Por diseño; la pantalla muestra los pendientes |
 | RR12 | Fallo intermitente de CI en 191 (corte de conexión) | No | No | Vigilar; patrón similar a ESTAB-193-K3 |
 
-**Incidencia aparte (fuera de N1, no investigada):** desde el 10-dic 23:51 UTC el backend de producción registra cada 15 min `PUSH_TICK failed {code: '23514'}` (violación de una restricción CHECK en la tarea de avisos push). No lo causa N1 (no desplegado). Requiere diagnóstico aparte con autorización.
+**Incidencia aparte (resuelta, fuera de N1):** del 10-dic 23:51 al 13-dic 17:54 UTC producción registró `PUSH_TICK failed {code: '23514'}` cada 15 min. La corrigió la migración 211 (PR #347, otra sesión), aplicada el 13-dic 18:05 UTC; sin errores desde entonces.
 
 ## 8. E.L.A. en el filtro
 
@@ -250,11 +250,11 @@ Decisión provisional del propietario (12-dic): **mantener E.L.A. bloqueado.** F
 
 Actualización del 13-dic: la base de producción tiene ahora **12** respaldos. Los diez evaluados siguen intactos y se añadieron dos que no tomé yo: `123b07ad` «Antes de 211 (#347) limpieza Web Push» (13-dic 17:16 UTC, otra sesión) y `cbf3105c` «Pre-Security-Patch Backup» (13-dic 04:49 UTC, automático de Railway, caduca el 12-ene-2027). Por decisión de Rafa se conservan los diez hasta que la Auditoría Maestra lo autorice.
 
-Base `etnara-care-staging-db` (producción), 10/10 respaldos, todos «Manual», sin programación:
+Base `etnara-care-staging-db` (producción). Evaluación del 12-dic sobre los diez respaldos de entonces (todos «Manual», sin programación); al 14-dic hay 12 (ver la actualización de arriba):
 
 | Id | Fecha (UTC) | Tamaño | Solo en él | Evaluación |
 |---|---|---|---|---|
-| 8abc02f5 | 9-dic 01:15 | 1046 MB | 160 MB | **Conservar.** Único respaldo de volumen del estado actual (antes de 196/197) |
+| 8abc02f5 | 9-dic 01:15 | 1046 MB | 160 MB | **Conservar.** Era el más reciente al 12-dic; desde el 13-dic lo son 123b07ad (antes de la 211) y cbf3105c (automático) |
 | c4557feb | 28-oct 12:15 | 517 MB | 138 MB | Conservar: último del ciclo de octubre |
 | 15e316ec | 27-oct 21:10 | 509 MB | 137 MB | Conservar |
 | d1f4bde4 | 25-oct 21:12 | 484 MB | 140 MB | Conservar |

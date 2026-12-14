@@ -1,5 +1,12 @@
 # ETNARA Agent State
 
+## 2026-12-14 — N1: preparación final para el despliegue (sin merge ni despliegue)
+- Alcance congelado en 84aeac1 (árbol 4bf78834…). Validación local con datos ficticios, 198 después de 211: verificador 198 67/67; rollback con datos de Network → esquema idéntico a main (incl. permisos de todos los roles), 606 filas ajenas intactas, reaplicación idéntica; Web Push 106/106 en orden de producción; mutantes 211 3/3 (PostgreSQL 16.15). PostgreSQL 18 PENDIENTE: instalar binarios bloqueado por el modo automático; requiere autorización.
+- Respaldos (solo lectura): 12, todos intactos; «cuota 10/10» desactualizada (límite Railway 50 % del volumen); propuesta de respaldo de volumen + lógico cifrado verificado (sin crear). PUSH_TICK resuelto por la 211 (último error 17:54 UTC del 13-dic).
+- Procedimiento de árbol idéntico y checklist: docs/network/N1_CIERRE_PREPARACION_FINAL.md.
+- Hallazgo de higiene (no corregido, alcance congelado): colisión aleatoria de teléfonos en el verificador 198 (users_phone_key).
+- Siguiente: autorizaciones de Rafa (PG18, respaldos), respuesta de la Auditoría Maestra, merge por Rafa. Interruptores apagados; N2 no comenzado.
+
 ## 2026-12-13 — Lectura directa de schema_migrations y actualización de #339 con main
 - Lectura directa (autorizada): staging 120 migraciones, última 109, sin 198 (5 ejecuciones idénticas); producción 194, última 211, sin 198 (1 ejecución). Credencial del propietario por referencia en sesión de solo lectura (desviación documentada). Servicios temporales eliminados; producción estable (0 errores, sin cambios pendientes); los 10 respaldos evaluados intactos (ahora 12: +123b07ad de otra sesión, +cbf3105c automático de Railway).
 - #339 actualizado con main 000af9c (211) en 84aeac1: merge automático, huellas de 198 idénticas, compatibilidad 198↔211 validada (8/8, orden de producción y rollback sobre main), CI en verde (49173379459), séptima revisión APROBADO.
