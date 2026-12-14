@@ -57,6 +57,14 @@ Alternativa propuesta (necesita autorización; no se ha creado nada):
 
 Coordinación con la Auditoría Maestra (no la contacté directamente): se le pide confirmar por escrito (a) si necesita conservar `70f04c86` y los nueve respaldos de octubre, (b) si tiene objeción a crear el respaldo nuevo y (c) si `cbf3105c` (automático, caduca el 12-ene) debe fijarse para que no caduque.
 
+### 3.1 Respaldo de volumen «Antes de 198 (#339) N1» — preparado, se crea justo antes del merge
+
+- Servicio: `etnara-care-staging-db` (1f01e1f3-605f-417b-b7db-a9ccb2389c51), proyecto `hopeful-education`, entorno `production`.
+- Nombre exacto: **`Antes de 198 (#339) N1`**.
+- Momento: inmediatamente antes de que Rafa fusione el PR #339 (fusionar despliega automáticamente), tras confirmar que main sigue en un commit contenido en 84aeac1 y que el árbol es `4bf78834…`.
+- Comprobación: aparece en la lista de respaldos con hora, tamaño y «kept until deleted»; los 12 anteriores siguen presentes.
+- Si Railway rechazara crearlo (límite del 50 % del volumen): **no fusionar**, no borrar nada, informar a Rafa.
+
 ## 4. Garantía de que el árbol desplegado es el revisado (requisito 8)
 
 GitHub genera un SHA nuevo al fusionar; lo que se verifica es el **árbol**:
