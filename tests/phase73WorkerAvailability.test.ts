@@ -36,7 +36,7 @@ describe("Phase 7.3 worker-declared availability", () => {
   });
 
   it("allows the browser PUT and grants the runtime role access to availability tables", () => {
-    const app = read("src/app.ts");
+    const app = read("src/security/cors.ts"); // CORS moved out of app.ts in Cloudflare Fase 0 (H14)
     const grants = read("migrations/051_worker_availability_runtime_grants.sql");
     expect(app).toContain('"GET,POST,PUT,PATCH,DELETE,OPTIONS"');
     expect(grants).toContain("GRANT SELECT, INSERT, UPDATE, DELETE");

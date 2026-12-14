@@ -9,6 +9,16 @@
 - Pruebas: verifyPushNotifications 106/106 (nuevas S24 permisos al enviar con teléfonos que la limpieza no borró, S25 limpieza completa con 20.000 entregas antiguas, S26 registro separado; S20 reaplica 211). Control negativo scripts/ci/pushCleanupMutationControl.sh 3/3. Compatibilidad con 199, 210 y Cloudflare Fase 0 combinadas: 107/107, privilegios 23/23, MFA 22/22 (conflicto trivial con #346 en el verificador: conservar ambas líneas).
 - Siguiente paso: aprobación de Rafa; tras desplegar, comprobar en registros que aparece «PUSH_CLEANUP {…}» y desaparece el error.
 
+## 2026-12-12 — Cloudflare Fase 0 · H13, H14, H17, H18, H19, H20 (rama claude/cf-fase0-borde-ip-limites, PR en revisión)
+
+- Autorizado por Rafa (12 dic, 16:14 UTC): desarrollo y pruebas aisladas de la Fase 0 de la auditoría de Cloudflare. Sin merge, despliegue, variables de Railway, DNS ni Cloudflare. Seguimiento: registro maestro de seguridad (CF-H13…CF-H20).
+- IP del cliente explícita (src/security/clientIp.ts): CF-Connecting-IP solo con cabecera secreta válida; si no, la IP más a la derecha de X-Forwarded-For que no sea interna; si no, la del socket. Ningún código usa req.ip (prueba de guardia).
+- Cabecera secreta X-Etnara-Origin (src/security/originVerification.ts): ORIGIN_VERIFY_MODE off (defecto) / report / enforce; 1–2 secretos para rotar; comparación en tiempo constante; la cabecera se borra antes de las rutas; /health y /health/db quedan fuera.
+- Límites (auth.rateLimit.ts): reserva síncrona antes de comprobar la contraseña (concurrencia); login 5 por cuenta+IP, 10 por cuenta (no aplica a pares cuenta+IP con login correcto en 30 días), 50 por IP; reset 5 por dirección+IP (como antes), 10 por dirección, 20 por IP; confirmación 5 por token, 20 por IP. Un éxito no cuenta.
+- CORS (src/security/cors.ts): siempre https://app.etnaracare.com; ALLOWED_ORIGIN solo añade origins https exactos; Vary: Origin. Se quitó etnara-care.github.io.
+- /health/db: HEALTH_DB_TOKEN opcional (Bearer); sin él, igual que antes. Antes de definirlo, el monitor de disponibilidad debe enviar el token.
+- Pruebas: suite 1121/1121, tsc y build OK; nuevas: clientIp, originVerification, authRateLimit, edgeSecurityHttp (app real por HTTP), noReqIp.
+
 ## 2026-12-08 — 196 · ningún consentimiento sin documento publicado (rama claude/196-legales-publicados, sobre la 195)
 
 - Pedido por Rafa: no completar el registro ni aceptar consentimientos si el documento legal no está publicado. 196 añade published_url (https) a caregiver_legal_document_versions y el CHECK «aprobada ⇒ publicada»; como TODA aceptación exige la versión vigente aprobada, ninguna puede aceptarse sin documento publicado (registro, alta desde cuenta, novedades, cartera). app_caregiver_approved_legal_url(kind) da la dirección; las rutas legal-versions la devuelven (termsUrl, privacyUrl, marketingUrl).
