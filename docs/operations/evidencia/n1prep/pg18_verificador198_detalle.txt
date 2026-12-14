@@ -1,0 +1,68 @@
+PASS D1. Inicios de sesión de prueba
+PASS D2. Central enciende Network (197): A con Care y Network, N solo Network, B solo Care
+PASS S1. SHIFT_BOARD apagado: cuidadora y organización 404 NOT_AVAILABLE, la base también se niega; Central puede preparar
+PASS T1. app_runtime no lee ni escribe las tablas de Network (ni como Central) ni llama funciones internas
+PASS T2. Sin Network 403 PRODUCT_NOT_AVAILABLE; supervisión 403 NETWORK_ADMIN_REQUIRED; no miembro 403; sin token 401; solo Network: Care cerrado y Network abierto
+PASS P1. Remuneración obligatoria; sin teléfonos, correos, direcciones, diagnósticos, nombres de residentes ni enlaces; horario válido
+PASS P2. Identidad: sin ella no se publica; Central la registra sin copias (tipo, emisor, últimos 4, vencimiento); exige comerciante y representante; nunca a un independiente
+PASS P3. Publicada: vence a más tardar al inicio del turno y en 30 días; total estimado por horas; ya no se edita
+PASS P4. Límite de ofertas activas configurable por Central (solo Central lo cambia)
+PASS C1. Sin perfil profesional 403; con perfil ve la oferta: municipio, organización con identidad verificada, remuneración y total; nunca dirección
+PASS C2. «Solo compatibles» (municipio y disponibilidad) es opcional: explorar fuera también funciona
+PASS C3. Credenciales solo con el consentimiento publicado y su versión; nunca Ley 300 ni ajenas; una solicitud por oferta
+PASS O1. La organización ve el perfil profesional (sin teléfono, correo ni dirección) y lee en vivo la credencial incluida: solo tipo, emisor, fechas, estado y «verificada» sí/no (sin archivos, concesiones, notas ni quién verificó); otra organización no; no se crean accesos 192
+PASS C4. Límite de solicitudes activas por cuidadora configurable
+PASS C5. 4 solicitudes simultáneas de la misma persona a la misma oferta: exactamente 1 se crea
+PASS O2. 4 selecciones simultáneas para 1 plaza: exactamente 1 seleccionada, 3 NETWORK_OFFER_FULL
+PASS O3. Plazo de 48 h que nunca pasa del inicio; declinar libera la plaza
+PASS O4. Sin respuesta a tiempo: 409 NETWORK_ACCEPTANCE_EXPIRED y la tarea la vence (plaza libre)
+PASS O5. Care y Network: aceptar exige el consentimiento expreso para unirse (nada marcado) y nunca comparte contacto; aceptar NO crea membresía; la membresía, el rol WORKER y la relación de personal se crean solo al confirmar la contratación (IN_ETNARA); oferta cubierta; fin del acceso a credenciales
+PASS O5b. Con Care, confirmar una contratación sin el consentimiento de unión se rechaza (409) y no crea membresía
+PASS A1a. Teléfono compartido = el de contacto del perfil profesional (194); el teléfono de la cuenta nunca sale
+PASS O6. Solo Network: no hay unión; la cuidadora comparte solo lo que marca (teléfono sí, correo no); contratación EXTERNAL sin membresía; rechazo con aviso
+PASS X1. Una organización no ve ni decide sobre ofertas o solicitudes de otra; una cuidadora no toca solicitudes ajenas
+PASS O7. 6 confirmaciones simultáneas (3 por solicitud, misma persona en 2 ofertas): exactamente 1 por solicitud; 1 membresía, 1 rol WORKER y 1 relación de personal; las demás 409 sin efectos
+PASS O8. Atómica: un fallo forzado al crear la relación de personal deshace todo (sin membresía ni rol, la solicitud sigue ACCEPTED)
+PASS R1. Reportes: uno por cuenta; nota sin datos personales; a los 3 de cuentas distintas la oferta se pausa y deja de verse; solo Central ve la cola (sin quién reportó)
+PASS R2. Central descarta (vuelve a publicarse bajo el umbral) o confirma (se cierra y resuelve todo lo pendiente)
+PASS I1. Revocar la identidad pausa sus ofertas; no se reanudan sin una verificación vigente; queda el historial con responsable y motivo
+PASS I2. Identidad por vencer: un solo aviso a la administración 30 días antes (no se repite)
+PASS N1. Central apaga Network: sus ofertas se pausan, la organización recibe 403 PRODUCT_NOT_AVAILABLE y la cuidadora deja de verlas
+PASS E1. Al vencer la oferta: estado EXPIRED, solicitudes abiertas vencidas con aviso, la contratación confirmada se conserva
+PASS B2. Filtro: rechaza correo deletreado, espaciado o entre corchetes, @usuario y «IG:», teléfonos con / o _ y siglas de salud (ELA, E.L.A., VIH, ACV) como palabra completa; «elaborar», «vela» y «a.m.» pasan
+PASS B5. Con SHIFT_BOARD apagado la tarea periódica no cambia nada
+PASS B7. Identidad sin vencimiento o con vencimiento a más de 5 años: 400 NETWORK_IDENTITY_EXPIRY_REQUIRED; con vencimiento válido se registra
+PASS B1. Más de 100 borradores: 409 NETWORK_DRAFT_LIMIT; más de 120 escrituras por minuto en Network: 429
+PASS A2a. Oferta pausada: no se solicita, no se acepta, no se divulga el contacto, no se leen credenciales, no se selecciona ni se confirma la contratación (409 NETWORK_OFFER_PAUSED); la cuidadora ve que está pausada
+PASS A2b. Con la oferta pausada la cuidadora sí retira su solicitud, declina la selección y revoca el consentimiento (contacto ya no compartido); nadie revoca por otra
+PASS A2c. Reanudada: tras revocar, el contacto ya no se divulga (404) y la contratación externa se confirma sin datos de contacto
+PASS F1 (decisión 12-dic). Una oferta vencida se puede denunciar tenga o no aceptaciones activas, con la misma respuesta; las denuncias van a Central y no la retienen solas: la contratación pendiente sigue disponible
+PASS F1b. Central retiene de inmediato una vencida con aceptación viva (contacto y contratación bloqueados; la tarea no la libera); al liberarla vuelve a EXPIRED
+PASS F2 (R3-4). Central retiene una oferta ya pausada por otro motivo (pasa a CENTRAL) y la organización no puede reanudarla
+PASS N1 (R3-2). Pausada por Central y vencida: sigue PAUSADA; el contacto y la contratación siguen bloqueados; las solicitudes abiertas se liberan; Central la cierra
+PASS R3 (R3-3). Central libera una oferta pausada que ya venció: pasa a EXPIRED (no se reabre ni queda pausada para siempre)
+PASS R1 (R3-3). Cerrar una oferta en retención de Central la deja «cerrada por Central» y el contacto sigue bloqueado; Central puede tomar una oferta ya cerrada por la organización
+PASS M1. En vivo: una selección vencida libera la plaza sin la tarea; una oferta vencida no se lista, no admite solicitudes ni selecciones y se muestra EXPIRED
+PASS A2d. Identidad vencida: la oferta deja de verse y al instante no admite solicitudes, lectura de credenciales, aceptación ni selección (409 NETWORK_IDENTITY_REQUIRED); la tarea la pausa; con identidad vigente se reanuda
+PASS N5 (R3-2). El logo de la oferta deja de servirse cuando la identidad de la organización no está vigente
+PASS M3. Con CAREGIVER_WALLET apagado la organización no lee credenciales (409 NETWORK_CREDENTIALS_UNAVAILABLE)
+PASS B4. Al terminar la solicitud el perfil deja de verse (nombre, municipio, biografía) y las credenciales también; el contacto de una contratación se lee 30 días (también con la oferta vencida) y después no
+PASS M4a. Reportar exige correo verificado (403 NETWORK_EMAIL_NOT_VERIFIED); máximo 5 por cuenta cada 24 h (429 NETWORK_REPORT_LIMIT)
+PASS M4b. Cuentas con menos de 48 h: sus reportes llegan a Central (marcados como que no cuentan) pero no pausan solos; Central pausa al instante; la auditoría no guarda quién reportó (B3)
+PASS A1b. Alta propia real (solicitud por correo, enlace de un solo uso, alta): el teléfono que se comparte es el de contacto del perfil profesional
+PASS A1c. Sin teléfono de contacto en el perfil no se puede marcar «compartir teléfono» (409 NETWORK_CONTACT_PHONE_MISSING); el correo sí se comparte
+PASS B4b (R3-2). La organización cierra la oferta tras contratar: el contacto de la contratación sigue disponible (30 días); el de una aceptada no contratada no
+PASS M4c. Una cuenta nueva de alta propia (correo verificado al darse de alta) puede reportar; su reporte llega a Central sin contar para la pausa
+PASS R2 (R3-3). Oferta pausada por identidad que alcanza el umbral de reportes: pasa a retención por reportes; restaurada la identidad, la organización no la reanuda (409)
+PASS R1b (R3-4). La organización cierra una oferta en retención por reportes: queda «cerrada por Central»
+PASS N2 (R3-2). Revocar la unión «dentro de ETNARA» retira la solicitud (WITHDRAWN, sin consentimiento) y libera la plaza; ya no se puede contratar
+PASS B6. Aceptó «dentro de ETNARA» y la organización perdió Care: 409 NETWORK_HIRE_MODE_CHANGED, sin membresía ni contratación externa silenciosa
+PASS N4 (R3-2). Organización archivada: sus ofertas se pausan (SUSPENDED), dejan de verse y quedan bloqueadas
+PASS R4 (R3-3). En la lista de la cuidadora, la oferta de una organización archivada figura como pausada y no accionable
+PASS M2b. Organización suspendida: la cuidadora no puede aceptar (409); la organización no ve el contacto ni confirma la contratación (ni por la base); la cuidadora sí se retira
+PASS M2. Organización suspendida: sus ofertas se pausan (SUSPENDED), dejan de verse y no admiten solicitudes; ni Central las reanuda; al reactivarla se reanudan
+PASS A1. Central supervisa y cierra ofertas (nadie más); la auditoría registra cada paso, sin datos personales, y no se edita
+PASS Z1. SmartMatch y los accesos de la Wallet (192) no cambian
+PASS Z2. Ningún 500 en todo el recorrido
+PASS Z3. Ninguna contraseña, token ni teléfono en los registros
+67/67 PASS

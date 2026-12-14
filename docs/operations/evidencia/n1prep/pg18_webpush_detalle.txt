@@ -1,0 +1,106 @@
+PASS R1 config: enabled with the VAPID public key only (never the private key)
+PASS R1 config needs a session
+PASS R2 only known push services (no arbitrary hosts, http, metadata IP, look-alike hosts, userinfo)
+PASS R2 malformed keys refused
+PASS R2 every synthetic person registers her phone
+PASS R2 re-registering the same phone keeps ONE subscription
+PASS R2 ETNARA Central cannot register (superadmin context refused)
+PASS R2 a session of another person is refused
+PASS R3 a person sees only her own phones
+PASS R3 ETNARA Central reads no subscription
+PASS R3 deleting another person's phone affects nothing
+PASS R3 app_runtime cannot insert a subscription directly (only through the validating function)
+PASS R3 app_runtime has no direct access to push_outbox
+PASS R3 app_runtime has no direct access to push_deliveries
+PASS R3 app_runtime has no direct access to push_subscription_events
+PASS R3 app_runtime has no direct access to push_notification_catalog
+PASS R3 the sending functions refuse a request context
+PASS R3 app_push_resolve says nothing about another person's notices
+PASS S1 administrator receives «Una cuidadora aceptó un turno»
+PASS S1 payload: only web_push + notification{title, body, navigate, lang, dir, silent}
+PASS S1 link carries only the opaque notice id
+PASS S1 VAPID: Authorization «vapid t=…, k=<public key>», aes128gcm, TTL and Urgency set
+PASS S2 preferences API: supervisor role and effective value
+PASS S2 administrator who turned agency alerts off: no push
+PASS S2 supervisor by default: no push (decision 2)
+PASS S2 supervisor who opted in: push, «high» urgency
+PASS S3 incident: administrator receives «Se registró un incidente nuevo»
+PASS S3 incident: family gets NO push (inbox only)
+PASS S3 …and the incident is still in the family inbox
+PASS S4 family: «La cuidadora llegó» once (SHIFT_STARTED after the arrival does not ring again)
+PASS S4 relative without notice permission: no push
+PASS S4 relative of ANOTHER resident: no push for this resident
+PASS S4 family message: «Tienes un mensaje nuevo»; agency messages are not pushed
+PASS S5 caregiver: new shift, schedule change, address change, cancellation
+PASS S6 agency with PUSH_NOTIFICATIONS off: nothing sent
+PASS S6 agency B's notice reaches only B's phone
+PASS S6 a notice tied to an agency the person does not belong to is never sent
+PASS S7 quiet hours: no push, notice still in the inbox
+PASS S7 an empty quiet range is refused
+PASS S8 logout removes the phones of that session
+PASS S8 …and nothing is sent to that phone afterwards
+PASS S9 an EXPIRED (not closed) session keeps the phone: notices still arrive (decision 5)
+PASS S8 password change (all sessions revoked) removes every phone of the person
+PASS S10 suspension revokes the phones of people whose only access was that agency, with an audit event (counts only)
+PASS S10 a person with access in another agency keeps her phone (audited as UNLINKED_OTHER_ACCESS_KEPT)
+PASS S10 …and receives agency A's notices but nothing from suspended B
+PASS S10 while suspended, B-only people cannot re-register
+PASS S10 the audit table has no endpoint or key column
+PASS S10 after reactivation the person can activate again
+PASS S11 inactive caregiver: no push
+PASS S11 cleanup removes the phones of people with no active access
+PASS S12 410 Gone: the phone is removed (ENDPOINT_GONE)
+PASS S12 503: retried later with backoff
+PASS S12 …and delivered on the retry
+PASS S12 400: failed, not retried, phone kept
+PASS S13 a notice queued more than 24 h ago is not sent
+PASS S14 agency notice opens the shift
+PASS S14 caregiver notice opens her shift (after logging in again)
+PASS S14 …after logging in again: /caregiver/shifts/<shift>
+PASS S14 family message opens the conversation
+PASS S14 another person's notice id: 404 (no information)
+PASS S14 family incident (inbox only) has no push destination: path null → inbox
+PASS S14 notice of a suspended agency: path null
+PASS S14 invalid id: 400
+PASS S15 «Enviar prueba»: arrives with the fixed text; a second one within a minute is refused
+PASS S15 without an activated phone the test is refused
+PASS S16 «Mis teléfonos»: label and this-session flag, never the endpoint
+PASS S16 at most 10 phones per person (oldest dropped, audited)
+PASS S16 a shared phone moves to whoever activates it last (the previous person stops receiving there)
+PASS S16 delete own phone 204; someone else's 404
+PASS S17 a notice created by a database job (late arrival) is pushed to the administrator
+PASS S18 nothing received contains a resident, agency, e-mail, uuid other than the notice id, or digits in the text
+PASS S18 logs: counts only (no endpoint, key, notice id, text)
+PASS S21 agency: «Nueva solicitud en SmartMatch»
+PASS S21 applicant from ANOTHER agency gets «Tu solicitud de SmartMatch fue aprobada»
+PASS S21 someone who is not the applicant never gets it (even with the application id)
+PASS S21 opening it: her own applications, without switching to the publishing agency
+PASS S21 agency opens that application in its review
+PASS S21 with SmartMatch off in the publishing agency: no push
+PASS S22 first activity: «Se registró una nueva actividad de cuidado»
+PASS S22 a second one within 30 min does not ring (ACTIVITY_THROTTLED) but is in the inbox
+PASS S22 after 30 min it rings again
+PASS S22 activities are never pushed to the agency
+PASS S22 opening an activity: the family's activity page
+PASS S23 family: «La cuidadora terminó la visita»
+PASS S23 agency: «Una cuidadora terminó un turno»
+PASS S23 nothing received names an agency, resident or person
+PASS S19 without VAPID configuration the sender does nothing
+PASS S24 phone left behind, membership revoked: nothing sent (NO_ACTIVE_MEMBERSHIP)
+PASS S24 phone left behind, account disabled: nothing sent (USER_INACTIVE)
+PASS S24 phone left behind, family role without an active relationship: nothing sent (NOT_FOR_THIS_ROLE)
+PASS S24 access lost after the delivery was queued: skipped at send time, never sent
+PASS S25 full cleanup runs without error with a phone over 30 days old (regression for the 23514 of 10-dic)
+PASS S25 inactive > 30 days: removed and audited as INACTIVE_THIRTY_DAYS; 29 days: kept
+PASS S25 phone tied to a closed session: removed (SESSION_ENDED)
+PASS S25 phones of people without access (S24): removed in the same run (NO_ACTIVE_ACCESS)
+PASS S25 backlog of 20000 deliveries and queue rows older than 7 days: removed in one run in under 10 s; an old PENDING delivery is kept
+PASS S25 the in-app notices themselves are untouched by the cleanup
+PASS S25 a second run finds nothing left (idempotent)
+PASS S26 a cleanup failure is logged as PUSH_CLEANUP failed (code only), never as PUSH_TICK failed
+PASS S26 …and sending keeps working while the cleanup fails
+PASS S20 147 rollback: catalogue back to the 20 rows of 146
+PASS S20 rollback removes tables, functions, triggers and the PUSH_NOTIFICATIONS switch rows
+PASS S20 after rollback, notices keep working (in-app)
+PASS S20 146 + 147 + 155 + 211 re-apply cleanly twice after a rollback
+PASS S20 after re-applying, the cleanup still handles a phone over 30 days old

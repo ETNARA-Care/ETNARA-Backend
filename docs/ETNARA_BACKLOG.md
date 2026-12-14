@@ -31,6 +31,9 @@
 - Mejor candidato a eliminación: **e332ea9c** (25-oct 13:24), cubierto por 1a84b873 una hora después (mismo tamaño). Segundo: 1503efd7. Evaluación en docs/network/N1_198_EVIDENCIA_REVISION_CRUZADA.md §9.1. Nada eliminado; requiere 2FA de Rafa y confirmación de la Auditoría Maestra.
 - Lectura directa de schema_migrations: propuesta en docs/operations/PROPUESTA_LECTURA_SCHEMA_MIGRATIONS.md (no ejecutada; requiere autorización).
 
+### TEST-HIGIENE-198-TELEFONOS — Colisión aleatoria de teléfonos en verifyNetworkOffers198 (Baja, después de N1)
+- El verificador genera `939000` + 4 dígitos aleatorios para ~60 cuentas ficticias; una ejecución local (13-dic, PG 16.15) falló con `users_phone_key` antes de las comprobaciones. Propuesta: teléfonos secuenciales o únicos por ejecución. No se corrige en #339 (alcance congelado en 84aeac1).
+
 ### TEST-HIGIENE-VITEST-DIST — Vitest 4 recoge pruebas compiladas en dist/ (Baja, PR aparte)
 - En copias con `dist/` compilado, `npx vitest run` cuenta 197 archivos / 1080 pruebas (11 archivos duplicados de etnaraTower); en copia limpia y CI, 186 / 1055. Propuesta: `vitest.config` con `exclude: [...configDefaults.exclude, "dist/**"]`. Verificadores que no crean su base (p. ej. verifyPushNotifications) deben correrse sobre una base nueva.
 

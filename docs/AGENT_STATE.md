@@ -1,5 +1,10 @@
 # ETNARA Agent State
 
+## 2026-12-14 (mañana) — N1: validación en PostgreSQL 18.7 — CERRADA
+- PGDG no accesible; paquete npm @embedded-postgres/linux-x64@18.7.0-beta.19 con integridad verificada (SHA-512 = registro). PostgreSQL 18.7 local aislado (puerto 5433). Arnés N1PREP sobre 84aeac1 (árbol 4bf78834): 11/11 en la primera y única ejecución (verificador 198 67/67 con 198 después de 211; rollback con datos de Network; Web Push 106/106; mutantes 3/3). Sin colisiones; la colisión de teléfonos del 13-dic (PG16) queda documentada y en backlog.
+- Limpieza: servidor detenido, datos, binarios y bases desechables eliminados. PR #339, Railway, producción, staging, respaldos e interruptores sin cambios.
+- Validación técnica de N1 cerrada. Pendiente para desplegar: respaldo nuevo y verificado (autorización), respuesta de la Auditoría Maestra, merge por Rafa. N2 no comenzado.
+
 ## 2026-12-14 — N1: preparación final para el despliegue (sin merge ni despliegue)
 - Alcance congelado en 84aeac1 (árbol 4bf78834…). Validación local con datos ficticios, 198 después de 211: verificador 198 67/67; rollback con datos de Network → esquema idéntico a main (incl. permisos de todos los roles), 606 filas ajenas intactas, reaplicación idéntica; Web Push 106/106 en orden de producción; mutantes 211 3/3 (PostgreSQL 16.15). PostgreSQL 18 PENDIENTE: instalar binarios bloqueado por el modo automático; requiere autorización.
 - Respaldos (solo lectura): 12, todos intactos; «cuota 10/10» desactualizada (límite Railway 50 % del volumen); propuesta de respaldo de volumen + lógico cifrado verificado (sin crear). PUSH_TICK resuelto por la 211 (último error 17:54 UTC del 13-dic).

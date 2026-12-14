@@ -1,0 +1,4 @@
+MUTANTE motivo-con-digitos detectado
+MUTANTE limpieza-sin-separar detectado
+MUTANTE sin-comprobar-membresia detectado
+PUSH_CLEANUP_MUTATION_CONTROL 3/3 detectados

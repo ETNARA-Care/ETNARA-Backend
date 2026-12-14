@@ -1,7 +1,7 @@
 # N1 (198) · Preparación final para el despliegue
 
 Fecha: 13/14-dic-2026 · Autorización de Rafa: 13-dic 21:53 (hora de PR), tras el veredicto de GPT «APROBADO CON CONDICIONES PREVIAS AL DESPLIEGUE».
-Estado: **sin merge, sin despliegue, interruptores apagados, N2 no comenzado, ningún respaldo eliminado, producción sin cambios.**
+Estado: **validación técnica cerrada (PostgreSQL 16.15 y 18.7, 11/11); sin merge, sin despliegue, interruptores apagados, N2 no comenzado, ningún respaldo eliminado, producción sin cambios.**
 
 ## 1. Alcance congelado
 
@@ -15,7 +15,7 @@ Estado: **sin merge, sin despliegue, interruptores apagados, N2 no comenzado, ni
 
 Arnés local (no versionado en el PR): `docs/operations/evidencia/n1prep/n1prep.ts`. Usa una copia del commit congelado; la única diferencia en el verificador 198 es `arnes_verificador_198.diff` (aplica main sin 198 —incluida la 211— y después la 198, y conserva la base con sus datos ficticios para el rollback). Bases desechables locales, borradas al terminar (comprobado: 0 restantes).
 
-| Id | Comprobación | Resultado (PostgreSQL 16.15) |
+| Id | Comprobación | Resultado (PostgreSQL 16.15; idéntico en 18.7, §2.1) |
 |---|---|---|
 | P1 | Verificador 198 completo con la 198 aplicada **después** de la 211 | 67/67 |
 | P1b | Registro: 211 antes que 198 | 195 registradas; últimas 211, 198 |
@@ -32,11 +32,17 @@ Notas:
 - Para reaplicar la 198 (P2e) el arnés apaga `SHIFT_BOARD`, que el verificador había encendido con sus datos ficticios: la 198 se niega a aplicarse con ese interruptor encendido (salvaguarda correcta; en producción está apagado).
 - Hallazgo de higiene de pruebas (Baja, no corregido por el congelamiento): el verificador 198 genera teléfonos de cuenta aleatorios `939000xxxx` (≈9 000 valores) para ~60 cuentas; una corrida falló por colisión en `users_phone_key` (probabilidad aproximada 15–20 % por corrida). No afecta al código de producción; registrar para después de N1.
 
-### 2.1 PostgreSQL 18 — PENDIENTE (bloqueo)
+### 2.1 PostgreSQL 18.7 — PASS 11/11 (14-dic-2026, autorizado por Rafa)
 
-Producción usa `ghcr.io/railwayapp-templates/postgres-ssl:18`. En el entorno de trabajo solo está instalado PostgreSQL 16.15 (el mismo que usa la CI, `postgres:16`). Al intentar instalar binarios de PostgreSQL 18 desde el registro de npm (`@embedded-postgres/linux-x64@18.7.0-beta.19`), el modo automático lo bloqueó. **No se ha validado en 18.** Opciones:
-1. Rafa autoriza instalar PostgreSQL 18 en el entorno de trabajo aislado (paquete `@embedded-postgres/linux-x64` 18.x desde npm, o `postgresql-18` desde el repositorio oficial de PGDG si es accesible) y se repite el arnés tal cual (11 comprobaciones).
-2. Validación en Railway con un servicio temporal `postgres:18` aislado, sin acceso a producción y con datos ficticios (requiere autorización expresa de recurso nuevo; costo estimado < US$0,05).
+- **Distribución:** el repositorio oficial de PGDG (`apt.postgresql.org`) no es accesible desde el entorno de trabajo (red restringida; no se intentó eludirlo). Se usó el paquete de npm `@embedded-postgres/linux-x64@18.7.0-beta.19` (proyecto `leinelissen/embedded-postgres`, licencia MIT; el sufijo «beta» es del empaquetador, el servidor es **PostgreSQL 18.7** estable).
+- **Integridad verificada antes de usarlo:** descargado con `npm pack` (sin ejecutar scripts de instalación). SHA-512 del archivo = `dist.integrity` del registro (`AtioykrK…C2yOA==`), SHA-1 = `9bb4eaa0097ea299c7b92f7bccdfc525aad92d7a`, SHA-256 `0b7fc353709292f0b24548caf18fc98af0642efdc79ccedd5393c938a1439351`; firmado por el registro de npm (clave `SHA256:DhQ8wR5A…`); sin atestación de procedencia. El único script de instalación (`hydrate-symlinks.js`, solo enlaces dentro del paquete) se revisó antes de ejecutarlo.
+- **Servidor:** `PostgreSQL 18.7 on x86_64-pc-linux-gnu, compiled by gcc 7.5.0, 64-bit`; clúster local nuevo (`initdb`, UTF8, C.UTF-8, `scram-sha-256`), puerto 5433, usuario sin privilegios del sistema; extensiones `pgcrypto`, `citext`, `uuid-ossp`, `btree_gist`, `pg_trgm` disponibles.
+- **Commit:** copia de `84aeac1` (árbol `4bf78834…`), con la única diferencia del arnés en el verificador (`arnes_verificador_198.diff`).
+- **Resultado (primera y única ejecución, sin reintentos): 11/11** — `resultado_pg18_7.txt`. P1 verificador 198 67/67; P1b 195 registradas con 211 antes que 198; P1c datos ficticios (31 ofertas, 31 solicitudes, 19 denuncias, 230 eventos, 5 identidades, 1 credencial, 133 avisos, 1 documento legal); P2a–P2e rollback (negativa sin confirmación; esquema idéntico a main; 193 tablas y 606 filas ajenas intactas; 198 desregistrada y 211 intacta; reaplicación idéntica); P3 Web Push 106/106; P3b mutantes 3/3; V versión 18.7. Detalle: `pg18_verificador198_detalle.txt`, `pg18_webpush_detalle.txt`, `pg18_mutantes.txt`.
+- **Fallos registrados (sin ocultar):** ninguno en la ejecución de 18.7 (0 apariciones de `users_phone_key`). En la preparación del 13-dic con 16.15 hubo **una ejecución fallida** del verificador 198 por colisión aleatoria de teléfonos (`duplicate key value violates unique constraint "users_phone_key"`), antes de cualquier comprobación; la ejecución siguiente pasó (`resultado_pg16_15.txt`, 11/11). Es un defecto de higiene del verificador (≈9 000 valores para ~60 cuentas), no del código de producción; queda en el backlog para después de N1 (alcance congelado).
+- **Limpieza:** servidor 18.7 detenido; directorio de datos, socket, archivo de contraseña, binarios y descarga eliminados; 0 bases desechables restantes; copias temporales de migraciones y la copia de trabajo del arnés eliminadas.
+
+**Con esto queda cerrada la validación técnica de N1.**
 
 ## 3. Respaldos: estado actual (solo lectura, 14-dic 01:59 UTC) y alternativa
 
@@ -64,7 +70,7 @@ GitHub genera un SHA nuevo al fusionar; lo que se verifica es el **árbol**:
 ## 5. Checklist definitivo de despliegue y recuperación
 
 ### 5.1 Antes (todo con autorización de Rafa)
-- [ ] Validación en PostgreSQL 18 (§2.1) en verde.
+- [x] Validación en PostgreSQL 18.7 (§2.1): 11/11 (14-dic).
 - [ ] Auditoría Maestra: respuesta escrita sobre respaldos (§3).
 - [ ] `origin/main` contenido en 84aeac1; cabeza del PR = 84aeac1; CI en verde; árbol 4bf78834….
 - [ ] Producción sana (solo lectura): 0 errores en la última hora, base sin bloqueos, sin cambios pendientes en el entorno, `schema_migrations` sin 198.
@@ -95,7 +101,7 @@ GitHub genera un SHA nuevo al fusionar; lo que se verifica es el **árbol**:
 
 ## 7. Bloqueos pendientes
 
-1. **Validación en PostgreSQL 18** (requisito 2): bloqueada por el modo automático al instalar los binarios; necesita autorización (§2.1).
+1. ~~Validación en PostgreSQL 18~~: cerrada, 11/11 en 18.7 (§2.1).
 2. **Respaldo nuevo y verificado** antes de la 198: necesita autorización de recursos (§3).
 3. **Auditoría Maestra**: respuesta escrita sobre conservación de respaldos y sobre el respaldo automático que caduca el 12-ene.
 4. **Merge**: lo hace Rafa con aprobación en GitHub (se requiere una revisión aprobatoria en main).

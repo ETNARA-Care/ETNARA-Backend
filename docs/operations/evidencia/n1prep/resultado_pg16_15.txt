@@ -1,0 +1,12 @@
+PASS  P1. Verificador 198 completo con 198 aplicada después de 211 (datos ficticios)  — 67/67 PASS
+PASS  P1b. Registro: 211 antes que 198 (orden de producción)  — 195 registradas; últimas: 211_push_cleanup_inactive_reason.sql, 198_network_job_offers.sql
+PASS  P1c. Hay datos ficticios de Network para probar el rollback  — {"ofertas":31,"solicitudes":31,"denuncias":19,"eventos":230,"identidades":5,"credenciales":1,"avisos_network":133,"docs_legales_network":1}
+PASS  P2a. Sin confirmación el rollback se niega y no cambia nada  — 198 rollback: Network has data; SET etnara.rollback_198_confirm = 'BORRAR_NETWORK_198' to proceed
+PASS  P2b. Tras el rollback el esquema es idéntico al de main sin 198 (objetos, permisos de todos los roles, RLS, políticas, disparadores, tipos, secuencias, vistas)  — []
+PASS  P2c. Datos ajenos a Network idénticos tras el rollback (todas las tablas; incluidas las membresías creadas al contratar)  — 193 tablas, 606 filas
+PASS  P2d. Sin tablas de Network, 198 desregistrada, 211 registrada y su función intacta  — {"n":0,"push":true,"reg198":0,"reg211":1}
+PASS  P2e. Reaplicar 198 tras el rollback deja el mismo esquema que antes  — []
+PASS  P3. Web Push completo (146, 211) sobre una base con 198 aplicada después de 211  — 106 PASS, 0 FAIL, salida 0
+PASS  P3b. Control de mutantes de 211 con N1 incluido (cada defecto reintroducido se detecta; bases propias en orden por nombre)  — PUSH_CLEANUP_MUTATION_CONTROL 3/3 detectados
+PASS  V. Versión del servidor PostgreSQL  — 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+N1PREP 11/11
