@@ -79,7 +79,7 @@ GitHub genera un SHA nuevo al fusionar; lo que se verifica es el **árbol**:
 
 ### 5.1 Antes (todo con autorización de Rafa)
 - [x] Validación en PostgreSQL 18.7 (§2.1): 11/11 (14-dic).
-- [ ] Auditoría Maestra: respuesta escrita sobre respaldos (§3).
+- [ ] Auditoría Maestra: respuesta escrita sobre respaldos en el Issue **#349** (dependencia del despliegue; §3).
 - [ ] `origin/main` contenido en 84aeac1; cabeza del PR = 84aeac1; CI en verde; árbol 4bf78834….
 - [ ] Producción sana (solo lectura): 0 errores en la última hora, base sin bloqueos, sin cambios pendientes en el entorno, `schema_migrations` sin 198.
 - [ ] Interruptores `SHIFT_BOARD` y Network apagados (la 198 se niega a aplicarse si `SHIFT_BOARD` está encendido).
@@ -111,5 +111,5 @@ GitHub genera un SHA nuevo al fusionar; lo que se verifica es el **árbol**:
 
 1. ~~Validación en PostgreSQL 18~~: cerrada, 11/11 en 18.7 (§2.1).
 2. **Respaldo nuevo y verificado** antes de la 198: necesita autorización de recursos (§3).
-3. **Auditoría Maestra**: respuesta escrita sobre conservación de respaldos y sobre el respaldo automático que caduca el 12-ene.
+3. **Auditoría Maestra**: respuesta escrita en el Issue #349 (abierto el 14-dic) sobre conservación de respaldos y sobre el respaldo automático que caduca el 12-ene.
 4. **Merge**: lo hace Rafa con aprobación en GitHub (se requiere una revisión aprobatoria en main).

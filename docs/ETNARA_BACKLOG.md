@@ -25,6 +25,9 @@
 - E.L.A.: bloqueado provisionalmente (decisión de Rafa, 12-dic). Falso positivo conocido en Puerto Rico: «E.L.A.»/«ELA» = Estado Libre Asociado («Empleado del E.L.A.») y «Ela» como nombre propio; se rechazan como HEALTH. Revisar antes de la activación pública. También rechaza «Pago @ 15».
 - Pruebas recomendadas por la quinta revisión (no añadidas para no ampliar el alcance sin autorización): reportar EXPIRED sin ACCEPTED → 404; PAUSE de Central sobre EXPIRED con ACCEPTED; tarea tras la retención F1; DISMISSED sobre retención de una oferta vencida → EXPIRED.
 
+### N1-DEP-349 — Despliegue de N1 bloqueado por el Issue #349
+- Determinación escrita e independiente de la Auditoría Maestra sobre conservación de respaldos (4 preguntas). La sesión de implementación no la emite.
+
 ### OPS-RESPALDOS-VOLUMEN — Respaldos de volumen de producción (12 al 14-dic; límite: 50 % del volumen de 5 GB)
 - Más reciente: 123b07ad «Antes de 211 (#347)» (13-dic 17:16 UTC). Automático de Railway cbf3105c «Pre-Security-Patch Backup» (13-dic 04:49) caduca el 12-ene-2027. La referencia anterior a «10/10» quedó desactualizada.
 - 70f04c86 (23-oct): **conservar** hasta que la Auditoría Maestra determine por escrito que no lo necesita (decisión de Rafa, 12-dic).
