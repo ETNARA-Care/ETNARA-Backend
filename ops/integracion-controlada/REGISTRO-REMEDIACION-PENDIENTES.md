@@ -33,3 +33,4 @@ cuando lo hay.
 | IC-3 | Inscripción solo para la cuenta de Rafa durante 3B | Diseño | Backend y frontend; M45–M48 |
 | TTL-1 | Caducidades de 5, 10 y 15 minutos descuadradas | Diseño | §2.2 quinquies |
 | 3B-4 | Respaldo «Antes de 3B segundo factor (#345)» `3962244c-6028-4d41-b27f-139b787ad932` | **Cerrado** 15-dic 00:21 UTC | 1108 MB / 17 MB exclusivos; se conserva hasta que se borre; ≈ $0,003 al mes. 7 de 10. Disponible para restaurar, sin prueba de restauración |
+| 3B-1 | R-07 + IC-1 + IC-3 + caducidades: backend PR #350 (borrador), commit `848e41e` sobre `b429367` | Implementado; CI verde (154/154) | Pendiente: revisión de GPT y validación de DUET; después, D-11. Sin merge, despliegue, migración ni variables |
