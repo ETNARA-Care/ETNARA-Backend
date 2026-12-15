@@ -119,22 +119,50 @@ R4 o un 4.º borrado.
   R3 (puntos de PITR). Sin espera obligatoria de 7 días.
 - **Lo siguiente** (3B-1) espera el dictamen de DUET y la autorización de Rafa.
 
-### 1.6 D-10, segunda fase: 2 candidatos para llegar a 7 (propuesta; nada borrado)
+### 1.6 D-10, segunda fase: resultado e incidente (14-dic-2026)
 
-**Objetivo:** 9 → 7. Al crear el respaldo de 3B-4 quedarían 8 de 10, con **2 huecos libres**.
+- **Autorización (IC-2):** borrar solo `e332ea9c-c9a0-468f-a617-f1d59e559f78` y `1a84b873-fe4f-4d48-9063-5ba4a4c73990`.
+  No consta ninguna obligación legal ni de investigación de conservarlos; #341 usa #4 y #5. El borrado lo hizo Rafa a
+  mano.
+- **Comprobación posterior** (15-dic, 00:15 UTC): **6 respaldos, no 7.** Además de los 2 autorizados falta
+  **`3a495c4c-cd26-4cac-8f29-a987ca2827d0`** (25-oct-2026 17:14 UTC, 482 MB, 139 MB solo en él).
+- **Incidente D10-INC-1:** borrado **no contemplado en la autorización.** No se atribuye causa por falta de evidencia. Es
+  irreversible: Railway no recupera respaldos borrados y PITR (≈ 4 semanas) no llega a octubre. **No se verificó su
+  contenido**, así que no puede afirmarse que fuera solo de demostración ni que no se perdiera información única. Rafa
+  aceptó la pérdida el 14-dic a las 20:17 AST.
+- **Estado:** PITR activo; los respaldos de #341 (`c4557feb` y `15e316ec`) están intactos; quedan 6 de 10 (4 huecos).
+  **Se conservan los 6 y no se borra nada más.**
+- **Corrección (según DUET):** la estimación de la propuesta original de 7 borrados era de **884 MB**, no 980 MB. El
+  espacio que se recupera de verdad puede variar.
+- **3B-0 CERRADO** con esta observación.
 
-| Id completo | Fecha (UTC) | Tamaño / solo en él | Relevancia histórica | Justificación |
-|---|---|---|---|---|
-| `e332ea9c-c9a0-468f-a617-f1d59e559f78` | 25-oct-2026 13:24 | 244 MB / 134 MB | El más antiguo de los que quedan. Estado de demostración del 25-oct por la mañana, antes de la migración 121 (deducido por la hora) | Lo cubren estados posteriores del mismo día que se conservan (`3a495c4c` y `d1f4bde4`). Sin clientes reales en octubre. #341 no lo necesita (usa #4 y #5) |
-| `1a84b873-fe4f-4d48-9063-5ba4a4c73990` | 25-oct-2026 14:24 | 244 MB / 134 MB | Una hora después del anterior; antes de la migración 122 (deducido) | Mismos motivos. Es un estado intermedio de una misma tanda de migraciones de demostración |
+### 1.7 Respaldos previstos por etapa (sin espera obligatoria)
 
-- **Se liberan** unos 268 MB exclusivos.
-- **Se conservan:** los 3 respaldos previos a migraciones de diciembre (`123b07ad`, `cbf3105c` y `8abc02f5`); #4 y #5 para
-  #341; y `3a495c4c` y `d1f4bde4` como el estado de octubre más reciente anterior a #4 y #5.
-- **Lo deducido:** a qué migración precede cada uno se deduce de la hora; el contenido no se ha leído. Para decidir no
-  depende de eso: ambos son de demostración y anteriores a otros que se conservan.
-- **Alternativa descartada:** `8abc02f5` (rotación R1; su sucesor está verificado). Se reserva para crear el respaldo
-  previo al paso 4 sin perder huecos.
+| Momento | Respaldos | Huecos | Cómo |
+|---|---|---|---|
+| Hoy (3B-0 cerrado) | 6 | 4 | — |
+| 3B-4 | 7 | 3 | Respaldo nuevo |
+| Paso 4 (210) | 8 | 2 | «Antes de 210» |
+| Paso 5 (200) | 9 → 8 | 2 | «Antes de 200» precedido de R1 (borrar `8abc02f5`, autorización por id) o R2 (`cbf3105c` caduca el 12-ene) |
+
+Objetivo permanente: **≥ 2 huecos.** Se cumple en todas las etapas.
+
+### 1.8 Inventario de `etnara-tmp-pgdump-respaldo` (solo lectura, 15-dic)
+
+- **Ubicación:** proyecto de producción `hopeful-education`, entorno production. Id `d54232b1-cc7f-42e6-af19-40f9fbcb768b`.
+- **Finalidad, deducida de su configuración:** volcado lógico cifrado y único (`pg_dump` + GPG) de la base de producción
+  al bucket de respaldos, con verificación previa y posterior. Al arrancar comprueba el SHA-256 de
+  `ops/backup/pgdump_cifrado.sh` (`fe2ebf54…84a5`) y de `verificar_respaldos_previos.sh` (`f20456e2…b0b`), que coinciden
+  con los del repositorio. Es el mismo procedimiento de backup-recovery-rollforward §8.5–8.7.
+- **Estado:**
+  - **Nunca se ha desplegado**: sin imagen, sin dominio, reinicio NEVER, 2 vCPU / 2 GB, región `ams`.
+  - **2 cambios pendientes**, los dos añadiendo `BACKUP_GPG_PASSPHRASE`.
+  - 9 variables definidas (solo nombres; no se leyeron valores).
+- **Coste:** ≈ $0, porque no tiene ejecución ni volumen.
+- **Documentación:** **ninguna** de esta instancia. Las del 7-dic (`800fd57f`, `27deb519`, `e37ecffc`) constan como
+  eliminadas o pendientes de eliminar.
+- **Instrucción (GPT):** no aplicar sus cambios pendientes, no desplegarlo, no eliminarlo y no leer sus secretos.
+  Abierto como **INV-PGDUMP-1**.
 
 ## 2. 3B-1 · R-07 (backend)
 
@@ -187,7 +215,7 @@ El cuerpo del reintento es idéntico, porque es el mismo código.
 | `2xx` con id | Enviado | Reserva confirmada. `200` |
 | `400`, `401`, `403`, `422` | Rechazo definitivo; no se envió | Se libera la reserva (condicional al hash). `503 MFA_EMAIL_UNAVAILABLE`; el registro dice `SEND_REJECTED`, sin dirección |
 | `429` | No procesado | Se libera la reserva. `503` con espera |
-| `409` (clave en curso o reutilizada) | Hay otro envío con la misma clave | Se trata como **ambiguo** |
+| `409` | Depende del tipo (ver §2.2 quater) | `concurrent_idempotent_requests` → ambiguo; `invalid_idempotent_request` → error de programación, sin reintento |
 | `5xx`, tiempo agotado (10 s), conexión cortada | **Ambiguo:** puede haberse enviado | **No** se libera la reserva. **Un** reintento inmediato con la **misma clave** y el mismo cuerpo. Si responde `2xx`, enviado; si no, `200` con `emailDelivery: "unconfirmed"`, y la pantalla dice «Si no llega en 1 minuto, pide otro código» |
 
 **Recuperación de operaciones pendientes.** No hace falta ningún proceso en segundo plano ni una tabla nueva, así que
@@ -206,6 +234,80 @@ tampoco una migración. Lo pendiente se recupera **cuando la persona vuelve a pe
   y la clave `mfa-notice/<user_id>/<tipo>/<marca de tiempo del cambio>`.
 - **Recuperación de contraseña e invitaciones:** tiempo límite y clave derivada del hash del token, sin cambiar su lógica.
 
+### 2.2 ter IC-1: los códigos de recuperación no se pierden si falla el correo (obligatorio)
+
+**Regresión detectada por DUET.** Hoy, al **cambiar la aplicación de autenticación**, `startReplacementFromChallenge`
+marca el código de recuperación como usado y envía el correo dentro de la misma transacción. Si el correo falla, todo se
+revierte y el código sigue valiendo. Con R-07 el envío pasa a hacerse después del `COMMIT`, así que un fallo de Resend
+dejaría el código **gastado sin cambio de aplicación**. No se acepta como riesgo residual.
+
+**Corrección, sin migración:**
+
+- **Inicio** (`/auth/mfa/replace/start`): se **comprueba** el código de recuperación (los fallos cuentan para el bloqueo)
+  **sin marcarlo usado**. El reto suma un intento, como ahora.
+- **Confirmación** (`/auth/mfa/replace/confirm`): pasa a exigir también `recoveryCode`. Dentro de una sola transacción,
+  con `FOR UPDATE`:
+  - se marca usado de forma condicional (`used_at IS NULL`);
+  - después se validan el código del correo y el de la nueva aplicación;
+  - después se emiten los códigos nuevos;
+  - y se revocan las sesiones.
+  
+  Si falla cualquier paso, se revierte todo y el código sigue sin usar.
+- **Uso único:** dos confirmaciones simultáneas con el mismo código → una gana y la otra recibe `MFA_CODE_INVALID`. Un
+  código ya usado nunca sirve para empezar ni para confirmar.
+- **Pantalla:** conserva el código introducido al empezar y lo reenvía al confirmar (3B-2). Hoy no hay impacto, porque
+  sin `MFA_ENCRYPTION_KEY` el flujo responde `503`.
+
+**Pruebas nuevas (antes de pedir la fusión):**
+
+| Prueba | Qué comprueba |
+|---|---|
+| M37 | Resend falla de forma definitiva al empezar el cambio → código **sin usar**; un nuevo inicio con el mismo código funciona |
+| M38 | Respuesta ambigua al empezar → código sin usar; reintento con la misma clave de idempotencia |
+| M39 | Proceso interrumpido después del `COMMIT` del inicio → código sin usar; a los 60 s, reinicio limpio |
+| M40 | Dos confirmaciones simultáneas con el mismo código → exactamente 1 éxito, la otra `MFA_CODE_INVALID`; 1 juego nuevo de códigos |
+| M41 | Confirmación con código del correo o de la aplicación incorrecto → código de recuperación sigue sin usar |
+| M42 | Código ya usado → rechazado al empezar y al confirmar |
+
+**Control negativo:** volver a marcarlo usado al empezar hace fallar M37 y M39.
+
+### 2.2 quater Resend: garantías y límites documentados (comprobado el 14-dic)
+
+Según su documentación:
+
+- **Retención:** las claves se guardan 24 horas.
+- **Formato:** de 1 a 256 caracteres; fuera de ese rango responde `400 invalid_idempotency_key`.
+- **Misma clave y mismo contenido:** devuelve la respuesta original, con el id del correo, sin reenviar.
+- **Ámbito:** sirve en el envío simple y por lotes.
+
+| `409` | Significado | Tratamiento en R-07 |
+|---|---|---|
+| `concurrent_idempotent_requests` | Hay otra petición con la misma clave en curso | **Ambiguo:** no se libera la reserva; se puede reintentar más tarde |
+| `invalid_idempotent_request` | Misma clave con otro contenido | **Error de programación:** no se reintenta; se registra `IDEMPOTENCY_MISMATCH` sin datos; la reserva se trata como «enviada sin confirmar» (el código es el mismo, porque la clave sale de su hash) |
+
+**Límites:**
+
+- No documenta si guarda las respuestas de error, así que **no se da por hecho**: tras un `5xx`, el reintento puede
+  enviar.
+- Pasadas 24 horas la clave deja de proteger; los códigos caducan antes, a los 10 minutos.
+- Ninguna garantía cubre la entrega al buzón, solo la aceptación del envío (por eso existe E2).
+
+### 2.2 quinquies Caducidades alineadas (sin debilitar controles)
+
+Hoy el reto de inicio de sesión dura 5 minutos, el código del correo 10 y la inscripción pendiente 15. Quien espera el
+correo puede perder el reto antes de usar un código todavía válido.
+
+| Ventana | Hoy | Propuesta |
+|---|---|---|
+| Reto de verificación (`verify`, solo código de la aplicación) | 5 min | **5 min**, sin cambio |
+| Reto de inscripción o de cambio de aplicación (`enroll` o cambio) | 5 min | **10 min**, con el mismo máximo de 5 intentos |
+| Código del correo | 10 min | **10 min** |
+| Inscripción pendiente (secreto nuevo) | 15 min | **10 min** |
+| Reenvío del correo | 60 s | 60 s |
+
+**Regla:** ninguna ventana dependiente dura más que la que la contiene. **Pruebas:** M43 (reto de inscripción
+utilizable a los 9 min y caducado a los 10 min y 1 s) y M44 (secreto pendiente caducado a los 10 min).
+
 ### 2.3 Pruebas nuevas en `verifyMfaLogin`, con control negativo
 
 | ID | Caso | Esperado |
@@ -223,7 +325,7 @@ tampoco una migración. Lo pendiente se recupera **cuando la persona vuelve a pe
 | M33 | Tiempo agotado en los dos intentos | `200` con `emailDelivery: "unconfirmed"`; reserva **no** liberada; nueva petición en menos de 60 s → sin código nuevo y mismo envío con la misma clave |
 | M34 | `429`, y luego `422` | Reserva liberada; `503`; reintento inmediato permitido |
 | M35 | Proceso interrumpido entre el `COMMIT` y el envío (simulado) | La reserva queda; a los 60 s una petición nueva genera código y clave nuevos; solo un hash válido |
-| M36 | `409` de clave en curso | Se trata como ambiguo; ningún correo adicional |
+| M36 | `409 concurrent_idempotent_requests`, y aparte `409 invalid_idempotent_request` | El primero es ambiguo, sin correo adicional; el segundo no se reintenta y se registra `IDEMPOTENCY_MISMATCH` |
 
 - **Control negativo:** devolver el envío dentro de la transacción hace fallar M23; quitar el `WHERE email_code_hash` de
   la liberación hace fallar M29; quitar la clave de idempotencia hace fallar M32.
@@ -281,8 +383,32 @@ Hasta ahora solo consta que **Resend aceptó** el correo (14-dic 15:13:30 UTC). 
 
 ## 5. 3B-4 y 3B-5 · Respaldo y clave
 
-- **3B-4:** respaldo «Antes de activar el segundo factor», con coste incremental. Necesita espacio (3B-0 o una
-  excepción) y la aprobación de Rafa.
+- **3B-4:** respaldo de volumen «Antes de 3B segundo factor (#345)», el **primero** del orden definitivo, antes de
+  cualquier código o clave. Captura el estado sin ningún secreto de MFA. Como no hay inscripciones ni datos nuevos, se
+  aplica el nivel **medio** del protocolo del 8-dic: PITR + respaldo de volumen verificado.
+  - **Hueco:** 6 → 7 de 10 (quedan 3 libres).
+  - **Coste estimado:** Railway cobra solo el tamaño incremental, a la misma tarifa que los volúmenes, $0,15 por GB y
+    mes. Los últimos respaldos ocupan entre 156 y 160 MB exclusivos: unos **$0,02–0,03 al mes**. Peor caso (1,1 GB
+    entero): unos **$0,17 al mes**. Mientras se conserve.
+  - **Verificación previa** (solo lectura):
+    1. 6 respaldos con los mismos ids;
+    2. PITR activo;
+    3. `c4557feb` y `15e316ec` intactos;
+    4. ningún cambio pendiente en la base;
+    5. despliegue del backend en `b429367` en estado SUCCESS.
+    
+    Si algo no coincide, me detengo.
+  - **Creación:** la hago yo con un único `create-service-backup` y ese nombre exacto. Sin despliegue, variables ni
+    migraciones.
+  - **Verificación posterior:**
+    1. 7 respaldos;
+    2. el nuevo aparece con su nombre, fecha, tamaño y «kept until deleted»;
+    3. los 6 anteriores siguen con los mismos ids;
+    4. PITR activo;
+    5. se anota la hora UTC exacta como punto de restauración alternativo.
+    
+    No se restaura nada; la restauración aislada queda para el nivel alto, que no aplica.
+  - **Fuera de alcance:** volcado lógico cifrado. Usaría `etnara-tmp-pgdump-respaldo`, que no se toca (INV-PGDUMP-1).
 - **3B-5:** `MFA_ENCRYPTION_KEY`, según PASO-3-PAQUETE §4:
   - se genera en el teléfono con una página local, como las claves VAPID;
   - dos copias: la variable de Railway y el gestor de contraseñas;
@@ -312,23 +438,55 @@ Hasta ahora solo consta que **Resend aceptó** el correo (14-dic 15:13:30 UTC). 
 Al terminar, ETNARA queda en: segundo factor disponible y voluntario, una sola cuenta inscrita y nadie obligado. **La
 puerta a 3C queda abierta, sin cruzarla.**
 
-## 7. Autorizaciones que Rafa tendría que dar (en orden)
+## 7. Orden definitivo, autorizaciones y dependencias (GPT, 14-dic)
 
-1. 3B-0: aprobar la política y **qué respaldos borrar** (por id, de la tabla de §1.1), o mantener la excepción.
-2. 3B-1: implementar R-07 → revisión → D-11.
-3. 3B-2: implementar la pantalla → revisión → D-11.
-4. 3B-3: E1a, E1b, E1c y E2.
-5. 3B-4: respaldo, con su coste.
-6. 3B-5: crear la variable `MFA_ENCRYPTION_KEY`.
-7. 3B-6: inscripción voluntaria de su cuenta.
+**Orden de ejecución obligatorio:** 3B-0 ✅ → **3B-4** → 3B-1 → 3B-3 → 3B-5 → 3B-2 → 3B-6.
 
-Después, por separado, 3C: `MFA_ENFORCEMENT=on`, con aviso a las 9 cuentas de K4 y la repetición de K4b.
+| Etapa | Qué es | Requiere, antes de empezar |
+|---|---|---|
+| 3B-0 | Respaldos (D-10) | **Cerrado** (con D10-INC-1) |
+| 3B-4 | Respaldo de volumen (§5) | Autorización y coste (≈ $0,02–0,17 al mes) |
+| 3B-1 | R-07 + IC-1 + IC-3 (backend) + caducidades → revisión → D-11 | 3B-4 verificado |
+| 3B-3 | E1a, E1b, E1c y E2 con el backend nuevo | 3B-1 desplegado y verificado |
+| 3B-5 | `MFA_ENCRYPTION_KEY` (+ lista de IC-3) | 3B-1 y 3B-3 superados; 3B-4 vigente |
+| 3B-2 | Pantalla (frontend), restringida por IC-3 | 3B-5: la pantalla debe ver `available: true` |
+| 3B-6 | Inscripción voluntaria de Rafa (E3 y E4) | 3B-2, 3B-3 y 3B-5 |
 
-Las siete autorizaciones son **independientes**: aprobar una no implica ninguna de las demás, y cada una puede
-denegarse o aplazarse sin bloquear las que no dependen de ella. Dependencias:
+Las siete autorizaciones son **independientes**: aprobar una no implica las demás. La **ejecución** sí sigue el orden
+de la tabla. Después, por separado, 3C: `MFA_ENFORCEMENT=on`, con aviso a las 9 cuentas de K4 y K4b. **B-004 sigue
+abierto hasta 3C, y REC-PASO2-1 hasta validar el proceso completo de recuperación.**
 
-- 3B-5 necesita 3B-1 (R-07) y 3B-4 (respaldo);
-- 3B-6 necesita 3B-2, 3B-3 y 3B-5.
+### 7.1 IC-3: inscripción limitada a la cuenta de Rafa durante 3B
+
+- **Backend:** nueva variable `MFA_PILOT_USER_IDS` (lista de ids). Vacía o ausente → nadie puede **iniciar** una
+  inscripción voluntaria (`403 MFA_ENROLLMENT_NOT_OPEN`), aunque haya clave: falla cerrada. Se comprueba en
+  `/me/mfa/enroll/start` y `/confirm`. No afecta a la verificación, la desactivación ni el cambio de aplicación de
+  cuentas ya inscritas. Con `MFA_ENFORCEMENT=off`, la inscripción forzada al iniciar sesión no se produce.
+- **Frontend:** `GET /me/mfa` añade `enrollmentOpen`. La pantalla solo ofrece «Activar» si es `true`; para el resto,
+  incluidas agencias, cuidadores y familiares, no aparece la entrada.
+- **Valor:** el id de la cuenta de Rafa, que se define en 3B-5 junto con la clave, en un solo redespliegue. No es un
+  secreto, pero no se escribe en el repositorio ni en los registros.
+- **Pruebas:**
+  - M45: un usuario fuera de la lista recibe `403` y la base no cambia.
+  - M46: un usuario de la lista se inscribe.
+  - M47: con la lista vacía, nadie puede inscribirse.
+  - M48: `enrollmentOpen` refleja la lista.
+
+### 7.2 Observaciones adicionales de DUET incorporadas
+
+| Observación | Dónde se resuelve | Requisito |
+|---|---|---|
+| Caducidades alineadas | 3B-1 | §2.2 quinquies (M43–M44) |
+| Dependencias obligatorias entre etapas | — | Tabla de §7 |
+| Regresión de los correos afectados | 3B-1 | Pruebas existentes de restablecimiento de contraseña, invitaciones y avisos de MFA en verde, más tiempo límite e idempotencia por tipo |
+| Revocación de sesiones al recuperar la contraseña | 3B-3 (E1b) | Tras restablecerla, las sesiones anteriores devuelven `401`; se comprueba con una sesión abierta en otro dispositivo |
+| Entrega en Gmail, Outlook y dominio corporativo | 3B-3 (E1a) | Un envío real a cada tipo de buzón que tengan las 9 cuentas de K4. Se registra recibido, bandeja y tiempo, sin direcciones |
+| Recuperar la contraseña no elimina MFA | 3B-6 (E4) | Después de restablecerla, `GET /me/mfa` sigue `enabled: true` y el inicio de sesión pide el código |
+| Rol de la consola Data de Railway | Antes de 3B-6 | Una consulta `SELECT current_user, rolsuper, rolbypassrls` revisada; se anota el resultado |
+| Recuperación administrativa | 3B-6 | Procedimiento de docs/security/mfa-b004-second-factor.md validado en papel con la cuenta de Rafa. Sin ejecutar nada en producción salvo autorización |
+| Custodia separada de los códigos de recuperación | 3B-6 | Los 10 códigos se guardan fuera del teléfono que tiene la aplicación (en el gestor de contraseñas, en otra entrada distinta de la clave) |
+| Reversión segura antes de retirar la clave | 3B-5 | Solo se retira la clave si `user_mfa` tiene 0 filas con `enabled_at` (consulta revisada). Si hay alguna, primero se desactiva cada una |
+| Commit esperado antes de cada despliegue | 3B-1 y 3B-2 | El merge va fijado al sha aprobado; Railway o Pages deben mostrar ese mismo sha antes de verificar |
 
 ## 8. Dictamen de los auditores
 
@@ -336,5 +494,17 @@ denegarse o aplazarse sin bloquear las que no dependen de ella. Dependencias:
 - **GPT sobre este paquete ajustado** (14-dic, 19:55 AST): favorable con condiciones. Resueltas en §1.2–1.4 (alternativa
   conservadora), §2.2 bis (ambigüedad, duplicados e interrupciones) y §4 (REC-PASO2-1 abierto).
 - **Auditor B (DUET):** conformidad final del paso 3A **emitida** (PASO-3A-EVIDENCIA §8.6).
-- **Revisión independiente de DUET sobre este paquete:** **solicitada** a través de Rafa, solo sobre este documento, sin
-  repetir pruebas de 3A. Se incorpora aquí cuando llegue.
+- **DUET:** revisión independiente **terminada** (INFORME-PASO-3B-REVISION-CONSOLIDADO, PASO-3B-REVISION-A y
+  PASO-3B-REVISION-B). No queda pendiente ninguna otra auditoría documental.
+- **GPT (14-dic, 20:14 y 20:17 AST):** FAVORABLE CON CONDICIONES.
+  - **IC-1:** obligatorio (§2.2 ter).
+  - **IC-2:** borrados y verificación (§1.6–1.7).
+  - **IC-3:** §7.1.
+  - **Observaciones adicionales:** §7.2.
+  - **Orden de ejecución:** §7.
+  - **Diseño de IC-1:** favorable, condicionado a mantener la seguridad, el uso único y la coherencia; las pruebas
+    van antes de pedir la fusión.
+  - **Resend:** §2.2 quater.
+  - **Caducidades:** §2.2 quinquies.
+  - **D10-INC-1:** aceptado.
+  - **INV-PGDUMP-1:** registrar sin tocar.

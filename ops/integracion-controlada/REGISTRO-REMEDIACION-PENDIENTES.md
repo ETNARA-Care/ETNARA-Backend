@@ -26,3 +26,9 @@ cuando lo hay.
 | B-004 | Segundo factor para cuentas privilegiadas | **Abierto** hasta validar 3C (GPT, 14-dic). Desplegado e inactivo (3A); la inscripción voluntaria va antes de la obligatoria, opción (ii) | 3B (siete autorizaciones) y 3C | PASO-3B-PAQUETE-EJECUCION |
 
 | 3B-0 | Respaldos: borrados 70f04c86, 6bd293e7 y 1503efd7 (por Rafa, 14-dic) | **Cerrado** 14-dic | Quedan 9 de 10 (1 hueco; objetivo ≥ 2). PITR activo. #4 y #5 de #341 intactos. Política R1–R3, borrados futuros por id |
+| D10-INC-1 | Borrado no contemplado de `3a495c4c` (25-oct 17:14 UTC) durante la segunda fase de D-10 | **Aceptado** por Rafa (14-dic, 20:17) | Irreversible; contenido no verificado; causa sin atribuir. Quedan 6 respaldos, que se conservan |
+| D10-FASE2 | Borrados autorizados de `e332ea9c` y `1a84b873` | Hecho | 6 de 10; PITR activo; #341 intacto. Estimación original corregida: 884 MB (DUET), no 980 |
+| INV-PGDUMP-1 | `etnara-tmp-pgdump-respaldo` (`d54232b1`) en el proyecto de producción, sin documentar, nunca desplegado, con 2 cambios pendientes | **Abierto** | No aplicar, desplegar, eliminar ni leer secretos. Coste ≈ $0 |
+| IC-1 | Pérdida de un código de recuperación si falla Resend al cambiar de aplicación (regresión de R-07) | Diseño favorable | Corrección obligatoria en 3B-1; pruebas M37–M42 antes de pedir la fusión |
+| IC-3 | Inscripción solo para la cuenta de Rafa durante 3B | Diseño | Backend y frontend; M45–M48 |
+| TTL-1 | Caducidades de 5, 10 y 15 minutos descuadradas | Diseño | §2.2 quinquies |
