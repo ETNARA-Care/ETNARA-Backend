@@ -950,6 +950,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 198 caregiver_legal_document_versions
 
+      - name: PostgreSQL 212 ETNARA Network N5A administrative audit (Central-only; SECURITY DEFINER with fixed search_path; no table or sequence access for app_runtime; reason and server result for every offer action, nothing recorded when rejected or failing; mandatory reason when upholding or dismissing reports, batch decisions, marked transition without reason; settings before/after with optimistic concurrency; closedReason and accepted counts; offer by id beyond the 200 most recent; four-source audit with a stable cursor, no duplicates or omissions, never reporters or caregiver-originated events; reasons without contact data; append-only against UPDATE, DELETE and TRUNCATE also for the owner; real concurrency; ordinary rollback keeps evidence and its protection; re-apply preserves the accumulated audit)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAudit212.ts
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
