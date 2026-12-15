@@ -1,5 +1,35 @@
 # ETNARA Agent State
 
+## 2026-12-14 (21:21 →) — N5A · auditoría administrativa de ETNARA Network (rama claude/n5a-network-auditoria, apilada sobre N1 84aeac1)
+
+- Autorizado por Rafa (21:21): implementar N5A y N5A+ (A1, A2, A3, A8, A9 y A10) en rama aislada, con PostgreSQL 18 local, datos ficticios y PR en borrador.
+- Límites de la autorización: N1 sigue congelado (198 sin tocar). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. El despliegue depende del Issue #349.
+- Numeración: reserva de 212–214 registrada en el PR de documentación #351.
+- Commits:
+  - **4d5f448, fase 1 (migración 212):**
+    - registro `network_admin_decisions` de solo adición, con triggers contra UPDATE, DELETE y TRUNCATE (también para el dueño de las tablas), RLS forzada y sin permisos para app_runtime;
+    - funciones `_v2` que envuelven a las de 198 en la misma transacción, con motivo de 10–300 caracteres sin datos de contacto, salud ni nombres de cuidadoras registradas en la plataforma (no solo de quienes reportaron, para que el rechazo no revele quién reportó);
+    - funciones `_legacy` solo para la transición;
+    - lecturas `offers_v2` (A9), `offer` (A10), `reports_v2` y `audit` (A3, cuatro fuentes con cursor exacto al microsegundo, sin eventos de cuidadoras ni de quien reportó);
+    - motivo y bloque en `network_offer_reports`, inalterables y sin borrado;
+    - verificador 36/36.
+  - **6603e06, fase 2 (migración 213):**
+    - retira el permiso de las funciones de decisión de 198 y de las `_legacy`;
+    - trigger que exige motivo y trigger diferido en `network_events` que exige el registro de cada decisión de Central (misma transacción, actor, tipo y oferta, y nunca más eventos que decisiones);
+    - rutas con motivo y versión obligatorios; sin código de transición;
+    - verificador 11/11. El verificador de N1 se adaptó: ahora envía motivo y versión.
+- Pruebas:
+  - 212: 36/36 en fase 1 y en fase 2. 213: 11/11.
+  - N1 (`verifyNetworkOffers198`): 67/67 en las dos fases. Tiene un fallo intermitente PREEXISTENTE (`users_phone_key`, teléfonos ficticios aleatorios repetidos), que también aparece en N1 sin cambios (1 de cada 6 ejecuciones); no se corrigió porque N1 está congelado.
+  - `npm test`: 1080/1080.
+  - Reversión ordinaria y reaplicación con la misma huella de la evidencia; concurrencia real; atomicidad ante un fallo forzado.
+- Revisión independiente R2: APROBADO CON OBSERVACIONES (2 importantes y 5 menores), corregidas. La primera verificación de esas correcciones encontró 2 regresiones importantes y 1 menor (cursor rechazado por la ruta; rechazo de nombres que delataba a quien reportó; trigger diferido sin oferta ni conteo), corregidas con prueba: paginación completa con límite 1 y nombre de una cuidadora ajena. La paginación con límite 1 detectó además que las claves de identidad (`:V`/`:R`) también se rechazaban; corregido.
+- Riesgos residuales:
+  - (a) Un superusuario puede desactivar triggers. No es una vía operativa; se propone una alerta en N5E.
+  - (b) El cursor no muestra filas confirmadas más tarde con un instante anterior (transacciones largas) ni retenciones por reportes de hoy (ordenadas a medianoche) a quien ya está paginando: aparecen al recargar desde el principio.
+  - (c) Un nombre que nadie registró en un motivo no se puede detectar: la interfaz lo advierte y oculta lo que detecta.
+- Siguiente paso: la decisión de Rafa. No empezar N5B, N5C, N5D ni N5E sin autorización.
+
 ## 2026-12-13 — 211 · la limpieza de Web Push vuelve a funcionar (rama claude/push-limpieza-motivo, PR en borrador)
 
 - Autorizado por Rafa (13-dic): PR en borrador con migración, regresión y separación de los mensajes de error. Sin merge, despliegue, consultas a producción ni cambios de infraestructura.
