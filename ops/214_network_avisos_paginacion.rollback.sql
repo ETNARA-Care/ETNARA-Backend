@@ -50,8 +50,8 @@ BEGIN
   END IF;
   RETURN v;
 END $$;
-DROP FUNCTION IF EXISTS public.app_network_reason_person_word(text);
-DROP FUNCTION IF EXISTS public.app_network_reason_common_words();
+DROP FUNCTION IF EXISTS public.app_network_reason_proper_name(text);
+DROP FUNCTION IF EXISTS public.app_network_reason_allowed_capitals();
 DROP FUNCTION IF EXISTS public.app_network_name_norm(text);
 REVOKE ALL ON FUNCTION public.app_network_admin_reason(text, uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.app_network_admin_reason(text, uuid, uuid) FROM app_runtime;

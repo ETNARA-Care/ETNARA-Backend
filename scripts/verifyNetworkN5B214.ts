@@ -161,7 +161,7 @@ async function main() {
     "public.app_platform_network_audit_v2(uuid,uuid,text[],timestamptz,timestamptz,timestamptz,timestamptz,integer,text,integer)",
     "public.app_platform_network_audit_count(uuid,uuid,text[],timestamptz,timestamptz,timestamptz,timestamptz,integer,text)"];
   const internal = ["public.app_network_identity_expiry_tick_at(timestamptz)", "public.app_network_audit_rows(uuid,uuid,text[],timestamptz)",
-    "public.app_network_reason_person_word(text)", "public.app_network_admin_reason(text,uuid,uuid)",
+    "public.app_network_reason_proper_name(text)", "public.app_network_admin_reason(text,uuid,uuid)",
     "public.app_platform_network_offer_action(uuid,text,text)", "public.app_platform_network_review_report(uuid,text)",
     "public.app_platform_network_review_report_legacy(uuid,text)", "public.app_platform_network_set_settings_legacy(integer,integer,integer)"];
   const pubOk = await Promise.all(pub.map(can)), intOk = await Promise.all(internal.map(can));
@@ -169,14 +169,14 @@ async function main() {
   const secdef = (await q<{ n: string }>(`SELECT count(*) n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname='public'
       AND p.proname IN ('app_platform_network_offer_action_v3','app_platform_network_review_report_v3','app_platform_network_set_settings_v3','app_platform_network_offers_page',
         'app_platform_network_reports_page','app_network_identity_expiry_tick','app_network_identity_expiry_tick_at','app_platform_network_identity_expiring',
-        'app_network_audit_rows','app_platform_network_audit_v2','app_platform_network_audit_count','app_network_reason_person_word','app_network_admin_reason')
+        'app_network_audit_rows','app_platform_network_audit_v2','app_platform_network_audit_count','app_network_admin_reason')
       AND p.prosecdef AND 'search_path=pg_catalog, public' = ANY (p.proconfig)`)).rows[0].n;
   const rls = (await q<{ r: boolean; f: boolean }>(`SELECT relrowsecurity r, relforcerowsecurity f FROM pg_class WHERE oid = 'public.network_identity_expiry_alerts'::regclass`)).rows[0];
   const rtTable = await err(() => rt.query(`SELECT * FROM network_identity_expiry_alerts`));
   const rtTick = await err(() => asUser(central.id, `SELECT app_network_identity_expiry_tick_at(now())`, [], "", true));
   const rtDirect = await err(() => asUser(central.id, `SELECT app_platform_network_offer_action($1,'PAUSE',$2)`, [randomUUID(), R], "", true));
   check("B0. Permisos: app_runtime solo ejecuta las funciones públicas de N5B; nada interno, ninguna tabla; SECURITY DEFINER con search_path fijo; RLS forzada; la fase 2 sigue cerrada",
-    pubOk.every(Boolean) && !intOk.some(Boolean) && tableGrants === 0 && secdef === "13" && rls.r && rls.f
+    pubOk.every(Boolean) && !intOk.some(Boolean) && tableGrants === 0 && secdef === "12" && rls.r && rls.f
       && rtTable.includes("permission denied") && rtTick.includes("permission denied") && rtDirect.includes("permission denied"),
     { pubOk, intOk, tableGrants, secdef, rls, rtTable, rtTick, rtDirect });
   const caps = (await call("GET", "/platform/network/settings", tC)).body.capabilities;
@@ -197,7 +197,7 @@ async function main() {
   const st1 = (await st(o1)).status;
   check("B1a. Categoría no admitida para la acción, OTRO sin nota, nota de más de 200, motivo y categoría juntos, nota con teléfono o nombre: rechazo sin registro ni cambio",
     bad1.status === 400 && bad1.body.error === "NETWORK_REASON_CODE_INVALID" && bad2.body.error === "REASON_REQUIRED" && bad3.body.error === "REASON_REQUIRED"
-      && bad4.body.error === "REASON_REQUIRED" && bad5.status === 422 && bad6.status === 422 && bad6.body.category === "PERSON" && bad6.body.word === "Zuleika"
+      && bad4.body.error === "REASON_REQUIRED" && bad5.status === 422 && bad6.status === 422 && bad6.body.category === "NAME" && bad6.body.word === "Zuleika"
       && bad7.body.error === "NETWORK_REASON_CODE_INVALID" && (await nDec()) === n0 && st1 === "PUBLISHED",
     [bad1.body, bad2.body, bad3.body, bad4.body, bad5.body, bad6.body, bad7.body, st1]);
   const okP = await call("POST", `/platform/network/offers/${o1}/action`, tC, { action: "PAUSE", reasonCode: "PAGO_ENGANOSO" });
@@ -224,41 +224,50 @@ async function main() {
   const o3 = await publish(A, tA, { title: "Oferta de nombres" });
   const fp1 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "PAUSE", reason: "Retirada del mercado por pago engañoso" });
   const fp2 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "RESUME", reason: "Revisado: en el mercado laboral no hay problema" });
-  // Revisión R2 de N5B (I-2): apellidos que no son palabras, inicio de frase, par invertido o con guion, acentos, nota de _v3.
+  // Cierre de N5B (condición 1): la respuesta NO depende de quién está registrado (cuidadoras ni residentes).
   const o3b = await publish(A, tA, { title: "Oferta de nombres (2)" });
-  const strict = [];
-  for (const reason of ["Revisado. Ortiz dijo que el pago era otro", "Hablé con la señora ortiz sobre el pago", "Lo confirmó mercado rosa por escrito",
-                        "Lo confirmó rosa-mercado por escrito", "Mercado confirmó el pago engañoso", "Llamé a nuñez para aclarar el pago", "Llamé a Ángel para aclarar"])
-    strict.push(await call("POST", `/platform/network/offers/${o3b}/action`, tC, { action: "PAUSE", reason }));
-  const v3note = await call("POST", `/platform/network/offers/${o3b}/action`, tC, { action: "PAUSE", reasonCode: "OTRO", reasonNote: "Rosa llamó para aclarar el pago" });
+  await q(`INSERT INTO care_recipients (organization_id, first_name, last_name) VALUES ($1, 'Carmen', 'Residenta')`, [A]);
+  const probe = async (reason: string) => call("POST", `/platform/network/offers/${o3b}/action`, tC, { action: "PAUSE", reason });
+  const strict = [await probe("Hablé con Zuleika sobre el pago"), await probe("Hablé con Xiomarelys sobre el pago"),       // registrada / inventada
+                  await probe("Lo dijo Carmen Residenta por escrito"), await probe("Lo dijo Carmen Inventada por escrito"),  // residente / inventada
+                  await probe("Lo dijo Juan por escrito")];
+  const v3note = await call("POST", `/platform/network/offers/${o3b}/action`, tC, { action: "PAUSE", reasonCode: "OTRO", reasonNote: "Llamó Zuleika para aclarar" });
   const stillPub = (await st(o3b)).status;
   const nm1 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "PAUSE", reason: "Hablé con Rosa y confirmó el pago" });
   const nm2 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "PAUSE", reason: "Hablé con rosa mercado y confirmó el pago" });
   // Quien reportó (cgs[0] y cgs[1], «ana/bea Ficticia») frente a una cuidadora ajena: misma respuesta (solo cambia la palabra).
   for (const i of [2]) await call("POST", `/me/network/offers/${o3}/flags`, tCg[i], { reason: "OTHER" });
   const rep3 = (await call("GET", `/platform/network/flags?status=PENDING&offerId=${o3}`, tC)).body.items as Json[];
-  const nmReporter = await call("POST", `/platform/network/flags/${rep3[0].id}/review`, tC, { decision: "DISMISSED", reason: "Consulté con cora ficticia el caso" });
-  const nmOther = await call("POST", `/platform/network/flags/${rep3[0].id}/review`, tC, { decision: "DISMISSED", reason: "Consulté con zuleika lejana el caso" });
-  check("B2b. Revisión R2: apellido que no es palabra (también al inicio de frase o en minúscula), par invertido o con guion, nombre corriente en mayúscula, acentos y la nota de _v3: rechazados sin cambio",
-    strict.every((r) => r.status === 422 && r.body.category === "PERSON") && strict[0].body.word === "Ortiz" && strict[2].body.word === "mercado rosa"
-      && strict[3].body.word === "rosa mercado" && strict[4].body.word === "Mercado" && strict[5].body.word === "nuñez" && strict[6].body.word === "Ángel"
-      && v3note.status === 422 && v3note.body.word === "Rosa" && stillPub === "PUBLISHED",
+  const nmReporter = await call("POST", `/platform/network/flags/${rep3[0].id}/review`, tC, { decision: "DISMISSED", reason: "Consulté con Cora Ficticia el caso" });
+  const nmOther = await call("POST", `/platform/network/flags/${rep3[0].id}/review`, tC, { decision: "DISMISSED", reason: "Consulté con Zuleika Lejana el caso" });
+  const shape = (r: { status: number; body: Json }) => `${r.status}:${r.body.error}:${r.body.category}`;
+  check("B2b. Sin oráculo del registro: un nombre registrado (cuidadora o residente) y uno inventado reciben exactamente la misma respuesta (NAME con la palabra escrita); la nota de _v3 también se filtra; nada cambia",
+    strict.every((r) => shape(r) === "422:NETWORK_REASON_NOT_ALLOWED:NAME") && shape(strict[0]) === shape(strict[1]) && shape(strict[2]) === shape(strict[3])
+      && strict[0].body.word === "Zuleika" && strict[1].body.word === "Xiomarelys" && strict[4].body.word === "Juan"
+      && v3note.status === 422 && v3note.body.category === "NAME" && stillPub === "PUBLISHED",
     [...strict.map((r) => r.body), v3note.body, stillPub]);
-  void ort; void nun;
-  check("B2. «mercado» corriente en minúscula ya no se rechaza; «Rosa» a media frase y «rosa mercado» sí; nombrar a quien reportó y a una ajena da la misma respuesta",
-    fp1.status === 200 && fp2.status === 200 && nm1.status === 422 && nm1.body.word === "Rosa" && nm2.status === 422 && nm2.body.word === "rosa mercado"
-      && nmReporter.status === 422 && nmOther.status === 422 && nmReporter.body.category === "PERSON" && nmOther.body.category === "PERSON"
+  const lowerReg = await call("POST", `/platform/network/offers/${o3b}/action`, tC, { action: "PAUSE", reason: "Revisado: según zuleika el pago era otro" });
+  const o3c = await publish(A, tA, { title: "Oferta de nombres (3)" });
+  const lowerInv = await call("POST", `/platform/network/offers/${o3c}/action`, tC, { action: "PAUSE", reason: "Revisado: según xiomarelys el pago era otro" });
+  const okPlaces = await call("POST", `/platform/network/offers/${o3c}/action`, tC, { action: "RESUME", reason: "Revisado en Diciembre: oferta en San Juan sin problemas" });
+  check("B2c. En minúscula, un nombre registrado y uno inventado también reciben la misma respuesta (límite documentado: ambos pasan); municipios y meses en mayúscula pasan",
+    lowerReg.status === 200 && lowerInv.status === 200 && okPlaces.status === 200, [lowerReg.body, lowerInv.body, okPlaces.body]);
+  void ort; void nun; void rosa;
+  check("B2. «mercado» no se rechaza; «Rosa» a media frase sí; en minúscula pasa (regla fija); nombrar a quien reportó y a una ajena da la misma respuesta",
+    fp1.status === 200 && fp2.status === 200 && nm1.status === 422 && nm1.body.word === "Rosa" && nm2.status === 200
+      && nmReporter.status === 422 && nmOther.status === 422 && nmReporter.body.category === "NAME" && nmOther.body.category === "NAME"
       && Object.keys(nmReporter.body).sort().join() === Object.keys(nmOther.body).sort().join(),
     [fp1.body, fp2.body, nm1.body, nm2.body, nmReporter.body, nmOther.body]);
   void rosa; void zul;
 
+  const oMix = await publish(A, tA, { title: "Oferta para la transacción mixta" });
   // --- B3 · fase 2 intacta ---------------------------------------------------------------------------------------------
   const mix = new pg.Client({ connectionString: adminUrl }); await mix.connect();
   let mixed = "OK";
   try {
     await mix.query("BEGIN");
     await mix.query(`SELECT set_config('app.current_user_id',$1,true), set_config('app.is_superadmin','true',true)`, [central.id]);
-    await mix.query(`SELECT app_platform_network_offer_action($1,'PAUSE','Pausa sin auditoría de prueba'), app_platform_network_offer_action_v3($2,'PAUSE','PAGO_ENGANOSO',NULL)`, [o3, o1]);
+    await mix.query(`SELECT app_platform_network_offer_action($1,'PAUSE','Pausa sin auditoría de prueba'), app_platform_network_offer_action_v3($2,'PAUSE','PAGO_ENGANOSO',NULL)`, [oMix, o1]);
     await mix.query("COMMIT");
   } catch (e) { mixed = (e as Error).message; await mix.query("ROLLBACK").catch(() => undefined); } finally { await mix.end(); }
   check("B3. Fase 2 intacta: una decisión de 198 sin auditar junto a una _v3 auditada de otra oferta se deshace entera",
@@ -280,7 +289,7 @@ async function main() {
   await q(`UPDATE organization_identity_verifications SET expires_on = '2027-02-10' WHERE id = $1`, [vE]);
   await call("POST", `/platform/organizations/${E}/network-identity/revoke`, tC, { reason: "Revocación de prueba para avisos" });
   const tickAt = async (iso: string) => (await q<{ o: Json }>(`SELECT app_network_identity_expiry_tick_at($1::timestamptz) o`, [iso])).rows[0].o;
-  const alerts = async (v: string) => (await q<{ threshold: string; pr_date: string }>(`SELECT threshold, to_char(pr_date,'YYYY-MM-DD') pr_date FROM network_identity_expiry_alerts WHERE verification_id = $1 ORDER BY created_at, threshold`, [v])).rows;
+  const alerts = async (v: string, audience = "CENTRAL") => (await q<{ threshold: string; pr_date: string }>(`SELECT threshold, to_char(pr_date,'YYYY-MM-DD') pr_date FROM network_identity_expiry_alerts WHERE verification_id = $1 AND audience = $2 ORDER BY created_at, threshold`, [v, audience])).rows;
   const notif = async (o: string, type: string) => Number((await q<{ n: string }>(`SELECT count(*) n FROM notifications WHERE organization_id = $1 AND notification_type = $2`, [o, type])).rows[0].n);
   const notifUser = async (u: string) => Number((await q<{ n: string }>(`SELECT count(*) n FROM notifications WHERE user_id = $1 AND notification_type LIKE 'NETWORK_IDENTITY_%_CENTRAL'`, [u])).rows[0].n);
   const t0 = await tickAt("2027-01-11T03:59:00Z"); // 10-ene 23:59 en Puerto Rico: faltan 31 días para C
@@ -291,7 +300,7 @@ async function main() {
     aC0.length === 0 && aC1.length === 1 && aC1[0].threshold === "D30" && aC1[0].pr_date === "2027-01-11", [t0, t1, aC0, aC1]);
   const aD = await alerts(vD);
   check("B4b. Sin avisos atrasados: una verificación a 3 días recibe solo el de 7 días (no el de 30); la organización recibe el recordatorio",
-    aD.length === 1 && aD[0].threshold === "D7" && (await notif(D, "NETWORK_IDENTITY_EXPIRING")) >= 1, aD);
+    aD.length === 1 && aD[0].threshold === "D7" && (await alerts(vD, "ORGANIZATION")).length === 1 && (await notif(D, "NETWORK_IDENTITY_EXPIRING")) === 1, aD);
   const before = { c: await notif(C, "NETWORK_IDENTITY_EXPIRING_CENTRAL"), d: await notif(D, "NETWORK_IDENTITY_EXPIRING_CENTRAL") };
   await tickAt("2027-01-11T04:00:00Z"); await tickAt("2027-01-12T15:00:00Z");
   // Dos tareas a la vez, cada una en su conexión.
@@ -311,6 +320,28 @@ async function main() {
       && (await notif(C, "NETWORK_IDENTITY_EXPIRED_CENTRAL")) === 2, [aC3, aC4]);
   check("B4e. Los avisos de Central van a cada administración de plataforma activa (dos), nunca a una revocada",
     (await notifUser(central.id)) >= 3 && (await notifUser(central2.id)) >= 3 && (await notifUser(centralOld.id)) === 0, [await notifUser(central.id), await notifUser(centralOld.id)]);
+  // Cierre de N5B (condición 2): sin ninguna administración de Central activa, la organización recibe igual su aviso de 7 días;
+  // Central lo recibe en la primera corrida con alguien activo. Y el de 30 días a la organización (198) llega una sola vez.
+  const G = await org(`Agencia Sin Central ${tag}`); const adminG = await user("adming"); await member(adminG, G, ["ORGANIZATION_ADMIN"]);
+  await call("PUT", `/platform/organizations/${G}/products`, tC, { care: true, network: true, reason: "Agencia de prueba con Network" });
+  await call("POST", `/platform/organizations/${G}/network-identity`, tC, { evidence });
+  const vG = await vid(G); await q(`UPDATE organization_identity_verifications SET expires_on = '2027-03-20' WHERE id = $1`, [vG]);
+  await q(`UPDATE platform_admins SET revoked_at = now() WHERE revoked_at IS NULL AND user_id = ANY($1::uuid[])`, [[central.id, central2.id]]);
+  const tNo = await tickAt("2027-03-15T12:00:00Z");
+  const orgG1 = await notif(G, "NETWORK_IDENTITY_EXPIRING"), cenG1 = await notif(G, "NETWORK_IDENTITY_EXPIRING_CENTRAL");
+  await q(`UPDATE platform_admins SET revoked_at = NULL WHERE user_id = ANY($1::uuid[])`, [[central.id, central2.id]]);
+  await tickAt("2027-03-16T12:00:00Z");
+  const orgG2 = await notif(G, "NETWORK_IDENTITY_EXPIRING"), cenG2 = await notif(G, "NETWORK_IDENTITY_EXPIRING_CENTRAL");
+  const H = await org(`Agencia Treinta Días ${tag}`); const adminH = await user("adminh"); await member(adminH, H, ["ORGANIZATION_ADMIN"]);
+  await call("PUT", `/platform/organizations/${H}/products`, tC, { care: true, network: true, reason: "Agencia de prueba con Network" });
+  await call("POST", `/platform/organizations/${H}/network-identity`, tC, { evidence });
+  await q(`UPDATE organization_identity_verifications SET expires_on = (now() AT TIME ZONE 'America/Puerto_Rico')::date + 20 WHERE organization_id = $1 AND revoked_at IS NULL`, [H]);
+  await asUser(central.id, `SELECT app_network_tick()`, [], "", false); await asUser(central.id, `SELECT app_network_tick()`, [], "", false);
+  const orgH30 = await notif(H, "NETWORK_IDENTITY_EXPIRING");
+  const listH = (await call("GET", "/platform/network/identity-expiring?days=30", tC)).body.items.find((x: Json) => x.organizationId === H);
+  check("B4i. Organizaciones: aviso de 30 días (198) una sola vez y de 7 días aunque no haya nadie activo en Central; Central lo recibe al volver a haber alguien; la lista muestra los de la organización",
+    tNo.noCentralAdmin === 1 && orgG1 === 1 && cenG1 === 0 && orgG2 === 1 && cenG2 === 2 && orgH30 === 1 && Array.isArray(listH?.orgAlerts) && listH.orgAlerts.join() === "D30",
+    { tNo, orgG1, cenG1, orgG2, cenG2, orgH30, listH });
   // Renovación: ciclo nuevo.
   await call("POST", `/platform/organizations/${C}/network-identity`, tC, { evidence });
   const vC2 = await vid(C); await q(`UPDATE organization_identity_verifications SET expires_on = '2027-03-01' WHERE id = $1`, [vC2]);
@@ -422,9 +453,11 @@ async function main() {
   const rest: Json[] = []; let cur = p1.nextCursor; let late = false; const seen = [...p1.items];
   while (cur) { const p = await auditPage("&sources=EVENT,DECISION", cur, 50); seen.push(...p.items); rest.push(...p.items); if (p.countThroughLast !== seen.length) late = true; cur = p.nextCursor; }
   const reload = await auditAll("&sources=EVENT,DECISION", 100);
-  check("B6c. Lo ocurrido después de la primera página (incluida una retención «solo el día» de hoy) no aparece a mitad de la navegación ni se señala como tardío; al recargar, sí",
-    !seen.some((x) => x.offerId === o4) && !late && reload.out.some((x) => x.offerId === o4 && x.dayOnly === true) && (await st(o4)).status === "PAUSED",
-    [seen.length, late, reload.out.filter((x) => x.offerId === o4).map((x) => x.kind)]);
+  const o4Seen = seen.filter((x) => x.offerId === o4 && x.dayOnly === true);
+  check("B6c. Una retención «solo el día» de hoy que ocurre a mitad de la navegación se incluye por su fecha (al inicio del día) una sola vez, sin duplicados; el resto de lo posterior a asOf no",
+    o4Seen.length === 1 && !seen.some((x) => x.offerId === o4 && !x.dayOnly) && new Set(seen.map(key)).size === seen.length && !late
+      && reload.out.some((x) => x.offerId === o4 && x.dayOnly === true) && (await st(o4)).status === "PAUSED",
+    [seen.length, late, o4Seen.length, reload.out.filter((x) => x.offerId === o4).map((x) => x.kind)]);
   // (a) Transacción larga: fila con hora anterior a asOf que se confirma cuando su página ya pasó → se detecta.
   for (let i = 0; i < 4; i++) await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: i % 2 ? "RESUME" : "PAUSE", reasonCode: i % 2 ? "REVISION_SIN_PROBLEMAS" : "PAGO_ENGANOSO" });
   const longTx = new pg.Client({ connectionString: adminUrl }); await longTx.connect();
@@ -446,6 +479,15 @@ async function main() {
   const fFut = await call("GET", `/platform/network/audit?limit=5&cursor=${forge(iso(Date.now() + 3600_000))}`, tC);
   const fSql = await err(() => asUser(central.id, `SELECT * FROM app_platform_network_audit_v2(NULL,NULL,NULL,NULL,NULL, now() - interval '2 hours', NULL,NULL,NULL,5)`, [], "", true));
   const dayKeys = reload.out.filter((x) => x.dayOnly).map((x) => x.key as string);
+  // Cierre de N5B (condición 3): variar asOf dentro del mismo día no cambia si aparece una retención «solo el día» ocurrida hace segundos.
+  const o7 = await publish(A, tA, { title: "Oferta para el oráculo de hora" });
+  for (const k of ["or1", "or2", "or3"]) { const c = await caregiver(k, `${k} Ficticia`); const r = await call("POST", `/me/network/offers/${o7}/flags`, await login(c.email), { reason: "OTHER" }); if (r.status >= 300) throw new Error(`flag ${dump(r.body)}`); }
+  if ((await st(o7)).status !== "PAUSED") throw new Error(`o7 ${dump(await st(o7))}`);
+  const presence = async (minutesAgo: number) => (await asUser(central.id, `SELECT count(*)::int n FROM app_platform_network_audit_v2($1, NULL, ARRAY['EVENT'], NULL, NULL, now() - make_interval(mins => $2), NULL, NULL, NULL, 101) WHERE kind = 'OFFER_PAUSED_REPORTS' AND offer_id = $3`, [A, minutesAgo, o7], "", true)).rows[0].n;
+  const sameDay = (await q<{ ok: boolean }>(`SELECT ((now() - interval '29 minutes') AT TIME ZONE 'America/Puerto_Rico')::date = (now() AT TIME ZONE 'America/Puerto_Rico')::date ok`)).rows[0].ok;
+  const pres = [await presence(0), await presence(10), await presence(29)];
+  check("B6g. Sin oráculo de hora: con asOf de ahora, de hace 10 o de hace 29 minutos (mismo día), la retención de hace segundos aparece igual",
+    !sameDay || (pres.every((n) => n === 1)), { sameDay, pres });
   check("B6f. Revisión R2: asOf de hace 2 h o futuro → 409 NETWORK_AUDIT_CURSOR_EXPIRED (también llamando a la base); la clave «solo el día» es oferta+día+ordinal (sin id)",
     fOld.status === 409 && fOld.body.error === "NETWORK_AUDIT_CURSOR_EXPIRED" && fFut.status === 409 && fSql.includes("NETWORK_AUDIT_CURSOR_EXPIRED")
       && dayKeys.length > 0 && dayKeys.every((k) => /^d[0-9a-f]{32}:\d{4}$/.test(k)), [fOld.body, fFut.body, fSql, dayKeys.slice(0, 2)]);
@@ -482,6 +524,10 @@ async function main() {
       (SELECT md5(string_agg(row_to_json(x)::text, '|' ORDER BY verification_id, threshold)) FROM network_identity_expiry_alerts x) a,
       (SELECT count(*) FROM notifications WHERE notification_type LIKE 'NETWORK_IDENTITY_%')::text na`)).rows[0];
   const s1 = await snap();
+  const replayed = async () => (await q<{ h: string; n: string }>(`SELECT md5(string_agg(verification_id || audience || threshold || pr_date, '|' ORDER BY verification_id, audience, threshold)) h,
+      (SELECT count(*) FROM notifications WHERE organization_id = ANY($1::uuid[]) AND notification_type LIKE 'NETWORK_IDENTITY_%')::text n
+      FROM network_identity_expiry_alerts WHERE verification_id = ANY($2::uuid[])`, [[C, D, E], [vC, vD, vE]])).rows[0];
+  const r1 = await replayed();
   const refuse213 = await err(() => q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8")));
   await q("ROLLBACK"); // el archivo abre BEGIN; tras el rechazo la transacción queda abortada
   await q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"));
@@ -490,7 +536,7 @@ async function main() {
   const fn212 = src212.slice(src212.indexOf("CREATE OR REPLACE FUNCTION public.app_network_admin_reason("));
   const body212 = fn212.slice(fn212.indexOf("AS $$") + 5, fn212.indexOf("END $$;") + 3);
   const prosrc = (await q<{ s: string }>(`SELECT prosrc s FROM pg_proc WHERE oid = 'public.app_network_admin_reason(text,uuid,uuid)'::regprocedure`)).rows[0].s;
-  const gone = (await q<{ n: string }>(`SELECT count(*) n FROM pg_proc WHERE proname IN ('app_platform_network_offer_action_v3','app_platform_network_offers_page','app_network_identity_expiry_tick','app_platform_network_audit_v2','app_network_reason_person_word')`)).rows[0].n;
+  const gone = (await q<{ n: string }>(`SELECT count(*) n FROM pg_proc WHERE proname IN ('app_platform_network_offer_action_v3','app_platform_network_offers_page','app_network_identity_expiry_tick','app_platform_network_audit_v2','app_network_reason_proper_name')`)).rows[0].n;
   const prot = [await err(() => q(`UPDATE network_admin_decisions SET reason = 'cambio de prueba x' WHERE id = (SELECT min(id) FROM network_admin_decisions)`)),
                 await err(() => q(`DELETE FROM network_admin_decisions WHERE id = (SELECT min(id) FROM network_admin_decisions)`)),
                 await err(() => q(`TRUNCATE network_events`))];
@@ -504,9 +550,10 @@ async function main() {
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
   await tickAt("2027-02-03T12:00:00Z"); await tickAt("2027-02-11T04:00:00Z");
   const s3 = await snap();
+  const r3 = await replayed();
   const again = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "PAUSE", reason: "Retirada del mercado por pago engañoso" });
   check("B8b. Reaplicar la 214: vuelve todo; los avisos ya enviados no se repiten; la evidencia acumulada se conserva",
-    s3.a === s1.a && s3.na === s1.na && s3.d === s1.d && s3.r === s1.r && (await can(pub[0])) && again.status === 200, [s3.na, s1.na, again.body]);
+    r3.h === r1.h && r3.n === r1.n && s3.d === s1.d && s3.r === s1.r && (await can(pub[0])) && again.status === 200, [r1, r3, again.body]);
 
   check("Z1. Ninguna respuesta de Central contiene el id ni el correo de quien reportó", leaks.length === 0, leaks.slice(0, 5));
   check("Z2. Ningún 500", errors500.length === 0, errors500.slice(0, 10));

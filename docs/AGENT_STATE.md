@@ -14,7 +14,12 @@
   - I-1: asOf solo de los últimos 30 minutos (ruta y base; si no, 409 NETWORK_AUDIT_CURSOR_EXPIRED) y clave «solo el día» de nuevo oferta+día+ordinal: ya no se puede deducir la hora oculta de una retención por reportes.
   - I-2: lista de palabras corrientes solo con palabras de diccionario; sin excepción de inicio de frase (una palabra corriente solo pasa en minúscula); par nombre+apellido en cualquier orden y con guion; comparación sin acentos.
   - M-1 (límite de 500 tras excluir las ya avisadas; sin Central activa no se registra), M-2 (categoría solo si es admitida para esa decisión), M-3 (la tarea periódica no falla sin la 214), M-4 (acentos). M-5 queda como riesgo residual.
-- Pruebas: 214 32/32; 212 36/36; 213 11/11; N1 67/67; `npm test` 1080/1080; manifiesto y guardia de prefijos OK.
+- Cierre condicionado de N5B (Rafa, 15-dic 19:35), corregido:
+  1. Nombres en motivos sin oráculo del registro: el filtro ya no consulta cuidadoras ni residentes (198 se llama sin organización). Regla fija: palabra de 3+ letras con mayúscula a media frase, salvo lista fija (ETNARA, meses, días, siglas) o municipio completo. Categoría NAME con la palabra escrita; el mensaje dice «parece un nombre propio». Límite: una palabra en minúscula o al inicio de frase pasa.
+  2. Avisos por destinatario (`audience`): la organización recibe el de 30 días (198, una vez) y el de 7 días aunque no haya nadie activo en Central; Central recibe los suyos cuando vuelva a haber alguien. La lista de Central muestra los avisos de ambos.
+  3. Retenciones «solo el día» incluidas por FECHA respecto de asOf: ninguna variación de asOf dentro del día cambia el resultado (prueba B6g). La caducidad de 30 min queda como defensa adicional.
+- Pruebas: 214 35/35; 212 36/36; 213 11/11; N1 67/67; `npm test` 1080/1080; manifiesto y guardia de prefijos OK.
+- Fuera de N5B (N1 congelado, requiere autorización): 198 avisa a la organización en el momento de la retención por reportes y avisa a Central con la hora de cada reporte; esas horas exactas existen fuera de la auditoría.
 - Riesgos residuales: ver el informe final de N5B.
 
 ## 2026-12-14 (21:21 →) — N5A · auditoría administrativa de ETNARA Network (rama claude/n5a-network-auditoria, apilada sobre N1 84aeac1)

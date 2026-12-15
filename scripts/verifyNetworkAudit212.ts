@@ -273,7 +273,7 @@ async function main() {
   const dismissNoDecisions = (await q<Json>(`SELECT * FROM network_admin_decisions WHERE report_id = $1`, [pend[0].id])).rows.length;
   const dismissPhase2 = PHASE === 2 ? await call("POST", `/platform/network/flags/${pend[0].id}/review`, tC, { decision: "DISMISSED", reason: R }) : null;
   const dismissBad = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: "Lo reportó @ana_ficticia en Instagram" });
-  const named = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: `Hablé con ${cgs[3].email.split("-")[1]} y no hubo problema` });
+  const named = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: `Hablé con ${((n: string) => n[0].toUpperCase() + n.slice(1))(cgs[3].email.split("-")[1])} y no hubo problema` });
   const namedOther = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: "Hablé con Zuleika y no hubo problema" });
   void zul;
   const dismiss = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: R });
@@ -284,7 +284,7 @@ async function main() {
                    : "A2b. Fase 2: descartar sin motivo 400 REASON_REQUIRED sin registro; con motivo, el motivo va al reporte y al registro; un motivo con usuario de red social se rechaza",
     (PHASE === 1 ? dismissNo.status === 200 && dLegacy.length === 1 && dLegacy[0].reason_missing === true && dLegacy[0].reason === null
                  : dismissNo.status === 400 && dismissNo.body.error === "REASON_REQUIRED" && dismissNoDecisions === 0 && dismissPhase2?.status === 200 && dLegacy.length === 1 && dLegacy[0].reason === R)
-      && dismissBad.status === 422 && dismissBad.body.category === "HANDLE" && named.status === 422 && named.body.category === "PERSON" && namedOther.status === 422 && namedOther.body.category === "PERSON" && dismiss.status === 200 && dReason.length === 1 && dReason[0].reason === R
+      && dismissBad.status === 422 && dismissBad.body.category === "HANDLE" && named.status === 422 && ["PERSON", "NAME"].includes(named.body.category) && namedOther.status === 422 && namedOther.body.category === named.body.category && dismiss.status === 200 && dReason.length === 1 && dReason[0].reason === R
       && rows2.find((r) => r.id === pend[1].id)?.review_reason === R, [dismissNo.status, dLegacy, dismissBad.body, dismiss.status]);
   // Mantener: cierra la oferta y todos sus pendientes, una decisión por reporte, en bloque.
   for (const i of [5, 6]) await call("POST", `/me/network/offers/${oR}/flags`, tCg[i], { reason: "OTHER" });

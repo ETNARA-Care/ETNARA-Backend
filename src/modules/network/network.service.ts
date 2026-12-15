@@ -43,8 +43,8 @@ export function toNetworkError(error: unknown): NetworkError | null {
   if (!e || typeof e.message !== "string") return null;
   if (STATUS[e.message] !== undefined) {
     const detail = (e.message === "NETWORK_TEXT_NOT_ALLOWED" || e.message === "NETWORK_REASON_NOT_ALLOWED") && typeof e.detail === "string" && /^[A-Z]{3,12}$/.test(e.detail) ? e.detail : undefined;
-    // 214: la palabra del motivo que coincide con el nombre de una cuidadora registrada (solo letras; solo para Central).
-    const word = e.message === "NETWORK_REASON_NOT_ALLOWED" && detail === "PERSON" && typeof e.hint === "string" && /^[\p{L}]+( [\p{L}]+)?$/u.test(e.hint) && e.hint.length <= 60 ? e.hint : undefined;
+    // 214: la palabra del motivo que parece un nombre propio, tal como la escribió Central (regla fija: no depende del registro).
+    const word = e.message === "NETWORK_REASON_NOT_ALLOWED" && (detail === "NAME" || detail === "PERSON") && typeof e.hint === "string" && /^[\p{L}]+( [\p{L}]+)?$/u.test(e.hint) && e.hint.length <= 60 ? e.hint : undefined;
     return new NetworkError(e.message, STATUS[e.message], detail, word);
   }
   if (e.code === "23514" || e.code === "22P02" || e.code === "22007" || e.code === "22008" || e.code === "22003") return new NetworkError("INVALID_PAYLOAD", 400);
@@ -314,7 +314,7 @@ export function centralReportsPage(userId: string, status: string | null, offerI
 /** A5: identidades vigentes que vencen en `days` días (y vencidas hace ≤ 30), con los avisos ya enviados. */
 export function centralIdentityExpiring(userId: string, days: number) {
   return central(userId, async (trx) => rows(await sql`
-    SELECT organization_id, organization_name, verification_id, to_char(expires_on, 'YYYY-MM-DD') AS expires_on, days_left, alerts, offers_paused_identity
+    SELECT organization_id, organization_name, verification_id, to_char(expires_on, 'YYYY-MM-DD') AS expires_on, days_left, alerts, org_alerts, offers_paused_identity
       FROM public.app_platform_network_identity_expiring(${days})`.execute(trx)));
 }
 export interface AuditCursorV2 extends AuditCursor { asOf: string }

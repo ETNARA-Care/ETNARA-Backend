@@ -24,74 +24,59 @@ BEGIN
   END IF;
 END $$;
 
--- 1. Nombres en motivos sin falsos positivos ------------------------------------------------------------------------
--- Palabras corrientes que también son nombres o apellidos (Mercado, Vega, Rosa, Luna…), más las de las categorías.
--- Una sola de ellas en minúscula no se toma por un nombre; en mayúscula, en cualquier posición («Hablé con Rosa»,
--- «Rosa llamó»), sí. Dos palabras seguidas que formen el nombre de una cuidadora («rosa vega», «vega-rosa») siempre.
-CREATE OR REPLACE FUNCTION public.app_network_reason_common_words()
-RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
-  -- Solo palabras de diccionario (sin acentos, como se comparan). Ningún apellido o nombre que no sea una palabra corriente.
-  SELECT ARRAY[
-    'mercado','delgado','delgada','franco','franca','santo','santos','santa','rosa','rosas','luna','vega','valle','torre','torres',
-    'blanco','blanca','ramo','ramos','cruz','flor','flores','leon','castillo','campo','campos','prado','sierra','monte','montes',
-    'cielo','angel','luz','paz','mar','rio','rios','fuente','fuentes','calle','camino','iglesia','piedra','roca','toro','lobo',
-    'rey','guerra','bueno','buena','alegre','estrella','oro','plata','marina','moreno','morena','rubio','rubia','cordero','sala',
-    'salas','casa','casas','justo','justa','dulce','feliz','jardin','caballero','pagan','paga','pago','pagos',
-    'engañoso','engañosa','engañosas','engañosos','condiciones','oferta','ofertas','contenido','inapropiado','discriminatorio','datos',
-    'contacto','fuera','plataforma','informacion','falsa','falso','incompleta','incompleto','identidad','organizacion','revision',
-    'peticion','completada','problemas','problema','corrigio','evidencia','suficiente','revisar','incumple','normas','norma',
-    'reporte','reportes','duplicado','revisado','ajuste','operativo','limites','limite','prevencion','abuso','indebido','otro','motivo',
-    'retirada','retirado','pausa','pausada','cierre','cerrada','turno','turnos','horario','salario','tarifa','cuidado','cuidadora',
-    'cuidadoras','hogar','servicio','servicios','agencia','agencias','prueba','queja','quejas','cliente','clientes','persona','personas',
-    'nombre','nombres','precio','precios','dinero','cobro','cobrar','semana','semanas','meses','tiempo','lugar','zona','pueblo','ciudad',
-    'centro','norte','oeste','este','grande','nueva','nuevo','buen','mala','malo','alto','alta','baja','bajo'
-  ]::text[]
-$$;
-
--- Normaliza para comparar nombres: minúsculas y sin acentos (Núñez = nunez, Ángel = angel).
+-- 1. Nombres en motivos SIN consultar quién está registrado ---------------------------------------------------------
+-- Cualquier regla que dependa del registro (cuidadoras, residentes) se puede observar: probando nombres, quien escribe
+-- sabría cuáles existen. Por eso el motivo administrativo se filtra con una regla FIJA, igual para cualquier texto:
+-- una palabra (3+ letras) con mayúscula inicial a media frase es un posible nombre propio y se rechaza, salvo que sea un término
+-- de una lista fija (ETNARA, meses, días, siglas de agencias…) o forme el nombre completo de un municipio de Puerto Rico.
+-- Al inicio de una frase la mayúscula no distingue un nombre (límite documentado: «Zuleika llamó» pasa; la interfaz
+-- lo advierte y oculta lo que detecta al mostrar). La palabra devuelta es la que escribió Central, nunca un dato del registro.
 CREATE OR REPLACE FUNCTION public.app_network_name_norm(p text)
 RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
   SELECT translate(lower(COALESCE(p, '')), 'áéíóúüàèìòùâêîôûäëïö', 'aeiouuaeiouaeiouaeio')
 $$;
 
--- Devuelve la palabra (o el par de palabras) del motivo que coincide con el nombre de una cuidadora registrada, o NULL.
---   * Dos palabras seguidas (por espacio o guion, en cualquier orden) que formen nombre y apellido: siempre.
---   * Una palabra de 4+ letras igual a un nombre o apellido: siempre, salvo que sea una palabra corriente escrita en
---     minúscula («retirada del mercado»). En mayúscula, en cualquier posición de la frase, cuenta como nombre.
--- Se compara sin acentos y en toda la plataforma (el rechazo no dice quién reportó).
-CREATE OR REPLACE FUNCTION public.app_network_reason_person_word(p_text text)
-RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE
-  v_hit text;
-BEGIN
-  WITH toks AS (
-    SELECT t.ord, m[1] AS sep, m[2] AS word, public.app_network_name_norm(m[2]) AS w
-      FROM regexp_matches(COALESCE(p_text, ''), '([^[:alpha:]]*)([[:alpha:]]+)', 'g') WITH ORDINALITY AS t(m, ord)
-  ), pairs AS (
-    SELECT a.w AS w1, b.w AS w2, a.word || ' ' || b.word AS shown
-      FROM toks a JOIN toks b ON b.ord = a.ord + 1
-     WHERE b.sep ~ '^[[:space:]-]+$' AND char_length(a.w) >= 3 AND char_length(b.w) >= 3
-  ), names AS (
-    SELECT w.id, n.ord, public.app_network_name_norm(n.part) AS part
-      FROM public.workers w
-     CROSS JOIN LATERAL regexp_split_to_table(btrim(w.display_name), '[^[:alpha:]]+') WITH ORDINALITY AS n(part, ord)
-     WHERE n.part <> ''
-  )
-  SELECT shown INTO v_hit FROM (
-    SELECT p.shown, 1 AS pri FROM pairs p
-     WHERE EXISTS (SELECT 1 FROM names a JOIN names b ON b.id = a.id AND b.ord = a.ord + 1
-                    WHERE (a.part = p.w1 AND b.part = p.w2) OR (a.part = p.w2 AND b.part = p.w1))
-    UNION ALL
-    SELECT t.word, 2 FROM toks t
-     WHERE char_length(t.w) >= 4
-       AND EXISTS (SELECT 1 FROM names n WHERE n.part = t.w)
-       AND (NOT (t.w = ANY (public.app_network_reason_common_words())) OR t.word <> lower(t.word))
-  ) hits ORDER BY pri LIMIT 1;
-  RETURN v_hit;
-END $$;
+CREATE OR REPLACE FUNCTION public.app_network_reason_allowed_capitals()
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  SELECT ARRAY[
+    'etnara','central','network','care','smartmatch','wallet','puerto','rico','pr','ee','uu','usa',
+    'enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','setiembre','octubre','noviembre','diciembre',
+    'lunes','martes','miercoles','jueves','viernes','sabado','domingo',
+    'dtop','crim','irs','ssa','osha','hipaa','adsef','ases','daco','id','ok','registro','comerciante','hacienda','departamento',
+    'licencia','gobierno','estado'
+  ]::text[]
+$$;
 
--- Redefinición (la única de una función de 212): mismo contrato; el nombre detectado va en HINT para que Central sepa
--- qué palabra cambiar. La comprobación sigue siendo de toda la plataforma: el rechazo no dice quién reportó.
+-- Devuelve la palabra (tal como la escribió Central) que parece un nombre propio, o NULL. No lee ninguna tabla.
+CREATE OR REPLACE FUNCTION public.app_network_reason_proper_name(p_text text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  WITH toks AS (
+    SELECT t.ord, m[1] AS sep, m[2] AS word
+      FROM regexp_matches(COALESCE(p_text, ''), '([^[:alpha:]]*)([[:alpha:]]+)', 'g') WITH ORDINALITY AS t(m, ord)
+  ), muni AS (
+    -- Palabras que forman, con sus vecinas separadas solo por espacios, el nombre completo de un municipio (1 a 3 palabras).
+    SELECT DISTINCT x.ord
+      FROM toks a
+     CROSS JOIN generate_series(0, 2) AS len
+     CROSS JOIN LATERAL (SELECT string_agg(t2.word, ' ' ORDER BY t2.ord) AS span, bool_and(t2.ord = a.ord OR t2.sep ~ '^[[:space:]]+$') AS tight,
+                                count(*) AS n
+                           FROM toks t2 WHERE t2.ord BETWEEN a.ord AND a.ord + len) sp
+     CROSS JOIN LATERAL generate_series(a.ord, a.ord + len) AS x(ord)
+     WHERE sp.n = len + 1 AND sp.tight AND public.app_pr_municipality_valid(sp.span)
+  )
+  SELECT t.word FROM toks t
+   WHERE left(t.word, 1) <> lower(left(t.word, 1))
+     -- Letras sueltas o pares (códigos como «N5A», «R3-2», «Z») no son nombres.
+     AND char_length(t.word) >= 3
+     AND t.ord > 1 AND t.sep !~ '[.!?¡¿:;]' AND t.sep !~ E'\n'
+     AND NOT (public.app_network_name_norm(t.word) = ANY (public.app_network_reason_allowed_capitals()))
+     AND NOT EXISTS (SELECT 1 FROM muni WHERE muni.ord = t.ord)
+   ORDER BY t.ord LIMIT 1
+$$;
+
+-- Redefinición (la única de una función de 212): mismo contrato. El filtro de 198 se usa SIN la organización (sin
+-- comparar con nombres de residentes) y el de nombres es la regla fija anterior. Ninguna respuesta depende de quién
+-- está registrado. La palabra detectada va en HINT (categoría NAME) para que Central sepa qué cambiar.
 CREATE OR REPLACE FUNCTION public.app_network_admin_reason(p_reason text, p_org uuid, p_offer uuid)
 RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -100,11 +85,11 @@ DECLARE
   w text;
 BEGIN
   IF char_length(v) NOT BETWEEN 10 AND 300 THEN RAISE EXCEPTION 'REASON_REQUIRED' USING ERRCODE = 'P0001'; END IF;
-  c := public.app_network_text_problem(v, p_org);
+  c := public.app_network_text_problem(v, NULL);
   IF c IS NOT NULL THEN RAISE EXCEPTION 'NETWORK_REASON_NOT_ALLOWED' USING ERRCODE = 'P0001', DETAIL = c; END IF;
-  w := public.app_network_reason_person_word(v);
+  w := public.app_network_reason_proper_name(v);
   IF w IS NOT NULL THEN
-    RAISE EXCEPTION 'NETWORK_REASON_NOT_ALLOWED' USING ERRCODE = 'P0001', DETAIL = 'PERSON', HINT = left(w, 60);
+    RAISE EXCEPTION 'NETWORK_REASON_NOT_ALLOWED' USING ERRCODE = 'P0001', DETAIL = 'NAME', HINT = left(w, 60);
   END IF;
   RETURN v;
 END $$;
@@ -258,12 +243,15 @@ CREATE INDEX IF NOT EXISTS network_offer_reports_central_page_idx ON public.netw
 -- nueva (renovación) empieza su propio ciclo; una revocada o reemplazada ya no recibe avisos.
 CREATE TABLE IF NOT EXISTS public.network_identity_expiry_alerts (
   verification_id uuid NOT NULL,
+  -- CENTRAL: D30, D7 y EXPIRED. ORGANIZATION: D7 (el de 30 días a la organización lo envía 198, una vez por verificación).
+  audience        text NOT NULL CHECK (audience IN ('CENTRAL', 'ORGANIZATION')),
   threshold       text NOT NULL CHECK (threshold IN ('D30', 'D7', 'EXPIRED')),
   organization_id uuid NOT NULL,
   expires_on      date NOT NULL,
   pr_date         date NOT NULL,
   created_at      timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (verification_id, threshold)
+  PRIMARY KEY (verification_id, audience, threshold),
+  CHECK (audience = 'CENTRAL' OR threshold = 'D7')
 );
 ALTER TABLE public.network_identity_expiry_alerts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.network_identity_expiry_alerts FORCE ROW LEVEL SECURITY;
@@ -292,45 +280,56 @@ DECLARE
   v_th text;
   v_new boolean;
   n_central integer := 0; n_org integer := 0; n_expired integer := 0;
+  v_central boolean;
 BEGIN
-  -- Sin ninguna administración de plataforma activa no se registra nada (tampoco el recordatorio de 7 días a la
-  -- organización): todo se envía en la primera corrida en que la haya.
-  IF NOT EXISTS (SELECT 1 FROM public.platform_admins pa JOIN public.users u ON u.id = pa.user_id AND u.status = 'active' WHERE pa.revoked_at IS NULL) THEN
-    RETURN jsonb_build_object('identityAlertsCentral', 0, 'identityRemindersOrg', 0, 'identityExpiredAlerts', 0, 'noCentralAdmin', 1);
+  -- Dos destinatarios independientes: si uno no tiene a nadie activo, el otro recibe su aviso igual. A quien no tiene a
+  -- nadie activo no se le registra nada: su aviso sale en la primera corrida en que lo haya (mientras siga en su umbral).
+  v_central := EXISTS (SELECT 1 FROM public.platform_admins pa JOIN public.users u ON u.id = pa.user_id AND u.status = 'active' WHERE pa.revoked_at IS NULL);
+  IF v_central THEN
+    FOR v IN SELECT iv.id, iv.organization_id, iv.expires_on
+               FROM public.organization_identity_verifications iv
+              WHERE iv.revoked_at IS NULL AND iv.expires_on IS NOT NULL
+                AND iv.expires_on BETWEEN v_today - 30 AND v_today + 30
+                AND public.app_network_identity_threshold(iv.expires_on - v_today) IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM public.network_identity_expiry_alerts a
+                                 WHERE a.verification_id = iv.id AND a.audience = 'CENTRAL'
+                                   AND a.threshold = public.app_network_identity_threshold(iv.expires_on - v_today))
+              ORDER BY iv.expires_on, iv.id LIMIT 500 LOOP
+      v_th := public.app_network_identity_threshold(v.expires_on - v_today);
+      INSERT INTO public.network_identity_expiry_alerts (verification_id, audience, threshold, organization_id, expires_on, pr_date)
+      VALUES (v.id, 'CENTRAL', v_th, v.organization_id, v.expires_on, v_today)
+      ON CONFLICT DO NOTHING RETURNING true INTO v_new;
+      CONTINUE WHEN v_new IS NULL;
+      v_new := NULL;
+      INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
+      SELECT v.organization_id, pa.user_id,
+             CASE WHEN v_th = 'EXPIRED' THEN 'NETWORK_IDENTITY_EXPIRED_CENTRAL' ELSE 'NETWORK_IDENTITY_EXPIRING_CENTRAL' END,
+             'organization', v.organization_id, 'in_app', 'pending'
+        FROM public.platform_admins pa JOIN public.users u ON u.id = pa.user_id AND u.status = 'active'
+       WHERE pa.revoked_at IS NULL;
+      n_central := n_central + 1;
+      IF v_th = 'EXPIRED' THEN n_expired := n_expired + 1; END IF;
+    END LOOP;
   END IF;
-  -- Solo las que tienen pendiente el aviso de hoy (el límite se aplica después de excluir las ya avisadas).
+  -- Organización: recordatorio de 7 días (del 7.º día al último vigente), solo si tiene administración activa.
   FOR v IN SELECT iv.id, iv.organization_id, iv.expires_on
              FROM public.organization_identity_verifications iv
             WHERE iv.revoked_at IS NULL AND iv.expires_on IS NOT NULL
-              AND iv.expires_on BETWEEN v_today - 30 AND v_today + 30
-              AND public.app_network_identity_threshold(iv.expires_on - v_today) IS NOT NULL
+              AND iv.expires_on BETWEEN v_today AND v_today + 7
+              AND EXISTS (SELECT 1 FROM public.app_network_org_admin_users(iv.organization_id))
               AND NOT EXISTS (SELECT 1 FROM public.network_identity_expiry_alerts a
-                               WHERE a.verification_id = iv.id AND a.threshold = public.app_network_identity_threshold(iv.expires_on - v_today))
+                               WHERE a.verification_id = iv.id AND a.audience = 'ORGANIZATION' AND a.threshold = 'D7')
             ORDER BY iv.expires_on, iv.id LIMIT 500 LOOP
-    v_th := public.app_network_identity_threshold(v.expires_on - v_today);
-    CONTINUE WHEN v_th IS NULL;
-    INSERT INTO public.network_identity_expiry_alerts (verification_id, threshold, organization_id, expires_on, pr_date)
-    VALUES (v.id, v_th, v.organization_id, v.expires_on, v_today)
-    ON CONFLICT (verification_id, threshold) DO NOTHING
-    RETURNING true INTO v_new;
+    INSERT INTO public.network_identity_expiry_alerts (verification_id, audience, threshold, organization_id, expires_on, pr_date)
+    VALUES (v.id, 'ORGANIZATION', 'D7', v.organization_id, v.expires_on, v_today)
+    ON CONFLICT DO NOTHING RETURNING true INTO v_new;
     CONTINUE WHEN v_new IS NULL;
     v_new := NULL;
-    -- ETNARA Central: cada administración de plataforma activa.
-    INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
-    SELECT v.organization_id, pa.user_id,
-           CASE WHEN v_th = 'EXPIRED' THEN 'NETWORK_IDENTITY_EXPIRED_CENTRAL' ELSE 'NETWORK_IDENTITY_EXPIRING_CENTRAL' END,
-           'organization', v.organization_id, 'in_app', 'pending'
-      FROM public.platform_admins pa JOIN public.users u ON u.id = pa.user_id AND u.status = 'active'
-     WHERE pa.revoked_at IS NULL;
-    n_central := n_central + 1;
-    -- La organización ya recibe el aviso de 30 días de 198; aquí, el recordatorio de 7 días.
-    IF v_th = 'D7' THEN
-      PERFORM public.app_network_notify_admins(v.organization_id, 'NETWORK_IDENTITY_EXPIRING', 'organization', v.organization_id);
-      n_org := n_org + 1;
-    END IF;
-    IF v_th = 'EXPIRED' THEN n_expired := n_expired + 1; END IF;
+    PERFORM public.app_network_notify_admins(v.organization_id, 'NETWORK_IDENTITY_EXPIRING', 'organization', v.organization_id);
+    n_org := n_org + 1;
   END LOOP;
-  RETURN jsonb_build_object('identityAlertsCentral', n_central, 'identityRemindersOrg', n_org, 'identityExpiredAlerts', n_expired);
+  RETURN jsonb_build_object('identityAlertsCentral', n_central, 'identityRemindersOrg', n_org, 'identityExpiredAlerts', n_expired,
+                            'noCentralAdmin', CASE WHEN v_central THEN 0 ELSE 1 END);
 END $$;
 
 CREATE OR REPLACE FUNCTION public.app_network_identity_expiry_tick()
@@ -344,7 +343,7 @@ END $$;
 -- Lista de Central: verificaciones vigentes por vencer (y vencidas hace ≤ 30 días), con los avisos ya enviados.
 CREATE OR REPLACE FUNCTION public.app_platform_network_identity_expiring(p_days integer)
 RETURNS TABLE (organization_id uuid, organization_name text, verification_id uuid, expires_on date, days_left integer,
-               alerts text[], offers_paused_identity integer)
+               alerts text[], org_alerts text[], offers_paused_identity integer)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 #variable_conflict use_column
 DECLARE
@@ -354,7 +353,10 @@ BEGIN
   PERFORM public.app_network_require_central();
   RETURN QUERY
   SELECT iv.organization_id, org.name, iv.id, iv.expires_on, (iv.expires_on - v_today)::integer,
-         COALESCE((SELECT array_agg(a.threshold ORDER BY a.created_at) FROM public.network_identity_expiry_alerts a WHERE a.verification_id = iv.id), ARRAY[]::text[]),
+         COALESCE((SELECT array_agg(a.threshold ORDER BY a.created_at) FROM public.network_identity_expiry_alerts a WHERE a.verification_id = iv.id AND a.audience = 'CENTRAL'), ARRAY[]::text[]),
+         -- Organización: el de 30 días lo registra 198 (expiry_notice_sent_at); el de 7 días, esta tabla.
+         (CASE WHEN iv.expiry_notice_sent_at IS NOT NULL THEN ARRAY['D30'] ELSE ARRAY[]::text[] END)
+           || COALESCE((SELECT array_agg(a.threshold) FROM public.network_identity_expiry_alerts a WHERE a.verification_id = iv.id AND a.audience = 'ORGANIZATION'), ARRAY[]::text[]),
          (SELECT count(*)::integer FROM public.network_offers o WHERE o.organization_id = iv.organization_id AND o.status = 'PAUSED' AND o.paused_reason = 'IDENTITY')
     FROM public.organization_identity_verifications iv
     JOIN public.organizations org ON org.id = iv.organization_id
@@ -364,13 +366,10 @@ BEGIN
 END $$;
 
 -- 5. Auditoría coherente al paginar (residuales de N5A) --------------------------------------------------------------
--- (b) Retenciones por reportes «solo el día»: se ordenan al inicio del día, así que una de HOY se colaba detrás de la
---     página ya vista. Ahora toda la navegación usa un «hasta» fijo (asOf, el instante de la primera página) aplicado a
---     la hora REAL de cada fila (que nunca se muestra): lo posterior a asOf aparece solo al recargar, nunca a media
---     navegación. La clave de esas filas es oferta + día + ordinal (como en 212), contado solo hasta asOf.
--- asOf solo puede ser de los últimos 30 minutos (lo comprueban la ruta y estas funciones): con un asOf antiguo o
--- inventado se podría averiguar, por búsqueda binaria, la hora real de una retención «solo el día». Dentro de esa
--- ventana, lo que se puede deducir es lo mismo que viendo cambiar la lista de ofertas en tiempo real.
+-- (b) Retenciones por reportes «solo el día»: se ordenan al inicio del día y se incluyen por FECHA respecto de asOf (nunca
+--     por su hora real, que no se muestra ni se puede deducir variando asOf). La clave es oferta + día + ordinal (como en
+--     212); el ordinal crece al final. Una de hoy que llega a mitad de la navegación y cae en lo ya visto la señala el
+--     conteo (abajo). asOf, además, solo vale 30 minutos (ruta y funciones): defensa adicional, no la protección principal.
 -- (a) Transacciones largas: una fila con hora anterior a asOf puede confirmarse cuando ya pasó su página. No se puede
 --     reordenar sin la hora de confirmación, así que se DETECTA: la función de conteo dice cuántas filas hay hasta la
 --     última vista; si son más de las cargadas, la interfaz pide recargar. Nunca hay omisiones silenciosas.
@@ -396,8 +395,7 @@ BEGIN
   SELECT CASE WHEN e.event = 'OFFER_PAUSED_REPORTS'
               THEN (date_trunc('day', e.occurred_at AT TIME ZONE 'America/Puerto_Rico')) AT TIME ZONE 'America/Puerto_Rico'
               ELSE e.occurred_at END,
-         -- Solo el día: como en 212, oferta + día + ordinal (el id acotaría la hora). El ordinal se cuenta solo entre las
-         -- filas hasta asOf, así que durante la navegación solo crece al final; si una tardía lo mueve, el conteo lo detecta.
+         -- Solo el día: como en 212, oferta + día + ordinal por id (el id acotaría la hora). Las nuevas solo se añaden al final.
          3, CASE WHEN e.event = 'OFFER_PAUSED_REPORTS'
                  THEN 'd' || md5(COALESCE(e.offer_id::text, '') || ':' || (e.occurred_at AT TIME ZONE 'America/Puerto_Rico')::date::text) || ':'
                       || lpad((row_number() OVER (PARTITION BY e.event, e.offer_id, (e.occurred_at AT TIME ZONE 'America/Puerto_Rico')::date ORDER BY e.id))::text, 4, '0')
@@ -405,7 +403,13 @@ BEGIN
          'EVENT', e.event, NULL, NULL, e.event = 'OFFER_PAUSED_REPORTS', e.organization_id, e.offer_id, NULL, NULL,
          CASE WHEN e.event = 'OFFER_PAUSED_REPORTS' THEN NULL ELSE e.actor_user_id END, NULL, false, NULL, NULL
     FROM public.network_events e
-   WHERE (v_all OR 'EVENT' = ANY (p_sources)) AND (p_as_of IS NULL OR e.occurred_at <= p_as_of)
+   WHERE (v_all OR 'EVENT' = ANY (p_sources))
+     -- «Solo el día»: se incluye por FECHA (de Puerto Rico), nunca comparando su hora real con asOf: ningún asOf del mismo
+     -- día cambia el resultado, así que no se puede deducir la hora. Una de hoy que llega a mitad de la navegación se
+     -- coloca al inicio del día; si cae en lo ya visto, el conteo la señala. El resto, por su hora real.
+     AND (p_as_of IS NULL OR CASE WHEN e.event = 'OFFER_PAUSED_REPORTS'
+                                  THEN (e.occurred_at AT TIME ZONE 'America/Puerto_Rico')::date <= (p_as_of AT TIME ZONE 'America/Puerto_Rico')::date
+                                  ELSE e.occurred_at <= p_as_of END)
      AND (p_org IS NULL OR e.organization_id = p_org) AND (p_offer IS NULL OR e.offer_id = p_offer)
      AND (e.event IN ('OFFER_CREATED', 'OFFER_UPDATED', 'OFFER_PUBLISHED', 'OFFER_RESUMED', 'OFFER_FILLED', 'OFFER_EXPIRED',
                       'OFFER_PAUSED_IDENTITY', 'OFFER_PAUSED_REPORTS', 'IDENTITY_EXPIRY_NOTICE',
@@ -496,7 +500,7 @@ DO $$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
-      'public.app_network_reason_person_word(text)', 'public.app_network_reason_common_words()', 'public.app_network_name_norm(text)', 'public.app_network_reason_label(text)',
+      'public.app_network_reason_proper_name(text)', 'public.app_network_reason_allowed_capitals()', 'public.app_network_name_norm(text)', 'public.app_network_reason_label(text)',
       'public.app_network_reason_allowed(text, text, text)', 'public.app_network_reason_compose(text, text, text, text)',
       'public.app_network_reason_category(text)', 'public.app_network_identity_threshold(integer)',
       'public.app_network_identity_expiry_tick_at(timestamptz)', 'public.app_network_audit_rows(uuid, uuid, text[], timestamptz)',
@@ -526,7 +530,7 @@ BEGIN
   END IF;
   IF has_function_privilege('app_runtime', 'public.app_network_identity_expiry_tick_at(timestamptz)', 'EXECUTE')
      OR has_function_privilege('app_runtime', 'public.app_network_audit_rows(uuid, uuid, text[], timestamptz)', 'EXECUTE')
-     OR has_function_privilege('app_runtime', 'public.app_network_reason_person_word(text)', 'EXECUTE')
+     OR has_function_privilege('app_runtime', 'public.app_network_reason_proper_name(text)', 'EXECUTE')
      OR has_function_privilege('app_runtime', 'public.app_network_admin_reason(text, uuid, uuid)', 'EXECUTE')
      -- La fase 2 sigue intacta: sin permiso a las decisiones de 198 ni a las «_legacy».
      OR has_function_privilege('app_runtime', 'public.app_platform_network_offer_action(uuid, text, text)', 'EXECUTE')
@@ -535,7 +539,7 @@ BEGIN
     RAISE EXCEPTION '214 final check: unexpected function privileges or phase 2 missing';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-              WHERE n.nspname = 'public' AND p.proname IN ('app_network_reason_person_word', 'app_network_admin_reason',
+              WHERE n.nspname = 'public' AND p.proname IN ('app_network_admin_reason',
                      'app_platform_network_offer_action_v3', 'app_platform_network_review_report_v3', 'app_platform_network_set_settings_v3',
                      'app_platform_network_offers_page', 'app_platform_network_reports_page', 'app_network_identity_expiry_tick_at',
                      'app_network_identity_expiry_tick', 'app_platform_network_identity_expiring', 'app_network_audit_rows',
