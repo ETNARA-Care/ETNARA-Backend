@@ -101,6 +101,24 @@ R4 o un 4.º borrado.
 
 **Límite:** 3 + 2 + 2 + 1 + 1 = **9 ≤ 10**. ✅
 
+### 1.5 Resultado de 3B-0: CERRADO (14-dic-2026)
+
+- **Autorización:** Rafa, 14-dic, 19:58 AST (GPT: favorable con condiciones). Solo los 3 ids de §1.2.
+- **Comprobación previa** (23:58 UTC): los ids, fechas y tamaños coincidían, PITR estaba activo y #4 y #5 estaban
+  presentes. Sin discrepancias.
+- **Borrado:** lo hizo Rafa en el panel de Railway, porque Railway exige su código de doble factor; la herramienta lo
+  rechazó sin borrar nada. Rafa confirmó el borrado a las 20:04 AST.
+- **Comprobación posterior** (15-dic, 00:04 UTC):
+  - **9 respaldos**, y ya no aparece ninguno de los 3 ids borrados. Los 9 restantes coinciden uno a uno con el
+    inventario (ids, fechas y tamaños sin cambios).
+  - **PITR activo.** Volumen al 22 % (1,1 de 5 GB), sin cambios pendientes.
+  - **#341:** `c4557feb` (28-oct, 517 MB) y `15e316ec` (27-oct, 509 MB) intactos.
+- **Capacidad:** **9 de 10 → 1 hueco libre**, aceptado de forma provisional; el objetivo permanente es tener al menos 2.
+  Se liberaron unos 337 MB exclusivos.
+- **Política vigente:** R1 (rotación por sucesor verificado, con autorización por id), R2 (`cbf3105c` caduca el 12-ene) y
+  R3 (puntos de PITR). Sin espera obligatoria de 7 días.
+- **Lo siguiente** (3B-1) espera el dictamen de DUET y la autorización de Rafa.
+
 ## 2. 3B-1 · R-07 (backend)
 
 **Archivos:**
