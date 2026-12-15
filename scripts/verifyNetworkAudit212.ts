@@ -420,7 +420,7 @@ async function main() {
     evRows.some((e) => e.event === "APPLICATION_SUBMITTED") && evRows.some((e) => e.event === "OFFER_REPORTED"), evRows.map((e) => e.event));
   const pausedRep = big.filter((x) => x.kind === "OFFER_PAUSED_REPORTS");
   check("A3d. La retención por reportes sale solo con el día (medianoche de Puerto Rico), sin actor y con una clave que no es el id secuencial",
-    pausedRep.length >= 1 && pausedRep.every((x) => x.dayOnly === true && x.actorEmail === null && /T04:00:00\.000000Z$/.test(x.occurredAt) && /^d[0-9a-f]{32}:\d{4}$/.test(x.key)),
+    pausedRep.length >= 1 && pausedRep.every((x) => x.dayOnly === true && x.actorEmail === null && /T04:00:00\.000000Z$/.test(x.occurredAt) && /^d[0-9a-f]{32}(:\d{4})?$/.test(x.key)),
     pausedRep.map((x) => [x.occurredAt, x.actorEmail, x.key]));
   const onlyEvents = await pageAll("&sources=EVENT", 100);
   check("A3d2. Solo eventos: las decisiones de Central siguen visibles como evento (no se ocultan por la deduplicación si no se piden las decisiones)",
@@ -476,6 +476,8 @@ async function main() {
   const reportsSnap = async () => (await q<{ h: string }>(`SELECT md5(string_agg(id::text || coalesce(review_reason,'') || coalesce(review_batch_of::text,''), '|' ORDER BY id)) h FROM network_offer_reports`)).rows[0].h;
   const snap1 = await snapshot(), rep1 = await reportsSnap();
   const { readFileSync } = await import("node:fs");
+  // Orden de reversión 214 → 213 → 212: con N5B aplicada, primero su reversión (se reaplica abajo con las demás).
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '214_network_avisos_paginacion.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"));
   if (PHASE === 2) await q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8"));
   await q(readFileSync(join(process.cwd(), "ops", "212_network_admin_audit.rollback.sql"), "utf8"));
   const afterRb = await snapshot(), repRb = await reportsSnap();

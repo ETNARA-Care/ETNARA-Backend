@@ -11,7 +11,7 @@ import { withPlatformContext, withTenantContext, withUserContext } from "../../c
  *   - ETNARA Central: withPlatformContext
  */
 export class NetworkError extends Error {
-  constructor(public readonly code: string, public readonly status: number, public readonly detail?: string) { super(code); }
+  constructor(public readonly code: string, public readonly status: number, public readonly detail?: string, public readonly word?: string) { super(code); }
 }
 
 const STATUS: Record<string, number> = {
@@ -31,15 +31,19 @@ const STATUS: Record<string, number> = {
   NETWORK_DRAFT_LIMIT: 409, NETWORK_IDENTITY_EXPIRY_REQUIRED: 400, NETWORK_EMAIL_NOT_VERIFIED: 403,
   // 212 (N5A): motivo administrativo con datos de contacto, límites cambiados por otra persona, evidencia inalterable.
   NETWORK_REASON_NOT_ALLOWED: 422, NETWORK_SETTINGS_CHANGED: 409, NETWORK_AUDIT_APPEND_ONLY: 409, NETWORK_AUDIT_REQUIRED: 409,
+  // 214 (N5B): categoría de motivo no admitida para esa decisión.
+  NETWORK_REASON_CODE_INVALID: 400,
 };
 
 /** Error de la base → NetworkError con código fijo (nunca el texto de PostgreSQL). */
 export function toNetworkError(error: unknown): NetworkError | null {
-  const e = error as { message?: unknown; code?: unknown; detail?: unknown } | null;
+  const e = error as { message?: unknown; code?: unknown; detail?: unknown; hint?: unknown } | null;
   if (!e || typeof e.message !== "string") return null;
   if (STATUS[e.message] !== undefined) {
     const detail = (e.message === "NETWORK_TEXT_NOT_ALLOWED" || e.message === "NETWORK_REASON_NOT_ALLOWED") && typeof e.detail === "string" && /^[A-Z]{3,12}$/.test(e.detail) ? e.detail : undefined;
-    return new NetworkError(e.message, STATUS[e.message], detail);
+    // 214: la palabra del motivo que coincide con el nombre de una cuidadora registrada (solo letras; solo para Central).
+    const word = e.message === "NETWORK_REASON_NOT_ALLOWED" && detail === "PERSON" && typeof e.hint === "string" && /^[\p{L}]+( [\p{L}]+)?$/u.test(e.hint) && e.hint.length <= 60 ? e.hint : undefined;
+    return new NetworkError(e.message, STATUS[e.message], detail, word);
   }
   if (e.code === "23514" || e.code === "22P02" || e.code === "22007" || e.code === "22008" || e.code === "22003") return new NetworkError("INVALID_PAYLOAD", 400);
   return null;
@@ -267,8 +271,83 @@ export function centralAudit(userId: string, q: AuditQuery) {
   });
 }
 
+// ----------------------------------------------------------------------------------------------- 214 · N5B
+/** 214 aplicada con este código: categorías de motivo, listas paginadas, avisos de identidad y auditoría con asOf. */
+export const NETWORK_N5B = true;
+
+export function centralOfferActionV3(userId: string, offerId: string, action: string, code: string, note: string | null) {
+  return central(userId, async (trx) => (await sql<{ r: string }>`
+    SELECT public.app_platform_network_offer_action_v3(${offerId}::uuid, ${action}, ${code}, ${note}) AS r`.execute(trx)).rows[0].r);
+}
+export function centralReviewReportV3(userId: string, reportId: string, decision: string, code: string, note: string | null) {
+  return central(userId, async (trx) => (await sql<{ r: string }>`
+    SELECT public.app_platform_network_review_report_v3(${reportId}::uuid, ${decision}, ${code}, ${note}) AS r`.execute(trx)).rows[0].r);
+}
+export function setCentralSettingsV3(userId: string, s: { maxActiveOffersPerOrg: number; maxActiveApplicationsPerCaregiver: number; reportPauseThreshold: number },
+                                     code: string, note: string | null, expectedUpdatedAt: string) {
+  return central(userId, async (trx) => { await sql`SELECT public.app_platform_network_set_settings_v3(${s.maxActiveOffersPerOrg}, ${s.maxActiveApplicationsPerCaregiver},
+                                                            ${s.reportPauseThreshold}, ${code}, ${note}, ${expectedUpdatedAt}::timestamptz)`.execute(trx); });
+}
+export interface PageCursor { ts: string; id: string }
+const US = (col: string) => sql.raw(`to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`);
+/** A6: página de ofertas (más recientes primero). El cursor lleva la fecha con microsegundos para no repetir ni saltar filas. */
+export function centralOffersPage(userId: string, organizationId: string | null, status: string | null, cursor: PageCursor | null, limit: number) {
+  return central(userId, async (trx) => {
+    const all = rows(await sql`SELECT ${US("p.published_at")} AS page_ts, p.* FROM public.app_platform_network_offers_page(${organizationId}::uuid, ${status},
+                                 ${cursor?.ts ?? null}::timestamptz, ${cursor?.id ?? null}::uuid, ${limit + 1}) p`.execute(trx));
+    const page = all.slice(0, limit);
+    const last = page[page.length - 1] as Record<string, unknown> | undefined;
+    return { items: page.map(({ pageTs: _t, ...rest }) => rest), next: all.length > limit && last ? { ts: String(last.pageTs), id: String(last.id) } : null };
+  });
+}
+export function centralReportsPage(userId: string, status: string | null, offerId: string | null, organizationId: string | null, cursor: PageCursor | null, limit: number) {
+  return central(userId, async (trx) => {
+    const all = rows(await sql`SELECT ${US("p.created_at")} AS page_ts, p.* FROM public.app_platform_network_reports_page(${status}, ${offerId}::uuid, ${organizationId}::uuid,
+                                 ${cursor?.ts ?? null}::timestamptz, ${cursor?.id ?? null}::uuid, ${limit + 1}) p`.execute(trx));
+    const page = all.slice(0, limit);
+    const last = page[page.length - 1] as Record<string, unknown> | undefined;
+    return { items: page.map(({ pageTs: _t, ...rest }) => rest), next: all.length > limit && last ? { ts: String(last.pageTs), id: String(last.id) } : null };
+  });
+}
+/** A5: identidades vigentes que vencen en `days` días (y vencidas hace ≤ 30), con los avisos ya enviados. */
+export function centralIdentityExpiring(userId: string, days: number) {
+  return central(userId, async (trx) => rows(await sql`
+    SELECT organization_id, organization_name, verification_id, to_char(expires_on, 'YYYY-MM-DD') AS expires_on, days_left, alerts, offers_paused_identity
+      FROM public.app_platform_network_identity_expiring(${days})`.execute(trx)));
+}
+export interface AuditCursorV2 extends AuditCursor { asOf: string }
+/**
+ * Auditoría con «hasta» fijo: la primera página fija asOf (instante del servidor) y todas las siguientes lo reutilizan;
+ * `countThroughLast` dice cuántas filas hay hasta la última devuelta, para detectar las que llegan tarde.
+ */
+export function centralAuditV2(userId: string, q: Omit<AuditQuery, "cursor"> & { cursor: AuditCursorV2 | null }) {
+  return central(userId, async (trx) => {
+    const asOf = q.cursor?.asOf ?? (await sql<{ t: string }>`SELECT ${US("now()")} AS t`.execute(trx)).rows[0].t;
+    const r = await sql<Record<string, unknown>>`
+      SELECT ${US("a.sort_ts")} AS sort_ts_text, a.*
+        FROM public.app_platform_network_audit_v2(${q.organizationId}::uuid, ${q.offerId}::uuid, ${q.sources}::text[], ${q.from}::timestamptz, ${q.to}::timestamptz,
+                                                  ${asOf}::timestamptz, ${q.cursor?.ts ?? null}::timestamptz, ${q.cursor?.src ?? null}::integer, ${q.cursor?.key ?? null},
+                                                  ${q.limit + 1}) a`.execute(trx);
+    const all = rows(r);
+    const page = all.slice(0, q.limit);
+    const last = page[page.length - 1] as Record<string, unknown> | undefined;
+    let countThroughLast: number | null = null;
+    if (last) {
+      countThroughLast = (await sql<{ n: number }>`
+        SELECT public.app_platform_network_audit_count(${q.organizationId}::uuid, ${q.offerId}::uuid, ${q.sources}::text[], ${q.from}::timestamptz, ${q.to}::timestamptz,
+                                                       ${asOf}::timestamptz, ${String(last.sortTsText)}::timestamptz, ${Number(last.src)}::integer, ${String(last.key)}) AS n`.execute(trx)).rows[0].n;
+    }
+    const next = all.length > q.limit && last ? { ts: String(last.sortTsText), src: Number(last.src), key: String(last.key), asOf } : null;
+    return { items: page.map(({ sortTsText, sortTs: _ignored, ...rest }) => ({ occurredAt: sortTsText, ...rest })), next, asOf, countThroughLast };
+  });
+}
+
 // ----------------------------------------------------------------------------------------------- tarea periódica
 export async function runNetworkTick(): Promise<Record<string, number>> {
   const r = await sql<{ out: Record<string, number> }>`SELECT public.app_network_tick() AS out`.execute(db);
-  return r.rows[0]?.out ?? {};
+  const out = r.rows[0]?.out ?? {};
+  if (!NETWORK_N5B) return out;
+  // 214 (A5): avisos de identidad por vencer, idempotentes. Si 198 se saltó (sin SHIFT_BOARD), este también.
+  const a = await sql<{ out: Record<string, number> }>`SELECT public.app_network_identity_expiry_tick() AS out`.execute(db);
+  return { ...out, ...(a.rows[0]?.out ?? {}) };
 }
