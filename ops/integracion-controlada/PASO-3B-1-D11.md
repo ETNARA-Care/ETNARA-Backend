@@ -141,3 +141,34 @@ SELECT count(*) AS filas, count(*) FILTER (WHERE enabled_at IS NOT NULL) AS acti
 | 3B1-HKDF | HKDF para la subclave y hash con clave para el código de correo | 3B-5 (activar MFA) |
 | 3B1-UX | QR, caducidades, bloqueos, envíos no confirmados y tiempos de espera del frontend | 3B-6 |
 | CI-EDGE-1 | Fallo temporal de `edgeSecurityHttp` (no se clasifica como regresión confirmada) | Se vigila |
+
+## 8. Ejecución de D-11 (15-dic-2026)
+
+- **Autorización:** Rafa, 18:40 AST (opción A para `056b9dd2`). Las comprobaciones previas se repitieron a las
+  22:40 UTC y todas coincidieron.
+- **PR #350:** pasó de borrador a listo para revisión. Aprobado por Rafa sobre `848e41e094065d3b71115bd5942d20f971252de6`
+  (23:19:45 UTC), sin saltarse la protección de rama.
+- **Merge** fijado a ese sha a las 23:20:09 UTC → commit de merge **`768ba19568cd43c0d497a3389d0ec45b713abc30`**.
+- **Despliegue automático `058a66ea-8cb6-49e5-9b31-587c8457b52a`:** **SUCCESS** (creado a las 23:20:11 UTC, sobre
+  `768ba19`). El anterior, `9d584609`, queda REMOVED y se puede volver a él.
+- **Arranque:**
+  - todas las migraciones con «SKIP (ya registrada)», sin migraciones nuevas;
+  - `DB_RUNTIME_ROLE`: `app_runtime`, sin superusuario ni `bypassrls`; 189 de 196 tablas con RLS;
+  - `DB_RUNTIME_READINESS ready=true`: 347 permisos y 230 funciones, sin faltantes;
+  - autocomprobación del almacenamiento de fotos: PASS.
+- **Vigilancia de 30 minutos** (23:21–23:51 UTC):
+  - `/health/db` → `{"status":"ok"}`;
+  - **0** registros de error o aviso del contenedor nuevo, ni de Resend, MFA o idempotencia;
+  - **0** respuestas 5xx;
+  - las únicas líneas de error son el `SIGTERM` de npm del contenedor anterior (log del 14-dic), que es la parada
+    normal del despliegue sustituido;
+  - tráfico casi nulo: `/health/db` 200 y `/robots.txt` 404.
+- **Inicio de sesión y recuperación de contraseña:** la prueba manual pedida a Rafa **no se hizo en la ventana**. No
+  hubo peticiones a `/auth/login` ni a `/auth/password-reset/request`. Queda **pendiente de confirmar**. La regresión
+  está cubierta en CI (K1 y K4, y `resendDelivery3b1`). Invitaciones: no hubo envíos, y tampoco errores.
+- **MFA:** sigue desactivado; las 3 variables siguen sin definirse; no se cambió ninguna.
+- **Cambio pendiente `056b9dd2`:** **no se aplicó**, sigue igual. `etnara-tmp-pgdump-respaldo` sigue sin ningún
+  despliegue.
+- **Base de datos:** PITR activo; 7 respaldos; 2 de 500 conexiones; sin bloqueos.
+- **Resultado:** **3B-1 desplegado sin incidencias.** Solo falta la confirmación manual de inicio de sesión y
+  recuperación de contraseña. B-004 y REC-PASO2-1 siguen abiertos.

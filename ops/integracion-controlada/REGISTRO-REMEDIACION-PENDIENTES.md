@@ -43,3 +43,4 @@ cuando lo hay.
 | CI-EDGE-1 | Fallo temporal de `edgeSecurityHttp` en la validación de DUET | Observación | No es una regresión confirmada; se vigila |
 | INV-PGDUMP-1 (actualización) | `d54232b1` y el parche `056b9dd2` pertenecen a la línea N1 (respaldo cifrado antes de #339). La frase sellada de Rafa está pendiente de aplicar. El servicio no tiene fuente, así que no ejecuta nada | **Se recomienda no descartarlo** | Si se descarta, se pierde la frase de N1; comprobarlo antes y después del despliegue de #350 |
 | 3B-1 · inscripciones | Consulta de solo lectura de Rafa el 15-dic: 0 / 0 / 0 / 0 | Satisfactoria (GPT) | Evidencia en PASO-3B-1-D11.md §2 |
+| 3B-1 D-11 | Merge `768ba19` y despliegue `058a66ea` SUCCESS (15-dic, 23:20 UTC). 30 min sin errores ni 5xx; el parche `056b9dd2` no se aplicó | **Desplegado** | Pendiente: confirmación manual de Rafa (inicio de sesión y correo de recuperación) |
