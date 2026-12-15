@@ -119,6 +119,23 @@ R4 o un 4.º borrado.
   R3 (puntos de PITR). Sin espera obligatoria de 7 días.
 - **Lo siguiente** (3B-1) espera el dictamen de DUET y la autorización de Rafa.
 
+### 1.6 D-10, segunda fase: 2 candidatos para llegar a 7 (propuesta; nada borrado)
+
+**Objetivo:** 9 → 7. Al crear el respaldo de 3B-4 quedarían 8 de 10, con **2 huecos libres**.
+
+| Id completo | Fecha (UTC) | Tamaño / solo en él | Relevancia histórica | Justificación |
+|---|---|---|---|---|
+| `e332ea9c-c9a0-468f-a617-f1d59e559f78` | 25-oct-2026 13:24 | 244 MB / 134 MB | El más antiguo de los que quedan. Estado de demostración del 25-oct por la mañana, antes de la migración 121 (deducido por la hora) | Lo cubren estados posteriores del mismo día que se conservan (`3a495c4c` y `d1f4bde4`). Sin clientes reales en octubre. #341 no lo necesita (usa #4 y #5) |
+| `1a84b873-fe4f-4d48-9063-5ba4a4c73990` | 25-oct-2026 14:24 | 244 MB / 134 MB | Una hora después del anterior; antes de la migración 122 (deducido) | Mismos motivos. Es un estado intermedio de una misma tanda de migraciones de demostración |
+
+- **Se liberan** unos 268 MB exclusivos.
+- **Se conservan:** los 3 respaldos previos a migraciones de diciembre (`123b07ad`, `cbf3105c` y `8abc02f5`); #4 y #5 para
+  #341; y `3a495c4c` y `d1f4bde4` como el estado de octubre más reciente anterior a #4 y #5.
+- **Lo deducido:** a qué migración precede cada uno se deduce de la hora; el contenido no se ha leído. Para decidir no
+  depende de eso: ambos son de demostración y anteriores a otros que se conservan.
+- **Alternativa descartada:** `8abc02f5` (rotación R1; su sucesor está verificado). Se reserva para crear el respaldo
+  previo al paso 4 sin perder huecos.
+
 ## 2. 3B-1 · R-07 (backend)
 
 **Archivos:**
