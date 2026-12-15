@@ -33,6 +33,8 @@ const STATUS: Record<string, number> = {
   NETWORK_REASON_NOT_ALLOWED: 422, NETWORK_SETTINGS_CHANGED: 409, NETWORK_AUDIT_APPEND_ONLY: 409, NETWORK_AUDIT_REQUIRED: 409,
   // 214 (N5B): categoría de motivo no admitida para esa decisión.
   NETWORK_REASON_CODE_INVALID: 400,
+  // 214: el «hasta» de la auditoría solo vale 30 minutos (se vuelve a la primera página).
+  NETWORK_AUDIT_CURSOR_EXPIRED: 409,
 };
 
 /** Error de la base → NetworkError con código fijo (nunca el texto de PostgreSQL). */
@@ -348,6 +350,12 @@ export async function runNetworkTick(): Promise<Record<string, number>> {
   const out = r.rows[0]?.out ?? {};
   if (!NETWORK_N5B) return out;
   // 214 (A5): avisos de identidad por vencer, idempotentes. Si 198 se saltó (sin SHIFT_BOARD), este también.
-  const a = await sql<{ out: Record<string, number> }>`SELECT public.app_network_identity_expiry_tick() AS out`.execute(db);
-  return { ...out, ...(a.rows[0]?.out ?? {}) };
+  // Sin la 214 (código desplegado antes que la migración, o 214 revertida) se omite sin fallar.
+  try {
+    const a = await sql<{ out: Record<string, number> }>`SELECT public.app_network_identity_expiry_tick() AS out`.execute(db);
+    return { ...out, ...(a.rows[0]?.out ?? {}) };
+  } catch (err) {
+    if ((err as { code?: string })?.code === "42883") return out;
+    throw err;
+  }
 }

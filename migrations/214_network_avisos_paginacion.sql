@@ -30,60 +30,62 @@ END $$;
 -- («Hablé con Rosa») sí. Dos palabras seguidas que formen el nombre de una cuidadora («rosa vega») siempre.
 CREATE OR REPLACE FUNCTION public.app_network_reason_common_words()
 RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  -- Solo palabras de diccionario (sin acentos, como se comparan). Ningún apellido o nombre que no sea una palabra corriente.
   SELECT ARRAY[
-    -- apellidos y nombres que son palabras corrientes
-    'mercado','delgado','delgada','franco','franca','santos','santo','santa','rosa','rosas','luna','vega','valle','torres','torre',
-    'blanco','blanca','ramos','ramo','pagan','cruz','flores','flor','leon','león','castillo','campos','campo','prado','sierra','montes',
-    'monte','nieves','nieve','gloria','aurora','sol','cielo','angel','ángel','angeles','ángeles','luz','paz','mar','rios','ríos','fuentes',
-    'fuente','soto','calle','camino','iglesias','iglesia','molina','molino','herrera','pastor','piedra','roca','toro','lobo','conde',
-    'reyes','rey','caballero','guerra','bueno','buena','alegre','bonilla','salvador','victoria','mercedes','dolores','pilar','consuelo',
-    'esperanza','caridad','milagros','socorro','amparo','rocio','rocío','estrella','paloma','perla','diamante','oro','plata','marina',
-    'serrano','moreno','morena','rubio','rubia','calvo','pacheco','manso','mansa','cordero','vidal','salas','sala','casas','casa',
-    'quintana','granados','olivo','olivera','naranjo','manzano','pinto','pinta','vergara','castro','losada','lozada','ortiz','benito',
-    'clemente','justo','justa','severo','severa','prudencio','modesto','modesta','tranquilo','fiel','dulce','feliz','jardin','jardín',
-    -- palabras frecuentes en motivos de moderación
-    'pago','pagos','paga','engañoso','engañosa','engañosas','engañosos','condiciones','oferta','ofertas','contenido','inapropiado',
-    'discriminatorio','datos','contacto','fuera','plataforma','información','informacion','falsa','falso','incompleta','incompleto',
-    'identidad','organización','organizacion','revisión','revision','petición','peticion','completada','problemas','problema',
-    'corrigió','corrigio','evidencia','suficiente','revisar','incumple','normas','norma','reporte','reportes','duplicado','revisado',
-    'ajuste','operativo','límites','limites','límite','limite','prevención','prevencion','abuso','indebido','otro','motivo','retirada',
-    'retirado','pausa','pausada','cierre','cerrada','turno','turnos','horario','salario','tarifa','cuidado','cuidadora','cuidadoras',
-    'hogar','servicio','servicios','agencia','agencias','prueba','queja','quejas','cliente','clientes','persona','personas','nombre',
-    'nombres','precio','precios','dinero','cobro','cobrar','semana','semanas','meses','tiempo','lugar','zona','pueblo','ciudad',
-    'centro','norte','oeste','este','grande','pequeño','pequeña','nueva','nuevo','buen','mala','malo','alto','alta','baja','bajo'
+    'mercado','delgado','delgada','franco','franca','santo','santos','santa','rosa','rosas','luna','vega','valle','torre','torres',
+    'blanco','blanca','ramo','ramos','cruz','flor','flores','leon','castillo','campo','campos','prado','sierra','monte','montes',
+    'cielo','angel','luz','paz','mar','rio','rios','fuente','fuentes','calle','camino','iglesia','piedra','roca','toro','lobo',
+    'rey','guerra','bueno','buena','alegre','estrella','oro','plata','marina','moreno','morena','rubio','rubia','cordero','sala',
+    'salas','casa','casas','justo','justa','dulce','feliz','jardin','caballero','pagan','paga','pago','pagos',
+    'engañoso','engañosa','engañosas','engañosos','condiciones','oferta','ofertas','contenido','inapropiado','discriminatorio','datos',
+    'contacto','fuera','plataforma','informacion','falsa','falso','incompleta','incompleto','identidad','organizacion','revision',
+    'peticion','completada','problemas','problema','corrigio','evidencia','suficiente','revisar','incumple','normas','norma',
+    'reporte','reportes','duplicado','revisado','ajuste','operativo','limites','limite','prevencion','abuso','indebido','otro','motivo',
+    'retirada','retirado','pausa','pausada','cierre','cerrada','turno','turnos','horario','salario','tarifa','cuidado','cuidadora',
+    'cuidadoras','hogar','servicio','servicios','agencia','agencias','prueba','queja','quejas','cliente','clientes','persona','personas',
+    'nombre','nombres','precio','precios','dinero','cobro','cobrar','semana','semanas','meses','tiempo','lugar','zona','pueblo','ciudad',
+    'centro','norte','oeste','este','grande','nueva','nuevo','buen','mala','malo','alto','alta','baja','bajo'
   ]::text[]
 $$;
 
+-- Normaliza para comparar nombres: minúsculas y sin acentos (Núñez = nunez, Ángel = angel).
+CREATE OR REPLACE FUNCTION public.app_network_name_norm(p text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
+  SELECT translate(lower(COALESCE(p, '')), 'áéíóúüàèìòùâêîôûäëïö', 'aeiouuaeiouaeiouaeio')
+$$;
+
 -- Devuelve la palabra (o el par de palabras) del motivo que coincide con el nombre de una cuidadora registrada, o NULL.
+--   * Dos palabras seguidas (por espacio o guion, en cualquier orden) que formen nombre y apellido: siempre.
+--   * Una palabra de 4+ letras igual a un nombre o apellido: siempre, salvo que sea una palabra corriente escrita en
+--     minúscula («retirada del mercado»). En mayúscula, en cualquier posición de la frase, cuenta como nombre.
+-- Se compara sin acentos y en toda la plataforma (el rechazo no dice quién reportó).
 CREATE OR REPLACE FUNCTION public.app_network_reason_person_word(p_text text)
 RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   v_hit text;
 BEGIN
   WITH toks AS (
-    SELECT t.ord, m[1] AS sep, m[2] AS word, lower(m[2]) AS w
+    SELECT t.ord, m[1] AS sep, m[2] AS word, public.app_network_name_norm(m[2]) AS w
       FROM regexp_matches(COALESCE(p_text, ''), '([^[:alpha:]]*)([[:alpha:]]+)', 'g') WITH ORDINALITY AS t(m, ord)
   ), pairs AS (
     SELECT a.w AS w1, b.w AS w2, a.word || ' ' || b.word AS shown
       FROM toks a JOIN toks b ON b.ord = a.ord + 1
-     WHERE b.sep ~ '^[[:space:]]+$' AND char_length(a.w) >= 3 AND char_length(b.w) >= 3
+     WHERE b.sep ~ '^[[:space:]-]+$' AND char_length(a.w) >= 3 AND char_length(b.w) >= 3
   ), names AS (
-    SELECT w.id, n.ord, n.part
+    SELECT w.id, n.ord, public.app_network_name_norm(n.part) AS part
       FROM public.workers w
-     CROSS JOIN LATERAL regexp_split_to_table(lower(btrim(w.display_name)), '[^[:alpha:]]+') WITH ORDINALITY AS n(part, ord)
+     CROSS JOIN LATERAL regexp_split_to_table(btrim(w.display_name), '[^[:alpha:]]+') WITH ORDINALITY AS n(part, ord)
      WHERE n.part <> ''
   )
   SELECT shown INTO v_hit FROM (
-    -- Nombre de dos palabras seguidas (nombre y apellido, o dos apellidos).
     SELECT p.shown, 1 AS pri FROM pairs p
-     WHERE EXISTS (SELECT 1 FROM names a JOIN names b ON b.id = a.id AND b.ord = a.ord + 1 WHERE a.part = p.w1 AND b.part = p.w2)
+     WHERE EXISTS (SELECT 1 FROM names a JOIN names b ON b.id = a.id AND b.ord = a.ord + 1
+                    WHERE (a.part = p.w1 AND b.part = p.w2) OR (a.part = p.w2 AND b.part = p.w1))
     UNION ALL
-    -- Una palabra de 4+ letras: si no es corriente, siempre; si lo es, solo en mayúscula a media frase.
     SELECT t.word, 2 FROM toks t
      WHERE char_length(t.w) >= 4
        AND EXISTS (SELECT 1 FROM names n WHERE n.part = t.w)
-       AND (NOT (t.w = ANY (public.app_network_reason_common_words()))
-            OR (t.word <> lower(t.word) AND t.ord > 1 AND t.sep !~ '[.!?¡¿:;]'))
+       AND (NOT (t.w = ANY (public.app_network_reason_common_words())) OR t.word <> lower(t.word))
   ) hits ORDER BY pri LIMIT 1;
   RETURN v_hit;
 END $$;
@@ -291,10 +293,18 @@ DECLARE
   v_new boolean;
   n_central integer := 0; n_org integer := 0; n_expired integer := 0;
 BEGIN
+  -- Sin ninguna administración de plataforma activa no se registra nada: el aviso se envía cuando la haya.
+  IF NOT EXISTS (SELECT 1 FROM public.platform_admins pa JOIN public.users u ON u.id = pa.user_id AND u.status = 'active' WHERE pa.revoked_at IS NULL) THEN
+    RETURN jsonb_build_object('identityAlertsCentral', 0, 'identityRemindersOrg', 0, 'identityExpiredAlerts', 0, 'noCentralAdmin', 1);
+  END IF;
+  -- Solo las que tienen pendiente el aviso de hoy (el límite se aplica después de excluir las ya avisadas).
   FOR v IN SELECT iv.id, iv.organization_id, iv.expires_on
              FROM public.organization_identity_verifications iv
             WHERE iv.revoked_at IS NULL AND iv.expires_on IS NOT NULL
               AND iv.expires_on BETWEEN v_today - 30 AND v_today + 30
+              AND public.app_network_identity_threshold(iv.expires_on - v_today) IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM public.network_identity_expiry_alerts a
+                               WHERE a.verification_id = iv.id AND a.threshold = public.app_network_identity_threshold(iv.expires_on - v_today))
             ORDER BY iv.expires_on, iv.id LIMIT 500 LOOP
     v_th := public.app_network_identity_threshold(v.expires_on - v_today);
     CONTINUE WHEN v_th IS NULL;
@@ -357,6 +367,9 @@ END $$;
 --     página ya vista. Ahora toda la navegación usa un «hasta» fijo (asOf, el instante de la primera página) aplicado a
 --     la hora REAL de cada fila (que nunca se muestra): lo posterior a asOf aparece solo al recargar, nunca a media
 --     navegación. La clave de esas filas deja de depender del ordinal (que cambiaba al llegar otra del mismo día).
+-- asOf solo puede ser de los últimos 30 minutos (lo comprueban la ruta y estas funciones): con un asOf antiguo o
+-- inventado se podría averiguar, por búsqueda binaria, la hora real de una retención «solo el día». Dentro de esa
+-- ventana, lo que se puede deducir es lo mismo que viendo cambiar la lista de ofertas en tiempo real.
 -- (a) Transacciones largas: una fila con hora anterior a asOf puede confirmarse cuando ya pasó su página. No se puede
 --     reordenar sin la hora de confirmación, así que se DETECTA: la función de conteo dice cuántas filas hay hasta la
 --     última vista; si son más de las cargadas, la interfaz pide recargar. Nunca hay omisiones silenciosas.
@@ -382,9 +395,11 @@ BEGIN
   SELECT CASE WHEN e.event = 'OFFER_PAUSED_REPORTS'
               THEN (date_trunc('day', e.occurred_at AT TIME ZONE 'America/Puerto_Rico')) AT TIME ZONE 'America/Puerto_Rico'
               ELSE e.occurred_at END,
-         -- Solo el día: clave opaca y fija por evento (no el id, que acotaría la hora; no el ordinal, que cambiaba).
+         -- Solo el día: como en 212, oferta + día + ordinal (el id acotaría la hora). El ordinal se cuenta solo entre las
+         -- filas hasta asOf, así que durante la navegación solo crece al final; si una tardía lo mueve, el conteo lo detecta.
          3, CASE WHEN e.event = 'OFFER_PAUSED_REPORTS'
-                 THEN 'd' || md5(COALESCE(e.offer_id::text, '') || ':' || (e.occurred_at AT TIME ZONE 'America/Puerto_Rico')::date::text || ':' || e.id::text)
+                 THEN 'd' || md5(COALESCE(e.offer_id::text, '') || ':' || (e.occurred_at AT TIME ZONE 'America/Puerto_Rico')::date::text) || ':'
+                      || lpad((row_number() OVER (PARTITION BY e.event, e.offer_id, (e.occurred_at AT TIME ZONE 'America/Puerto_Rico')::date ORDER BY e.id))::text, 4, '0')
                  ELSE lpad(e.id::text, 20, '0') END,
          'EVENT', e.event, NULL, NULL, e.event = 'OFFER_PAUSED_REPORTS', e.organization_id, e.offer_id, NULL, NULL,
          CASE WHEN e.event = 'OFFER_PAUSED_REPORTS' THEN NULL ELSE e.actor_user_id END, NULL, false, NULL, NULL
@@ -440,10 +455,12 @@ BEGIN
   IF p_as_of IS NULL OR (p_cursor_ts IS NULL) <> (p_cursor_src IS NULL) OR (p_cursor_ts IS NULL) <> (p_cursor_key IS NULL) THEN
     RAISE EXCEPTION 'INVALID_PAYLOAD' USING ERRCODE = '22023';
   END IF;
+  IF p_as_of > now() OR p_as_of < now() - interval '30 minutes' THEN RAISE EXCEPTION 'NETWORK_AUDIT_CURSOR_EXPIRED' USING ERRCODE = 'P0001'; END IF;
   RETURN QUERY
   SELECT r.sort_ts, r.src, r.key, r.source, r.kind, r.action, r.result, r.day_only, r.organization_id, org.name, r.offer_id, o.title,
          r.report_id, r.batch_of_report_id, u.email, r.reason,
-         CASE WHEN r.source = 'DECISION' THEN public.app_network_reason_category(r.reason) END, r.reason_missing, r.before_values, r.after_values
+         CASE WHEN r.source = 'DECISION' AND public.app_network_reason_allowed(r.kind, r.action, public.app_network_reason_category(r.reason))
+              THEN public.app_network_reason_category(r.reason) END, r.reason_missing, r.before_values, r.after_values
     FROM public.app_network_audit_rows(p_org, p_offer, p_sources, p_as_of) r
     LEFT JOIN public.organizations org ON org.id = r.organization_id
     LEFT JOIN public.network_offers o ON o.id = r.offer_id
@@ -465,6 +482,7 @@ BEGIN
   IF p_as_of IS NULL OR p_through_ts IS NULL OR p_through_src IS NULL OR p_through_key IS NULL THEN
     RAISE EXCEPTION 'INVALID_PAYLOAD' USING ERRCODE = '22023';
   END IF;
+  IF p_as_of > now() OR p_as_of < now() - interval '30 minutes' THEN RAISE EXCEPTION 'NETWORK_AUDIT_CURSOR_EXPIRED' USING ERRCODE = 'P0001'; END IF;
   SELECT count(*)::integer INTO v
     FROM public.app_network_audit_rows(p_org, p_offer, p_sources, p_as_of) r
    WHERE (p_from IS NULL OR r.sort_ts >= p_from) AND (p_to IS NULL OR r.sort_ts < p_to)
@@ -477,7 +495,7 @@ DO $$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
-      'public.app_network_reason_person_word(text)', 'public.app_network_reason_common_words()', 'public.app_network_reason_label(text)',
+      'public.app_network_reason_person_word(text)', 'public.app_network_reason_common_words()', 'public.app_network_name_norm(text)', 'public.app_network_reason_label(text)',
       'public.app_network_reason_allowed(text, text, text)', 'public.app_network_reason_compose(text, text, text, text)',
       'public.app_network_reason_category(text)', 'public.app_network_identity_threshold(integer)',
       'public.app_network_identity_expiry_tick_at(timestamptz)', 'public.app_network_audit_rows(uuid, uuid, text[], timestamptz)',

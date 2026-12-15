@@ -10,7 +10,11 @@
   - Nombres: `app_network_admin_reason` redefinida (única función de 212 que cambia): palabra corriente en minúscula o al inicio de frase no es nombre; en mayúscula a media frase o como par nombre+apellido, sí. Toda la plataforma (no revela quién reportó). La palabra va en HINT → `word` en la respuesta.
   - Auditoría: `app_platform_network_audit_v2` con asOf (hora real de cada fila ≤ asOf) y `app_platform_network_audit_count` (detección de filas tardías). La clave «solo el día» ya no depende del ordinal.
   - Reversión `ops/214…rollback.sql` (restaura el texto exacto de 212, conserva tablas y avisos). `ops/213…rollback.sql` se niega con 214 aplicada; los verificadores de 212 y 213 revierten 214 primero.
-- Pruebas: 214 30/30; 212 36/36; 213 11/11; N1 67/67; `npm test` 1080/1080; manifiesto y guardia de prefijos OK.
+- Revisión independiente R2: NO APROBADO (2 importantes, 5 menores). Corregido en el commit siguiente:
+  - I-1: asOf solo de los últimos 30 minutos (ruta y base; si no, 409 NETWORK_AUDIT_CURSOR_EXPIRED) y clave «solo el día» de nuevo oferta+día+ordinal: ya no se puede deducir la hora oculta de una retención por reportes.
+  - I-2: lista de palabras corrientes solo con palabras de diccionario; sin excepción de inicio de frase (una palabra corriente solo pasa en minúscula); par nombre+apellido en cualquier orden y con guion; comparación sin acentos.
+  - M-1 (límite de 500 tras excluir las ya avisadas; sin Central activa no se registra), M-2 (categoría solo si es admitida para esa decisión), M-3 (la tarea periódica no falla sin la 214), M-4 (acentos). M-5 queda como riesgo residual.
+- Pruebas: 214 32/32; 212 36/36; 213 11/11; N1 67/67; `npm test` 1080/1080; manifiesto y guardia de prefijos OK.
 - Riesgos residuales: ver el informe final de N5B.
 
 ## 2026-12-14 (21:21 →) — N5A · auditoría administrativa de ETNARA Network (rama claude/n5a-network-auditoria, apilada sobre N1 84aeac1)

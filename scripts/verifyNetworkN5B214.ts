@@ -184,6 +184,7 @@ async function main() {
 
   // --- B1 · motivos por categoría ----------------------------------------------------------------------------------------
   const rosa = await caregiver("rosa", "Rosa Mercado"); const zul = await caregiver("zul", "Zuleika Lejana");
+  const ort = await caregiver("ort", "Ana Ortiz"); const nun = await caregiver("nun", "Ángel Núñez");
   const o1 = await publish(A, tA, { title: "Oferta de categorías" });
   const n0 = await nDec();
   const bad1 = await call("POST", `/platform/network/offers/${o1}/action`, tC, { action: "RESUME", reasonCode: "PAGO_ENGANOSO" });
@@ -222,7 +223,15 @@ async function main() {
   // --- B2 · nombres sin falsos positivos, sin delatar a quien reporta ---------------------------------------------------
   const o3 = await publish(A, tA, { title: "Oferta de nombres" });
   const fp1 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "PAUSE", reason: "Retirada del mercado por pago engañoso" });
-  const fp2 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "RESUME", reason: "Mercado laboral revisado sin problemas" });
+  const fp2 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "RESUME", reason: "Revisado: en el mercado laboral no hay problema" });
+  // Revisión R2 de N5B (I-2): apellidos que no son palabras, inicio de frase, par invertido o con guion, acentos, nota de _v3.
+  const o3b = await publish(A, tA, { title: "Oferta de nombres (2)" });
+  const strict = [];
+  for (const reason of ["Revisado. Ortiz dijo que el pago era otro", "Hablé con la señora ortiz sobre el pago", "Lo confirmó mercado rosa por escrito",
+                        "Lo confirmó rosa-mercado por escrito", "Mercado confirmó el pago engañoso", "Llamé a nuñez para aclarar el pago", "Llamé a Ángel para aclarar"])
+    strict.push(await call("POST", `/platform/network/offers/${o3b}/action`, tC, { action: "PAUSE", reason }));
+  const v3note = await call("POST", `/platform/network/offers/${o3b}/action`, tC, { action: "PAUSE", reasonCode: "OTRO", reasonNote: "Rosa llamó para aclarar el pago" });
+  const stillPub = (await st(o3b)).status;
   const nm1 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "PAUSE", reason: "Hablé con Rosa y confirmó el pago" });
   const nm2 = await call("POST", `/platform/network/offers/${o3}/action`, tC, { action: "PAUSE", reason: "Hablé con rosa mercado y confirmó el pago" });
   // Quien reportó (cgs[0] y cgs[1], «ana/bea Ficticia») frente a una cuidadora ajena: misma respuesta (solo cambia la palabra).
@@ -230,7 +239,13 @@ async function main() {
   const rep3 = (await call("GET", `/platform/network/flags?status=PENDING&offerId=${o3}`, tC)).body.items as Json[];
   const nmReporter = await call("POST", `/platform/network/flags/${rep3[0].id}/review`, tC, { decision: "DISMISSED", reason: "Consulté con cora ficticia el caso" });
   const nmOther = await call("POST", `/platform/network/flags/${rep3[0].id}/review`, tC, { decision: "DISMISSED", reason: "Consulté con zuleika lejana el caso" });
-  check("B2. «mercado» corriente ya no se rechaza; «Rosa» a media frase y «rosa mercado» sí; nombrar a quien reportó y a una ajena da la misma respuesta",
+  check("B2b. Revisión R2: apellido que no es palabra (también al inicio de frase o en minúscula), par invertido o con guion, nombre corriente en mayúscula, acentos y la nota de _v3: rechazados sin cambio",
+    strict.every((r) => r.status === 422 && r.body.category === "PERSON") && strict[0].body.word === "Ortiz" && strict[2].body.word === "mercado rosa"
+      && strict[3].body.word === "rosa mercado" && strict[4].body.word === "Mercado" && strict[5].body.word === "nuñez" && strict[6].body.word === "Ángel"
+      && v3note.status === 422 && v3note.body.word === "Rosa" && stillPub === "PUBLISHED",
+    [...strict.map((r) => r.body), v3note.body, stillPub]);
+  void ort; void nun;
+  check("B2. «mercado» corriente en minúscula ya no se rechaza; «Rosa» a media frase y «rosa mercado» sí; nombrar a quien reportó y a una ajena da la misma respuesta",
     fp1.status === 200 && fp2.status === 200 && nm1.status === 422 && nm1.body.word === "Rosa" && nm2.status === 422 && nm2.body.word === "rosa mercado"
       && nmReporter.status === 422 && nmOther.status === 422 && nmReporter.body.category === "PERSON" && nmOther.body.category === "PERSON"
       && Object.keys(nmReporter.body).sort().join() === Object.keys(nmOther.body).sort().join(),
@@ -375,6 +390,9 @@ async function main() {
       && prB.join() === (await sqlReports(`AND organization_id = '${B}'`)).join()
       && prOld.join() === (await sqlReports(`AND offer_id = '${oldest}'`)).join(), [pr.length, prB.length, prOld.length]);
 
+  await call("POST", `/platform/network/offers/${o1}/action`, tC, { action: "PAUSE", reasonCode: "INFORMACION_FALSA" });
+  const freeResume = await call("POST", `/platform/network/offers/${o1}/action`, tC, { action: "RESUME", reason: "Pago o condiciones engañosas. Ya aclarado con la organización" });
+  if (freeResume.status !== 200) throw new Error(`freeResume ${dump(freeResume.body)}`);
   // --- B6 · auditoría con «hasta» fijo y detección de filas tardías ----------------------------------------------------
   type Page = { items: Json[]; nextCursor: string | null; asOf: string; countThroughLast: number | null };
   const auditPage = async (qs: string, cursor: string | null, limit: number) => {
@@ -393,7 +411,10 @@ async function main() {
   const decItems = big.out.filter((x) => x.source === "DECISION");
   check("B6b. Las decisiones con categoría la muestran (reasonCode); las de texto libre no",
     decItems.some((x) => x.reasonCode === "PAGO_ENGANOSO") && decItems.some((x) => x.reasonCode === "OTRO") && decItems.some((x) => x.reasonCode === "SIN_EVIDENCIA")
-      && decItems.some((x) => x.reason === "Mercado laboral revisado sin problemas" && x.reasonCode === null), decItems.filter((x) => x.reasonCode === null).slice(0, 2));
+      && decItems.some((x) => x.reason === "Retirada del mercado por pago engañoso" && x.reasonCode === null)
+      // Revisión R2 (M-2): un texto libre que empieza como una categoría no admitida para esa acción no se presenta como tal.
+      && decItems.some((x) => x.action === "RESUME" && x.reason?.startsWith("Pago o condiciones engañosas") && x.reasonCode === null),
+    decItems.filter((x) => x.reasonCode === null).slice(0, 2));
   // (b) Retención por reportes de HOY a mitad de la navegación: no se cuela detrás de lo ya visto.
   const p1 = await auditPage("&sources=EVENT,DECISION", null, 5);
   const o4 = await publish(A, tA, { title: "Oferta pausada a mitad de la navegación" });
@@ -418,6 +439,16 @@ async function main() {
   const oldCursor = Buffer.from(dump({ ts: "2026-12-15T00:00:00.000000Z", src: 4, key: "00000000000000000001" })).toString("base64url");
   const oc = await call("GET", `/platform/network/audit?limit=5&cursor=${oldCursor}`, tC);
   check("B6e. Un cursor de N5A (sin asOf) se rechaza con 400 (la interfaz vuelve a la primera página)", oc.status === 400, oc.body);
+  // Revisión R2 (I-1): asOf antiguo o futuro no se acepta (por la ruta ni por la base): no sirve para deducir horas ocultas.
+  const forge = (asOf: string) => Buffer.from(dump({ ts: "2030-01-01T00:00:00.000000Z", src: 4, key: "99999999999999999999", asOf })).toString("base64url");
+  const iso = (ms: number) => new Date(ms).toISOString().replace("Z", "000Z");
+  const fOld = await call("GET", `/platform/network/audit?limit=5&cursor=${forge(iso(Date.now() - 2 * 3600_000))}`, tC);
+  const fFut = await call("GET", `/platform/network/audit?limit=5&cursor=${forge(iso(Date.now() + 3600_000))}`, tC);
+  const fSql = await err(() => asUser(central.id, `SELECT * FROM app_platform_network_audit_v2(NULL,NULL,NULL,NULL,NULL, now() - interval '2 hours', NULL,NULL,NULL,5)`, [], "", true));
+  const dayKeys = reload.out.filter((x) => x.dayOnly).map((x) => x.key as string);
+  check("B6f. Revisión R2: asOf de hace 2 h o futuro → 409 NETWORK_AUDIT_CURSOR_EXPIRED (también llamando a la base); la clave «solo el día» es oferta+día+ordinal (sin id)",
+    fOld.status === 409 && fOld.body.error === "NETWORK_AUDIT_CURSOR_EXPIRED" && fFut.status === 409 && fSql.includes("NETWORK_AUDIT_CURSOR_EXPIRED")
+      && dayKeys.length > 0 && dayKeys.every((k) => /^d[0-9a-f]{32}:\d{4}$/.test(k)), [fOld.body, fFut.body, fSql, dayKeys.slice(0, 2)]);
 
   // --- B7 · concurrencia --------------------------------------------------------------------------------------------------
   const o5 = await publish(A, tA, { title: "Oferta de concurrencia" });

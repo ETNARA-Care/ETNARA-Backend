@@ -333,6 +333,9 @@ router.get("/platform/network/audit", requireAuth, route("network-central-audit"
     let parsed: unknown = null;
     try { parsed = JSON.parse(Buffer.from(q.data.cursor, "base64url").toString("utf8")); } catch { parsed = null; }
     const c = cursorSchema.safeParse(parsed); if (!c.success) return bad(res);
+    // 214: asOf solo de los últimos 30 minutos (un asOf antiguo o inventado permitiría deducir horas ocultas).
+    const age = Date.now() - Date.parse(c.data.asOf);
+    if (!(age >= -5_000 && age <= 30 * 60_000)) return void res.status(409).json({ error: "NETWORK_AUDIT_CURSOR_EXPIRED" });
     cursor = c.data;
   }
   const limit = q.data.limit ?? 50;
