@@ -2,6 +2,20 @@
 
 ## In Progress
 
+### NETWORK-MIGRACIONES-RESERVADAS — Numeración reservada para N5 de ETNARA Network (Rafa, 14-dic-2026 21:21)
+- Comprobado el 14-dic a las 21:25 en las 346 ramas remotas y en los PR abiertos: 212, 213 y 214 libres.
+- Ocupadas:
+  - 199 (MFA, main);
+  - 210 (#346, revocación de privilegios);
+  - 211 (main, Web Push);
+  - 300–302 (integración Connect);
+  - 198 es N1 (#339, sin fusionar).
+- **212** — N5A, fase 1: auditoría administrativa de Network (A1, A2, A3, A8, A9 y A10). Depende de 198.
+- **213** — N5A, fase 2: motivos obligatorios. Retira las funciones de transición, de modo que ninguna decisión administrativa se ejecute sin auditoría con motivo. Tiene que estar aplicada antes de cualquier apertura operativa con usuarios reales.
+- **214** — reservada para N5 (N5B, sin autorizar todavía). N5C necesitará otra reserva cuando se autorice.
+- 200–209 quedan sin usar a propósito (por debajo de migraciones ya aplicadas).
+- Solo documentación: esta entrada no autoriza implementar, fusionar ni desplegar nada.
+
 ### DUET-B004-MFA — Segundo factor para plataforma y administración de agencia (auditoría Duet)
 - Rama claude/duet-b004-mfa-login, migración 199, PR en borrador. Frontend: ETNARAMVP rama claude/duet-b004-mfa-login.
 - Hecho: TOTP + códigos de recuperación, bloqueo persistente por cuenta del código, login de tiempo constante (A-001), rehash (A-005).
