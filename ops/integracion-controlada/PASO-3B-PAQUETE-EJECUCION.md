@@ -409,6 +409,36 @@ Hasta ahora solo consta que **Resend aceptó** el correo (14-dic 15:13:30 UTC). 
     
     No se restaura nada; la restauración aislada queda para el nivel alto, que no aplica.
   - **Fuera de alcance:** volcado lógico cifrado. Usaría `etnara-tmp-pgdump-respaldo`, que no se toca (INV-PGDUMP-1).
+- **Resultado de 3B-4: CERRADO (15-dic-2026, 00:21 UTC).** Autorizado por Rafa el 14-dic a las 20:20 AST.
+  - **Comprobación previa** (00:20 UTC):
+    - 6 respaldos con los mismos ids;
+    - PITR activo;
+    - `c4557feb` y `15e316ec` intactos;
+    - sin cambios pendientes;
+    - backend `9d584609` en SUCCESS sobre `b429367`.
+  - **Respaldo creado:**
+
+    | Campo | Valor |
+    |---|---|
+    | Id | `3962244c-6028-4d41-b27f-139b787ad932` |
+    | Nombre | «Antes de 3B segundo factor (#345)» |
+    | Fecha | 2026-12-15T00:20:15.747Z |
+    | Tamaño | 1108 MB (17 MB solo en él) |
+    | Estado | Completado: Railway solo lo lista al terminar y aparecía en la lista 45 s después |
+    | Retención | «kept until deleted» (se conserva hasta que se borre) |
+
+  - **Coste estimado:** unos 0,017 GB × $0,15 al mes ≈ **$0,003 al mes**. Puede subir hasta unos $0,17 si se borran los
+    respaldos con los que comparte datos.
+  - **Comprobación posterior** (00:21 UTC):
+    - 7 respaldos de 10 (3 huecos);
+    - los 6 anteriores sin cambios;
+    - PITR activo;
+    - sin cambios pendientes.
+
+    **Punto de restauración alternativo:** 2026-12-15T00:20:15Z.
+  - **Limitación:** que figure como **disponible para restaurar** no prueba que la restauración funcione. No se ha
+    restaurado; una restauración real sustituiría el volumen de producción o necesitaría un servicio aparte, con coste.
+  - No se borró nada ni se tocaron variables, despliegues, migraciones, MFA o `etnara-tmp-pgdump-respaldo`.
 - **3B-5:** `MFA_ENCRYPTION_KEY`, según PASO-3-PAQUETE §4:
   - se genera en el teléfono con una página local, como las claves VAPID;
   - dos copias: la variable de Railway y el gestor de contraseñas;
