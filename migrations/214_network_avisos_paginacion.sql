@@ -26,8 +26,8 @@ END $$;
 
 -- 1. Nombres en motivos sin falsos positivos ------------------------------------------------------------------------
 -- Palabras corrientes que también son nombres o apellidos (Mercado, Vega, Rosa, Luna…), más las de las categorías.
--- Una sola de ellas en minúscula, o al inicio de una frase, no se toma por un nombre. En mayúscula a media frase
--- («Hablé con Rosa») sí. Dos palabras seguidas que formen el nombre de una cuidadora («rosa vega») siempre.
+-- Una sola de ellas en minúscula no se toma por un nombre; en mayúscula, en cualquier posición («Hablé con Rosa»,
+-- «Rosa llamó»), sí. Dos palabras seguidas que formen el nombre de una cuidadora («rosa vega», «vega-rosa») siempre.
 CREATE OR REPLACE FUNCTION public.app_network_reason_common_words()
 RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
   -- Solo palabras de diccionario (sin acentos, como se comparan). Ningún apellido o nombre que no sea una palabra corriente.
@@ -293,7 +293,8 @@ DECLARE
   v_new boolean;
   n_central integer := 0; n_org integer := 0; n_expired integer := 0;
 BEGIN
-  -- Sin ninguna administración de plataforma activa no se registra nada: el aviso se envía cuando la haya.
+  -- Sin ninguna administración de plataforma activa no se registra nada (tampoco el recordatorio de 7 días a la
+  -- organización): todo se envía en la primera corrida en que la haya.
   IF NOT EXISTS (SELECT 1 FROM public.platform_admins pa JOIN public.users u ON u.id = pa.user_id AND u.status = 'active' WHERE pa.revoked_at IS NULL) THEN
     RETURN jsonb_build_object('identityAlertsCentral', 0, 'identityRemindersOrg', 0, 'identityExpiredAlerts', 0, 'noCentralAdmin', 1);
   END IF;
@@ -366,7 +367,7 @@ END $$;
 -- (b) Retenciones por reportes «solo el día»: se ordenan al inicio del día, así que una de HOY se colaba detrás de la
 --     página ya vista. Ahora toda la navegación usa un «hasta» fijo (asOf, el instante de la primera página) aplicado a
 --     la hora REAL de cada fila (que nunca se muestra): lo posterior a asOf aparece solo al recargar, nunca a media
---     navegación. La clave de esas filas deja de depender del ordinal (que cambiaba al llegar otra del mismo día).
+--     navegación. La clave de esas filas es oferta + día + ordinal (como en 212), contado solo hasta asOf.
 -- asOf solo puede ser de los últimos 30 minutos (lo comprueban la ruta y estas funciones): con un asOf antiguo o
 -- inventado se podría averiguar, por búsqueda binaria, la hora real de una retención «solo el día». Dentro de esa
 -- ventana, lo que se puede deducir es lo mismo que viendo cambiar la lista de ofertas en tiempo real.
