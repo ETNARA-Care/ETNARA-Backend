@@ -37,23 +37,44 @@ CONDICIONES.** PR #350, commit `848e41e094065d3b71115bd5942d20f971252de6`.
 | `MFA_ENFORCEMENT` | No definida → el código usa `off` por defecto | ✅ |
 | `MFA_PILOT_USER_IDS` | No definida → vacía → nadie puede inscribirse | ✅ |
 | Despliegue actual | `9d584609` SUCCESS sobre `b429367`; se puede volver a él | ✅ |
-| Inscripciones activas | **Lo consulta Rafa** (§4). Sin clave, el código no permite inscribirse (`503`) | Pendiente |
+| Inscripciones activas | Consulta de §4 ejecutada por Rafa el 15-dic (≈ 18:30 AST): **`0 \| 0 \| 0 \| 0`** (filas, activos, pendientes, códigos de recuperación). GPT la acepta | ✅ |
 | **Cambio pendiente en el entorno** | **Parche `056b9dd2`:** añade `BACKUP_GPG_PASSPHRASE` (dos veces) **solo** a `etnara-tmp-pgdump-respaldo` (INV-PGDUMP-1). No toca el backend | ⚠️ Ver §3 |
 
-## 3. Riesgo del cambio pendiente del entorno (INV-PGDUMP-1)
+## 3. Cambio pendiente del entorno `056b9dd2` (INV-PGDUMP-1): investigación de solo lectura (15-dic)
 
-Railway aplica los cambios pendientes al pulsar «Deploy» o mediante `accept-deploy`. Su documentación **no dice** si
-un despliegue automático desde GitHub los aplica. Si los aplicara, `etnara-tmp-pgdump-respaldo` se desplegaría por
-primera vez y haría un volcado cifrado de producción al bucket. Eso supone un gasto pequeño y una acción no autorizada.
+**De quién es.** Pertenece a otra línea de trabajo activa: la sesión de **ETNARA Network / N1** («Autorregistro
+gratuito de cuidadores»).
 
-- **Opción A (recomendada, coste 0):** no tocar el parche y comprobarlo antes y después del despliegue.
-  - **Antes:** parche `056b9dd2` pendiente y `pgdump` con «Latest deployment: none».
-  - **Después:** lo mismo.
+- **Creación del servicio:** esa sesión creó `etnara-tmp-pgdump-respaldo` (`d54232b1`) el **14-dic**, con las
+  variables por referencia, los dos scripts auditados y la orden de arranque. Su finalidad es el **respaldo lógico
+  cifrado previo al merge de N1** (PR #339, migración 198).
+- **Petición a Rafa:** la misma sesión pidió a Rafa sellar `BACKUP_GPG_PASSPHRASE` en ese servicio.
+- **El parche:** son esas dos altas de la variable sellada; aparece dos veces, con valor oculto.
+- **Estado de N1:** según esa sesión, **sin fusionar ni desplegar**, así que el respaldo sigue pendiente. Los
+  servicios temporales anteriores (`800fd57f`, `27deb519`, `e37ecffc`, `fb0555eb`, `3e7ed7c9`) siguieron el mismo
+  patrón y se borraron después de usarse.
 
-  Si apareciera un despliegue del servicio `pgdump`, se informa de inmediato, sin detenerlo ni borrarlo sin
-  autorización.
-- **Opción B:** autorizar **antes** del merge que se descarte ese parche, que nunca se ha aplicado. Es reversible: se
-  puede volver a preparar. Elimina el riesgo, pero cambia algo que podría pertenecer a otra línea de trabajo.
+**¿Puede ejecutarse algo si se aplica?** **No.**
+
+- El servicio **no tiene fuente** (ni imagen ni repositorio), y figura con «Latest deployment: none» y reinicio NEVER.
+- Aplicar el parche solo guarda la variable. Ya se hizo así varias veces en esa línea: la imagen `postgres:18` se
+  conecta después, en un paso aparte y autorizado.
+- Por tanto, aunque el despliegue automático del PR #350 aplicara los cambios pendientes, **no se haría ningún volcado
+  ni habría coste**. Ese comportamiento de Railway no está documentado.
+
+**¿Descartarlo afecta a otras sesiones?** **Sí.**
+
+- Se borraría la frase sellada que Rafa introdujo para N1, y tendría que volver a introducirla antes del respaldo
+  de N1.
+- Además, el parche pertenece a esa línea, no a la integración controlada.
+
+**Recomendación: no descartarlo (opción A).**
+
+- Se deja intacto y se comprueba antes y después del despliegue de #350 que:
+  - el parche `056b9dd2` sigue igual;
+  - `pgdump` no tiene fuente ni despliegue.
+- Si el despliegue lo aplicara, solo quedaría guardada la variable, sin ejecutar nada. Se registraría y se avisaría
+  a la línea de N1.
 
 ## 4. Consulta de solo lectura para Rafa (pestaña Data de Railway, una sola)
 
