@@ -8,7 +8,7 @@
   - A6: `app_platform_network_offers_page` y `app_platform_network_reports_page` (cursor fecha con microsegundos + id); la lista anterior sin límite sigue igual.
   - Motivos: `_v3` con categoría y nota (≤200; obligatoria en OTRO) que envuelven a las `_v2` (la fase 2 sigue exigiendo el registro).
   - Nombres: `app_network_admin_reason` redefinida (única función de 212 que cambia): palabra corriente en minúscula o al inicio de frase no es nombre; en mayúscula a media frase o como par nombre+apellido, sí. Toda la plataforma (no revela quién reportó). La palabra va en HINT → `word` en la respuesta.
-  - Auditoría: `app_platform_network_audit_v2` con asOf (hora real de cada fila ≤ asOf) y `app_platform_network_audit_count` (detección de filas tardías). La clave «solo el día» ya no depende del ordinal.
+  - Auditoría: `app_platform_network_audit_v2` con asOf (hora real de cada fila ≤ asOf) y `app_platform_network_audit_count` (detección de filas tardías). La clave «solo el día» es oferta + día + ordinal (como en 212).
   - Reversión `ops/214…rollback.sql` (restaura el texto exacto de 212, conserva tablas y avisos). `ops/213…rollback.sql` se niega con 214 aplicada; los verificadores de 212 y 213 revierten 214 primero.
 - Revisión independiente R2: NO APROBADO (2 importantes, 5 menores). Corregido en el commit siguiente:
   - I-1: asOf solo de los últimos 30 minutos (ruta y base; si no, 409 NETWORK_AUDIT_CURSOR_EXPIRED) y clave «solo el día» de nuevo oferta+día+ordinal: ya no se puede deducir la hora oculta de una retención por reportes.

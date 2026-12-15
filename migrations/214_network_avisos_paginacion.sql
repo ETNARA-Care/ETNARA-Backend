@@ -29,6 +29,7 @@ END $$;
 -- sabría cuáles existen. Por eso el motivo administrativo se filtra con una regla FIJA, igual para cualquier texto:
 -- una palabra (3+ letras) con mayúscula inicial a media frase es un posible nombre propio y se rechaza, salvo que sea un término
 -- de una lista fija (ETNARA, meses, días, siglas de agencias…) o forme el nombre completo de un municipio de Puerto Rico.
+-- Cuentan como inicio de frase: el principio, y lo que sigue a «.», «!», «?», «¡», «¿», «:», «;» o un salto de línea.
 -- Al inicio de una frase la mayúscula no distingue un nombre (límite documentado: «Zuleika llamó» pasa; la interfaz
 -- lo advierte y oculta lo que detecta al mostrar). La palabra devuelta es la que escribió Central, nunca un dato del registro.
 CREATE OR REPLACE FUNCTION public.app_network_name_norm(p text)
@@ -43,7 +44,7 @@ RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, public AS $$
     'enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','setiembre','octubre','noviembre','diciembre',
     'lunes','martes','miercoles','jueves','viernes','sabado','domingo',
     'dtop','crim','irs','ssa','osha','hipaa','adsef','ases','daco','id','ok','registro','comerciante','hacienda','departamento',
-    'licencia','gobierno','estado'
+    'licencia','gobierno','estado','ley','salud','medicare','medicaid','cpr','hha','ath','cna','lpn'
   ]::text[]
 $$;
 
@@ -524,6 +525,10 @@ END $$;
 -- 7. Comprobación final (falla cerrada) -----------------------------------------------------------------------------
 DO $$
 BEGIN
+  -- La tabla de avisos debe tener la forma actual (con destinatario): una versión anterior de esta rama no lo tenía.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'network_identity_expiry_alerts' AND column_name = 'audience') THEN
+    RAISE EXCEPTION '214 final check: network_identity_expiry_alerts must have the audience column (drop the table from an earlier draft first)';
+  END IF;
   IF EXISTS (SELECT 1 FROM information_schema.role_table_grants
               WHERE grantee IN ('app_runtime', 'PUBLIC') AND table_schema = 'public' AND table_name = 'network_identity_expiry_alerts') THEN
     RAISE EXCEPTION '214 final check: no direct privileges on network_identity_expiry_alerts';
