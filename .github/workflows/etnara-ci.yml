@@ -956,6 +956,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyNetworkAudit212.ts
 
+      - name: PostgreSQL 213 ETNARA Network N5A phase 2 (no administrative decision without an audited mandatory reason; 198 decision functions and the transition functions are no longer executable by app_runtime; routes refuse a missing reason with nothing recorded or changed; not even the table owner can record a decision without reason and the whole decision rolls back; ordinary rollback returns exactly to phase 1 keeping evidence and its protection; re-apply closes the permissions again)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAudit213.ts
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci

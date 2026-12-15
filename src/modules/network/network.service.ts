@@ -220,23 +220,23 @@ export function centralRevokeIdentity(userId: string, organizationId: string, re
  * de las funciones sin motivo. Es una constante del código (no un interruptor): pasar a 2 es un cambio revisado.
  * Fase 2 (con la migración 213): toda decisión exige motivo; sin él, 400 REASON_REQUIRED antes de llegar a la base.
  */
-export const NETWORK_AUDIT_PHASE: 1 | 2 = 1;
+export const NETWORK_AUDIT_PHASE: 1 | 2 = 2;
 
 export function centralOfferActionV2(userId: string, offerId: string, action: string, reason: string) {
   return central(userId, async (trx) => (await sql<{ r: string }>`
     SELECT public.app_platform_network_offer_action_v2(${offerId}::uuid, ${action}, ${reason}) AS r`.execute(trx)).rows[0].r);
 }
 export function centralReviewReportV2(userId: string, reportId: string, decision: string, reason: string | null) {
-  return central(userId, async (trx) => (reason === null
-    ? await sql<{ r: string }>`SELECT public.app_platform_network_review_report_legacy(${reportId}::uuid, ${decision}) AS r`.execute(trx)
-    : await sql<{ r: string }>`SELECT public.app_platform_network_review_report_v2(${reportId}::uuid, ${decision}, ${reason}) AS r`.execute(trx)).rows[0].r);
+  // Fase 2: no hay camino sin motivo (las funciones «_legacy» de la 212 no se usan y la 213 les retira el permiso).
+  if (reason === null) return Promise.reject(new NetworkError("REASON_REQUIRED", 400));
+  return central(userId, async (trx) => (await sql<{ r: string }>`
+    SELECT public.app_platform_network_review_report_v2(${reportId}::uuid, ${decision}, ${reason}) AS r`.execute(trx)).rows[0].r);
 }
 export function setCentralSettingsV2(userId: string, s: { maxActiveOffersPerOrg: number; maxActiveApplicationsPerCaregiver: number; reportPauseThreshold: number },
                                      reason: string | null, expectedUpdatedAt: string | null) {
-  return central(userId, async (trx) => { await (reason === null
-    ? sql`SELECT public.app_platform_network_set_settings_legacy(${s.maxActiveOffersPerOrg}, ${s.maxActiveApplicationsPerCaregiver}, ${s.reportPauseThreshold})`.execute(trx)
-    : sql`SELECT public.app_platform_network_set_settings_v2(${s.maxActiveOffersPerOrg}, ${s.maxActiveApplicationsPerCaregiver}, ${s.reportPauseThreshold},
-                                                            ${reason}, ${expectedUpdatedAt}::timestamptz)`.execute(trx)); });
+  if (reason === null) return Promise.reject(new NetworkError("REASON_REQUIRED", 400));
+  return central(userId, async (trx) => { await sql`SELECT public.app_platform_network_set_settings_v2(${s.maxActiveOffersPerOrg}, ${s.maxActiveApplicationsPerCaregiver}, ${s.reportPauseThreshold},
+                                                            ${reason}, ${expectedUpdatedAt}::timestamptz)`.execute(trx); });
 }
 export function centralOffersV2(userId: string, organizationId: string | null, status: string | null) {
   return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_offers_v2(${organizationId}::uuid, ${status})`.execute(trx)));
