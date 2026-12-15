@@ -31,7 +31,8 @@ import {
  *   POST /auth/mfa/enroll/start    { challengeToken }          -> { secret, otpauthUri, emailCodeSentTo }
  *   POST /auth/mfa/enroll/confirm  { challengeToken, code, emailCode } -> session + recoveryCodes (shown once)
  *   POST /auth/mfa/replace/start   { challengeToken, recoveryCode } -> { secret, otpauthUri, emailCodeSentTo }
- *   POST /auth/mfa/replace/confirm { challengeToken, code, emailCode } -> session + new recoveryCodes
+ *   POST /auth/mfa/replace/confirm { challengeToken, code, emailCode, recoveryCode } -> session + new recoveryCodes
+ *     (3B-1 IC-1: the recovery code is checked at start and spent only here)
  *     (lost phone: replace the app with one recovery code + the emailed code + the new app)
  * Own account (session):
  *   GET  /me/mfa
@@ -64,6 +65,8 @@ const verifySchema = z.union([
 const challengeOnlySchema = z.object({ challengeToken }).strict();
 const replaceStartSchema = z.object({ challengeToken, recoveryCode }).strict();
 const challengeEnrollSchema = z.object({ challengeToken, code: totpCode, emailCode }).strict();
+// IC-1: the recovery code that started the replacement is sent again and spent only when the app changes.
+const replaceConfirmSchema = z.object({ challengeToken, code: totpCode, emailCode, recoveryCode }).strict();
 const selfEnrollSchema = z.object({ code: totpCode, emailCode }).strict();
 const passwordSchema = z.object({ password: z.string().min(1).max(256) }).strict();
 const codeSchema = z.object({ code: totpCode }).strict();
@@ -87,7 +90,7 @@ function sendMfaError(res: Response, err: unknown, req: Request): void {
     if (err.code === "INVALID_CREDENTIALS") {
       recordAttempt(req);
       res.status(401).json({ error: "INVALID_CREDENTIALS" });
-    } else if (err.code === "MFA_REQUIRED_FOR_ROLE") {
+    } else if (err.code === "MFA_REQUIRED_FOR_ROLE" || err.code === "MFA_ENROLLMENT_NOT_OPEN") {
       res.status(403).json({ error: err.code });
     } else {
       res.status(409).json({ error: err.code });
@@ -158,11 +161,11 @@ router.post("/auth/mfa/replace/start", async (req: Request, res: Response) => {
 });
 
 router.post("/auth/mfa/replace/confirm", async (req: Request, res: Response) => {
-  const parsed = challengeEnrollSchema.safeParse(req.body);
+  const parsed = replaceConfirmSchema.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   if (!checkLimit(req, res)) return;
   try {
-    const result = await confirmReplacementFromChallenge(parsed.data.challengeToken, parsed.data.code, parsed.data.emailCode, { ipAddress: storableClientIp(req) });
+    const result = await confirmReplacementFromChallenge(parsed.data.challengeToken, parsed.data.code, parsed.data.emailCode, parsed.data.recoveryCode, { ipAddress: storableClientIp(req) });
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json({ ...sessionJson(result), recoveryCodes: result.recoveryCodes });
   } catch (err) {
