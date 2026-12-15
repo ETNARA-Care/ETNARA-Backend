@@ -2,6 +2,12 @@
 
 ## In Progress
 
+### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
+- PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
+  código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
+- Pendiente: revisión de GPT y DUET, y la D-11 de Rafa. Después: 3B-3 (pruebas reales de correo), 3B-5 (clave y lista
+  piloto), 3B-2 (pantalla) y 3B-6.
+
 ### DUET-B004-MFA — Segundo factor para plataforma y administración de agencia (auditoría Duet)
 - Rama claude/duet-b004-mfa-login, migración 199, PR en borrador. Frontend: ETNARAMVP rama claude/duet-b004-mfa-login.
 - Hecho: TOTP + códigos de recuperación, bloqueo persistente por cuenta del código, login de tiempo constante (A-001), rehash (A-005).
