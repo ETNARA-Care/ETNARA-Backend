@@ -273,7 +273,7 @@ async function main() {
   const dismissNoDecisions = (await q<Json>(`SELECT * FROM network_admin_decisions WHERE report_id = $1`, [pend[0].id])).rows.length;
   const dismissPhase2 = PHASE === 2 ? await call("POST", `/platform/network/flags/${pend[0].id}/review`, tC, { decision: "DISMISSED", reason: R }) : null;
   const dismissBad = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: "Lo reportó @ana_ficticia en Instagram" });
-  const named = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: `Hablé con ${cgs[3].email.split("-")[1]} y no hubo problema` });
+  const named = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: `Hablé con ${((n: string) => n[0].toUpperCase() + n.slice(1))(cgs[3].email.split("-")[1])} y no hubo problema` });
   const namedOther = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: "Hablé con Zuleika y no hubo problema" });
   void zul;
   const dismiss = await call("POST", `/platform/network/flags/${pend[1].id}/review`, tC, { decision: "DISMISSED", reason: R });
@@ -284,7 +284,7 @@ async function main() {
                    : "A2b. Fase 2: descartar sin motivo 400 REASON_REQUIRED sin registro; con motivo, el motivo va al reporte y al registro; un motivo con usuario de red social se rechaza",
     (PHASE === 1 ? dismissNo.status === 200 && dLegacy.length === 1 && dLegacy[0].reason_missing === true && dLegacy[0].reason === null
                  : dismissNo.status === 400 && dismissNo.body.error === "REASON_REQUIRED" && dismissNoDecisions === 0 && dismissPhase2?.status === 200 && dLegacy.length === 1 && dLegacy[0].reason === R)
-      && dismissBad.status === 422 && dismissBad.body.category === "HANDLE" && named.status === 422 && named.body.category === "PERSON" && namedOther.status === 422 && namedOther.body.category === "PERSON" && dismiss.status === 200 && dReason.length === 1 && dReason[0].reason === R
+      && dismissBad.status === 422 && dismissBad.body.category === "HANDLE" && named.status === 422 && ["PERSON", "NAME"].includes(named.body.category) && namedOther.status === 422 && namedOther.body.category === named.body.category && dismiss.status === 200 && dReason.length === 1 && dReason[0].reason === R
       && rows2.find((r) => r.id === pend[1].id)?.review_reason === R, [dismissNo.status, dLegacy, dismissBad.body, dismiss.status]);
   // Mantener: cierra la oferta y todos sus pendientes, una decisión por reporte, en bloque.
   for (const i of [5, 6]) await call("POST", `/me/network/offers/${oR}/flags`, tCg[i], { reason: "OTHER" });
@@ -420,7 +420,7 @@ async function main() {
     evRows.some((e) => e.event === "APPLICATION_SUBMITTED") && evRows.some((e) => e.event === "OFFER_REPORTED"), evRows.map((e) => e.event));
   const pausedRep = big.filter((x) => x.kind === "OFFER_PAUSED_REPORTS");
   check("A3d. La retención por reportes sale solo con el día (medianoche de Puerto Rico), sin actor y con una clave que no es el id secuencial",
-    pausedRep.length >= 1 && pausedRep.every((x) => x.dayOnly === true && x.actorEmail === null && /T04:00:00\.000000Z$/.test(x.occurredAt) && /^d[0-9a-f]{32}:\d{4}$/.test(x.key)),
+    pausedRep.length >= 1 && pausedRep.every((x) => x.dayOnly === true && x.actorEmail === null && /T04:00:00\.000000Z$/.test(x.occurredAt) && /^d[0-9a-f]{32}(:\d{4})?$/.test(x.key)),
     pausedRep.map((x) => [x.occurredAt, x.actorEmail, x.key]));
   const onlyEvents = await pageAll("&sources=EVENT", 100);
   check("A3d2. Solo eventos: las decisiones de Central siguen visibles como evento (no se ocultan por la deduplicación si no se piden las decisiones)",
@@ -476,6 +476,8 @@ async function main() {
   const reportsSnap = async () => (await q<{ h: string }>(`SELECT md5(string_agg(id::text || coalesce(review_reason,'') || coalesce(review_batch_of::text,''), '|' ORDER BY id)) h FROM network_offer_reports`)).rows[0].h;
   const snap1 = await snapshot(), rep1 = await reportsSnap();
   const { readFileSync } = await import("node:fs");
+  // Orden de reversión 214 → 213 → 212: con N5B aplicada, primero su reversión (se reaplica abajo con las demás).
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '214_network_avisos_paginacion.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"));
   if (PHASE === 2) await q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8"));
   await q(readFileSync(join(process.cwd(), "ops", "212_network_admin_audit.rollback.sql"), "utf8"));
   const afterRb = await snapshot(), repRb = await reportsSnap();

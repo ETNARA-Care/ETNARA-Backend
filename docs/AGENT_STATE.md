@@ -1,5 +1,27 @@
 # ETNARA Agent State
 
+## 2026-12-15 (18:16 →) — N5B · avisos de identidad, paginación, motivos por categoría y cursor (rama claude/n5b-network-avisos-paginacion, sobre N5A 4261bd4)
+- Autorizado por Rafa (18:16): solo N5B, en ramas aisladas sobre N5A, PostgreSQL 18 local, datos ficticios y PR en borrador. N5A cerrado y congelado (PR #352 y ETNARAMVP #350 sin tocar). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. No N5C, N5D ni N5E.
+- Numeración: 214 libre (comprobado en las 349 ramas remotas). Se usa para N5B. Propuesta para N5C: 215.
+- Commit `322eff9`, migración 214:
+  - A5: `network_identity_expiry_alerts` (clave primaria verificación + umbral D30/D7/EXPIRED); `app_network_identity_expiry_tick_at(p_now)` interno y `app_network_identity_expiry_tick()` (con SHIFT_BOARD) en la tarea periódica; `app_platform_network_identity_expiring(days)`. Días en la fecha de Puerto Rico.
+  - A6: `app_platform_network_offers_page` y `app_platform_network_reports_page` (cursor fecha con microsegundos + id); la lista anterior sin límite sigue igual.
+  - Motivos: `_v3` con categoría y nota (≤200; obligatoria en OTRO) que envuelven a las `_v2` (la fase 2 sigue exigiendo el registro).
+  - Nombres: `app_network_admin_reason` redefinida (única función de 212 que cambia): palabra corriente en minúscula o al inicio de frase no es nombre; en mayúscula a media frase o como par nombre+apellido, sí. Toda la plataforma (no revela quién reportó). La palabra va en HINT → `word` en la respuesta.
+  - Auditoría: `app_platform_network_audit_v2` con asOf (hora real de cada fila ≤ asOf) y `app_platform_network_audit_count` (detección de filas tardías). La clave «solo el día» es oferta + día + ordinal (como en 212).
+  - Reversión `ops/214…rollback.sql` (restaura el texto exacto de 212, conserva tablas y avisos). `ops/213…rollback.sql` se niega con 214 aplicada; los verificadores de 212 y 213 revierten 214 primero.
+- Revisión independiente R2: NO APROBADO (2 importantes, 5 menores). Corregido en el commit siguiente:
+  - I-1: asOf solo de los últimos 30 minutos (ruta y base; si no, 409 NETWORK_AUDIT_CURSOR_EXPIRED) y clave «solo el día» de nuevo oferta+día+ordinal: ya no se puede deducir la hora oculta de una retención por reportes.
+  - I-2: lista de palabras corrientes solo con palabras de diccionario; sin excepción de inicio de frase (una palabra corriente solo pasa en minúscula); par nombre+apellido en cualquier orden y con guion; comparación sin acentos.
+  - M-1 (límite de 500 tras excluir las ya avisadas; sin Central activa no se registra), M-2 (categoría solo si es admitida para esa decisión), M-3 (la tarea periódica no falla sin la 214), M-4 (acentos). M-5 queda como riesgo residual.
+- Cierre condicionado de N5B (Rafa, 15-dic 19:35), corregido:
+  1. Nombres en motivos sin oráculo del registro: el filtro ya no consulta cuidadoras ni residentes (198 se llama sin organización). Regla fija: palabra de 3+ letras con mayúscula a media frase, salvo lista fija (ETNARA, meses, días, siglas) o municipio completo. Categoría NAME con la palabra escrita; el mensaje dice «parece un nombre propio». Límite: una palabra en minúscula o al inicio de frase pasa.
+  2. Avisos por destinatario (`audience`): la organización recibe el de 30 días (198, una vez) y el de 7 días aunque no haya nadie activo en Central; Central recibe los suyos cuando vuelva a haber alguien. La lista de Central muestra los avisos de ambos.
+  3. Retenciones «solo el día» incluidas por FECHA respecto de asOf: ninguna variación de asOf dentro del día cambia el resultado (prueba B6g). La caducidad de 30 min queda como defensa adicional.
+- Pruebas: 214 35/35; 212 36/36; 213 11/11; N1 67/67; `npm test` 1080/1080; manifiesto y guardia de prefijos OK.
+- Fuera de N5B (N1 congelado, requiere autorización): 198 avisa a la organización en el momento de la retención por reportes y avisa a Central con la hora de cada reporte; esas horas exactas existen fuera de la auditoría.
+- Riesgos residuales: ver el informe final de N5B.
+
 ## 2026-12-14 (21:21 →) — N5A · auditoría administrativa de ETNARA Network (rama claude/n5a-network-auditoria, apilada sobre N1 84aeac1)
 
 - Autorizado por Rafa (21:21): implementar N5A y N5A+ (A1, A2, A3, A8, A9 y A10) en rama aislada, con PostgreSQL 18 local, datos ficticios y PR en borrador.

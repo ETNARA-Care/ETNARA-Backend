@@ -5,6 +5,13 @@
 -- Importante: con el backend de fase 2 desplegado esto no hace falta (las rutas exigen motivo). Úsese junto con la vuelta
 -- atrás del código a la fase 1.
 BEGIN;
+-- Orden de reversión: 214 → 213 → 212. Con la 214 (N5B) aplicada, primero su propia reversión.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.schema_migrations WHERE filename = '214_network_avisos_paginacion.sql') THEN
+    RAISE EXCEPTION '213 rollback: revert 214 (ops/214_network_avisos_paginacion.rollback.sql) first';
+  END IF;
+END $$;
 DROP TRIGGER IF EXISTS network_admin_decisions_reason_required ON public.network_admin_decisions;
 DROP TRIGGER IF EXISTS network_events_decision_audit_required ON public.network_events;
 DROP FUNCTION IF EXISTS public.app_network_decision_audit_required();
