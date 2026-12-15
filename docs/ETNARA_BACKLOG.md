@@ -2,6 +2,15 @@
 
 ## In Progress
 
+### NETWORK-N5A — Auditoría administrativa de ETNARA Network (212 fase 1 y 213 fase 2)
+- Rama claude/n5a-network-auditoria (sobre N1 #339), PR en borrador. NO autorizado: merge ni despliegue. Depende de #339 y del Issue #349.
+- Orden de despliegue (cuando se autorice):
+  1. N1 (198), con su respaldo;
+  2. 212 con el código de fase 1;
+  3. frontend N5A (detecta `capabilities.auditV2`);
+  4. 213 con el código de fase 2, cuando no quede ningún frontend N4 en uso y SIEMPRE antes de cualquier apertura con usuarios reales.
+- Vuelta atrás ordinaria: `ops/213…rollback.sql` y luego `ops/212…rollback.sql`. Conservan toda la evidencia y su protección; reaplicar la mantiene idéntica.
+
 ### PUSH-211 — Limpieza de Web Push bloqueada desde el 10-dic (23514)
 - Rama claude/push-limpieza-motivo, migración 211, PR en borrador. NO autorizado: merge, despliegue.
 - Pendiente tras desplegar: confirmar en registros «PUSH_CLEANUP {…}» y ausencia de «PUSH_CLEANUP failed».

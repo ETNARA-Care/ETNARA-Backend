@@ -29,6 +29,8 @@ const STATUS: Record<string, number> = {
   PRODUCT_NOT_AVAILABLE_FOR_MODALITY: 409, NETWORK_OFFER_PAUSED: 409, NETWORK_ORGANIZATION_UNAVAILABLE: 409,
   NETWORK_CREDENTIALS_UNAVAILABLE: 409, NETWORK_HIRE_MODE_CHANGED: 409, NETWORK_CONTACT_PHONE_MISSING: 409, NETWORK_REPORT_LIMIT: 429,
   NETWORK_DRAFT_LIMIT: 409, NETWORK_IDENTITY_EXPIRY_REQUIRED: 400, NETWORK_EMAIL_NOT_VERIFIED: 403,
+  // 212 (N5A): motivo administrativo con datos de contacto, límites cambiados por otra persona, evidencia inalterable.
+  NETWORK_REASON_NOT_ALLOWED: 422, NETWORK_SETTINGS_CHANGED: 409, NETWORK_AUDIT_APPEND_ONLY: 409, NETWORK_AUDIT_REQUIRED: 409,
 };
 
 /** Error de la base → NetworkError con código fijo (nunca el texto de PostgreSQL). */
@@ -36,7 +38,7 @@ export function toNetworkError(error: unknown): NetworkError | null {
   const e = error as { message?: unknown; code?: unknown; detail?: unknown } | null;
   if (!e || typeof e.message !== "string") return null;
   if (STATUS[e.message] !== undefined) {
-    const detail = e.message === "NETWORK_TEXT_NOT_ALLOWED" && typeof e.detail === "string" && /^[A-Z]{3,12}$/.test(e.detail) ? e.detail : undefined;
+    const detail = (e.message === "NETWORK_TEXT_NOT_ALLOWED" || e.message === "NETWORK_REASON_NOT_ALLOWED") && typeof e.detail === "string" && /^[A-Z]{3,12}$/.test(e.detail) ? e.detail : undefined;
     return new NetworkError(e.message, STATUS[e.message], detail);
   }
   if (e.code === "23514" || e.code === "22P02" || e.code === "22007" || e.code === "22008" || e.code === "22003") return new NetworkError("INVALID_PAYLOAD", 400);
@@ -194,25 +196,9 @@ export function orgIdentity(userId: string, organizationId: string) {
 // ----------------------------------------------------------------------------------------------- ETNARA Central
 const central = <T>(userId: string, work: Parameters<typeof withPlatformContext<T>>[1]) => run(() => withPlatformContext(userId, work));
 
+// 212 (N5A): las rutas ya no usan las funciones de decisión ni las listas de 198; solo las versiones auditadas (_v2).
 export function centralSettings(userId: string) {
   return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_settings()`.execute(trx))[0]);
-}
-export function setCentralSettings(userId: string, s: { maxActiveOffersPerOrg: number; maxActiveApplicationsPerCaregiver: number; reportPauseThreshold: number }) {
-  return central(userId, async (trx) => {
-    await sql`SELECT public.app_platform_network_set_settings(${s.maxActiveOffersPerOrg}, ${s.maxActiveApplicationsPerCaregiver}, ${s.reportPauseThreshold})`.execute(trx);
-  });
-}
-export function centralOffers(userId: string, organizationId: string | null, status: string | null) {
-  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_offers(${organizationId}::uuid, ${status})`.execute(trx)));
-}
-export function centralOfferAction(userId: string, offerId: string, action: string, reason: string) {
-  return central(userId, async (trx) => { await sql`SELECT public.app_platform_network_offer_action(${offerId}::uuid, ${action}, ${reason})`.execute(trx); });
-}
-export function centralReports(userId: string, status: string | null) {
-  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_reports(${status})`.execute(trx)));
-}
-export function centralReviewReport(userId: string, reportId: string, decision: string) {
-  return central(userId, async (trx) => { await sql`SELECT public.app_platform_network_review_report(${reportId}::uuid, ${decision})`.execute(trx); });
 }
 export function centralIdentity(userId: string, organizationId: string) {
   return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_identity(${organizationId}::uuid)`.execute(trx)));
@@ -225,6 +211,60 @@ export function centralVerifyIdentity(userId: string, organizationId: string, ev
 export function centralRevokeIdentity(userId: string, organizationId: string, reason: string) {
   return central(userId, async (trx) => (await sql<{ n: number }>`
     SELECT public.app_platform_network_revoke_identity(${organizationId}::uuid, ${reason}) AS n`.execute(trx)).rows[0].n);
+}
+
+// ----------------------------------------------------------------------------------------------- 212 · N5A auditoría
+/**
+ * Fase de la auditoría administrativa (N5A). 1: el motivo de la moderación y de los límites es opcional para el frontend
+ * anterior (la decisión queda registrada igual, marcada «sin motivo»). 2: obligatorio, y la migración 213 retira el permiso
+ * de las funciones sin motivo. Es una constante del código (no un interruptor): pasar a 2 es un cambio revisado.
+ * Fase 2 (con la migración 213): toda decisión exige motivo; sin él, 400 REASON_REQUIRED antes de llegar a la base.
+ */
+export const NETWORK_AUDIT_PHASE: 1 | 2 = 2;
+
+export function centralOfferActionV2(userId: string, offerId: string, action: string, reason: string) {
+  return central(userId, async (trx) => (await sql<{ r: string }>`
+    SELECT public.app_platform_network_offer_action_v2(${offerId}::uuid, ${action}, ${reason}) AS r`.execute(trx)).rows[0].r);
+}
+export function centralReviewReportV2(userId: string, reportId: string, decision: string, reason: string | null) {
+  // Fase 2: no hay camino sin motivo (las funciones «_legacy» de la 212 no se usan y la 213 les retira el permiso).
+  if (reason === null) return Promise.reject(new NetworkError("REASON_REQUIRED", 400));
+  return central(userId, async (trx) => (await sql<{ r: string }>`
+    SELECT public.app_platform_network_review_report_v2(${reportId}::uuid, ${decision}, ${reason}) AS r`.execute(trx)).rows[0].r);
+}
+export function setCentralSettingsV2(userId: string, s: { maxActiveOffersPerOrg: number; maxActiveApplicationsPerCaregiver: number; reportPauseThreshold: number },
+                                     reason: string | null, expectedUpdatedAt: string | null) {
+  if (reason === null) return Promise.reject(new NetworkError("REASON_REQUIRED", 400));
+  return central(userId, async (trx) => { await sql`SELECT public.app_platform_network_set_settings_v2(${s.maxActiveOffersPerOrg}, ${s.maxActiveApplicationsPerCaregiver}, ${s.reportPauseThreshold},
+                                                            ${reason}, ${expectedUpdatedAt}::timestamptz)`.execute(trx); });
+}
+export function centralOffersV2(userId: string, organizationId: string | null, status: string | null) {
+  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_offers_v2(${organizationId}::uuid, ${status})`.execute(trx)));
+}
+export function centralOffer(userId: string, offerId: string) {
+  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_offer(${offerId}::uuid)`.execute(trx))[0]);
+}
+export function centralReportsV2(userId: string, status: string | null, offerId: string | null) {
+  return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_reports_v2(${status}, ${offerId}::uuid)`.execute(trx)));
+}
+export interface AuditCursor { ts: string; src: number; key: string }
+export interface AuditQuery { organizationId: string | null; offerId: string | null; sources: string[] | null; from: string | null; to: string | null; cursor: AuditCursor | null; limit: number }
+/**
+ * A3: el instante de orden va como texto con microsegundos (UTC) para que el cursor sea exacto: un Date de JavaScript
+ * perdería los microsegundos y podría repetir u omitir filas entre páginas.
+ */
+export function centralAudit(userId: string, q: AuditQuery) {
+  return central(userId, async (trx) => {
+    const r = await sql<Record<string, unknown>>`
+      SELECT to_char(a.sort_ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS sort_ts_text, a.*
+        FROM public.app_platform_network_audit(${q.organizationId}::uuid, ${q.offerId}::uuid, ${q.sources}::text[], ${q.from}::timestamptz, ${q.to}::timestamptz,
+                                               ${q.cursor?.ts ?? null}::timestamptz, ${q.cursor?.src ?? null}::integer, ${q.cursor?.key ?? null}, ${q.limit + 1}) a`.execute(trx);
+    const all = rows(r);
+    const page = all.slice(0, q.limit);
+    const last = page[page.length - 1] as Record<string, unknown> | undefined;
+    const next = all.length > q.limit && last ? { ts: String(last.sortTsText), src: Number(last.src), key: String(last.key) } : null;
+    return { items: page.map(({ sortTsText, sortTs: _ignored, ...rest }) => ({ occurredAt: sortTsText, ...rest })), next };
+  });
 }
 
 // ----------------------------------------------------------------------------------------------- tarea periódica

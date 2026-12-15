@@ -105,6 +105,9 @@ async function main() {
     if (res.status >= 500) errors500.push(`${method} ${path.replace(/[0-9a-f-]{36}/g, ":id")} ${res.status}`);
     return { status: res.status, body: json };
   }
+  // 213 (N5A fase 2): los límites exigen motivo y la versión leída; se lee justo antes de cada cambio de prueba.
+  const putSettings213 = async (t: string, body: Json) =>
+    call("PUT", "/platform/network/settings", t, { ...body, expectedUpdatedAt: (await call("GET", "/platform/network/settings", tC)).body.settings?.updatedAt });
   const email = (k: string) => `p198-${k}-${tag}@example.invalid`;
   const org = async (name: string, type = "HOME_CARE_AGENCY") => (await q<{ id: string }>(`INSERT INTO organizations (name,organization_type,status) VALUES ($1,$2,'active') RETURNING id`, [name, type])).rows[0].id;
   const user = async (key: string) => { const e = email(key); return { email: e, id: (await q<{ id: string }>(`INSERT INTO users (email,password_hash,status) VALUES ($1,$2,'active') RETURNING id`, [e, hash])).rows[0].id }; };
@@ -210,11 +213,11 @@ async function main() {
   const pubRow = (await q<{ ok: boolean; total: number }>(`SELECT expires_at <= starts_at AND expires_at <= published_at + interval '30 days' AS ok, estimated_total_cents AS total FROM network_offers WHERE id = $1`, [o1])).rows[0];
   check("P3. Publicada: vence a más tardar al inicio del turno y en 30 días; total estimado por horas; ya no se edita",
     pub.status === 200 && pubRow.ok && pubRow.total === 12000 && edit.status === 409 && edit.body.error === "NETWORK_OFFER_NOT_EDITABLE", [pub.status, pubRow, edit.body.error]);
-  await call("PUT", "/platform/network/settings", tC, { maxActiveOffersPerOrg: 1, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3 });
+  await putSettings213(tC, { maxActiveOffersPerOrg: 1, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3, reason: "Ajuste de límites de prueba (213)" });
   const o2 = (await call("POST", `/organizations/${A}/network/offers`, tA, offerBody({ title: "Segunda oferta", seats: 1 }))).body.id as string;
   const lim = await call("POST", `/organizations/${A}/network/offers/${o2}/publish`, tA, {});
-  const setNo = await call("PUT", "/platform/network/settings", tA, { maxActiveOffersPerOrg: 99, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3 });
-  await call("PUT", "/platform/network/settings", tC, { maxActiveOffersPerOrg: 30, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3 });
+  const setNo = await putSettings213(tA, { maxActiveOffersPerOrg: 99, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3, reason: "Ajuste de límites de prueba (213)" });
+  await putSettings213(tC, { maxActiveOffersPerOrg: 30, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3, reason: "Ajuste de límites de prueba (213)" });
   const pub2 = await call("POST", `/organizations/${A}/network/offers/${o2}/publish`, tA, {});
   check("P4. Límite de ofertas activas configurable por Central (solo Central lo cambia)", lim.status === 409 && lim.body.error === "NETWORK_OFFER_LIMIT" && setNo.status === 403 && pub2.status === 200,
     [lim.body.error, setNo.status, pub2.status]);
@@ -269,9 +272,9 @@ async function main() {
       && JSON.stringify(Object.keys(credsA.body.items[0]).sort()) === JSON.stringify(["credentialTypeCode", "credentialTypeName", "expiresAt", "issuedAt", "issuingEntityName", "status", "verifiedByOrganization"])
       && credsA.body.items[0].verifiedByOrganization === false && credsN.status === 404 && grantsCreated === "0" && noticeA === "1",
     [appsA.status, credsA.body, credsN.status, grantsCreated, noticeA]);
-  await call("PUT", "/platform/network/settings", tC, { maxActiveOffersPerOrg: 30, maxActiveApplicationsPerCaregiver: 1, reportPauseThreshold: 3 });
+  await putSettings213(tC, { maxActiveOffersPerOrg: 30, maxActiveApplicationsPerCaregiver: 1, reportPauseThreshold: 3, reason: "Ajuste de límites de prueba (213)" });
   const lim2a = await call("POST", `/me/network/offers/${o2}/applications`, tAna, {});
-  await call("PUT", "/platform/network/settings", tC, { maxActiveOffersPerOrg: 30, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3 });
+  await putSettings213(tC, { maxActiveOffersPerOrg: 30, maxActiveApplicationsPerCaregiver: 20, reportPauseThreshold: 3, reason: "Ajuste de límites de prueba (213)" });
   check("C4. Límite de solicitudes activas por cuidadora configurable", lim2a.status === 409 && lim2a.body.error === "NETWORK_APPLICATION_LIMIT", lim2a.body);
 
   const race = await Promise.all(Array.from({ length: 4 }, () => call("POST", `/me/network/offers/${o2}/applications`, tEva, {})));
@@ -428,9 +431,9 @@ async function main() {
       && st3.status === "PAUSED" && st3.paused_reason === "REPORTS" && !(hidden.body.items ?? []).some((x: Json) => x.id === o3)
       && reports.body.items?.length === 3 && !JSON.stringify(reports.body).includes(ana.id) && !JSON.stringify(reports.body).includes("@") && reportsByOrg.status === 403,
     [rNote.status, r1.status, rDup.body.error, st2, st3, reports.body.items?.length, reportsByOrg.status]);
-  const dismiss = await call("POST", `/platform/network/flags/${reports.body.items[0].id}/review`, tC, { decision: "DISMISSED" });
+  const dismiss = await call("POST", `/platform/network/flags/${reports.body.items[0].id}/review`, tC, { decision: "DISMISSED", reason: "Descartado en la prueba de N1 (213)" });
   const st4 = (await q<{ status: string }>(`SELECT status FROM network_offers WHERE id = $1`, [o3])).rows[0].status;
-  const uphold = await call("POST", `/platform/network/flags/${reports.body.items[1].id}/review`, tC, { decision: "UPHELD" });
+  const uphold = await call("POST", `/platform/network/flags/${reports.body.items[1].id}/review`, tC, { decision: "UPHELD", reason: "Mantenido en la prueba de N1 (213)" });
   const st5 = (await q<{ status: string; closed_reason: string; pending: string }>(`SELECT status, closed_reason, (SELECT count(*) FROM network_offer_reports WHERE offer_id = $1 AND status = 'PENDING')::text AS pending FROM network_offers WHERE id = $1`, [o3])).rows[0];
   check("R2. Central descarta (vuelve a publicarse bajo el umbral) o confirma (se cierra y resuelve todo lo pendiente)",
     dismiss.status === 200 && st4 === "PUBLISHED" && uphold.status === 200 && st5.status === "CLOSED" && st5.closed_reason === "CENTRAL" && st5.pending === "0", [st4, st5]);

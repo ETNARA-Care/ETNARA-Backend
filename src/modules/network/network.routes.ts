@@ -212,37 +212,78 @@ const settingsSchema = z.object({
   maxActiveOffersPerOrg: z.number().int().min(1).max(500), maxActiveApplicationsPerCaregiver: z.number().int().min(1).max(200),
   reportPauseThreshold: z.number().int().min(1).max(20),
 }).strict();
+// 212 (N5A): capacidades para que cada frontend use solo lo que el backend admite (compatibilidad en ambos sentidos).
+const capabilities = () => ({ auditV2: true, offerById: true, reasonRequired: svc.NETWORK_AUDIT_PHASE === 2 });
+// Motivo administrativo (10–300). En fase 1 puede faltar en moderación y límites (frontend anterior); en fase 2 no.
+const adminReason = z.string().trim().min(10).max(300);
 router.get("/platform/network/settings", requireAuth, route("network-central-settings", async (req, res) => {
-  res.json({ settings: await svc.centralSettings(req.auth!.userId) });
+  res.json({ settings: await svc.centralSettings(req.auth!.userId), capabilities: capabilities() });
 }));
+const settingsBodySchema = settingsSchema.extend({ reason: z.string().max(1000).optional(), expectedUpdatedAt: isoDate.optional() }).strict();
 router.put("/platform/network/settings", requireAuth, route("network-central-settings-set", async (req, res) => {
-  const b = settingsSchema.safeParse(req.body); if (!b.success) return bad(res);
-  await svc.setCentralSettings(req.auth!.userId, b.data);
-  res.json({ settings: await svc.centralSettings(req.auth!.userId) });
+  const b = settingsBodySchema.safeParse(req.body); if (!b.success) return bad(res);
+  const { reason, expectedUpdatedAt, ...values } = b.data;
+  if (reason !== undefined && !reasonOk(reason)) return bad(res, "REASON_REQUIRED");
+  if (!reason && svc.NETWORK_AUDIT_PHASE === 2) return bad(res, "REASON_REQUIRED");
+  // Fase 2: la versión leída es obligatoria; sin ella ganaría en silencio el último en guardar.
+  if (!expectedUpdatedAt && svc.NETWORK_AUDIT_PHASE === 2) return bad(res, "SETTINGS_VERSION_REQUIRED");
+  await svc.setCentralSettingsV2(req.auth!.userId, values, reason ?? null, expectedUpdatedAt ?? null);
+  res.json({ settings: await svc.centralSettings(req.auth!.userId), capabilities: capabilities() });
 }));
 const centralOffersQuery = z.object({ organizationId: uuid.optional(), status: z.enum(["PUBLISHED", "PAUSED", "FILLED", "CLOSED", "EXPIRED"]).optional() }).strict();
 router.get("/platform/network/offers", requireAuth, route("network-central-offers", async (req, res) => {
   const q = centralOffersQuery.safeParse(req.query); if (!q.success) return bad(res);
-  res.json({ items: await svc.centralOffers(req.auth!.userId, q.data.organizationId ?? null, q.data.status ?? null) });
+  res.json({ items: await svc.centralOffersV2(req.auth!.userId, q.data.organizationId ?? null, q.data.status ?? null) });
 }));
-const offerActionSchema = z.object({ action: z.enum(["PAUSE", "RESUME", "CLOSE"]), reason: z.string().trim().min(10).max(300) }).strict();
+// A10: una oferta por id, aunque no esté entre las 200 más recientes.
+router.get("/platform/network/offers/:offerId", requireAuth, route("network-central-offer", async (req, res) => {
+  const p = ids(req, "offerId"); if (!p) return bad(res, "INVALID_ID");
+  res.json({ offer: await svc.centralOffer(req.auth!.userId, p[0]) });
+}));
+// Motivo ausente, vacío o fuera de 10–300 → REASON_REQUIRED (mismo código en todas las decisiones de Central).
+const reasonOk = (r: unknown) => typeof r === "string" && adminReason.safeParse(r).success;
+const offerActionSchema = z.object({ action: z.enum(["PAUSE", "RESUME", "CLOSE"]), reason: z.string().max(1000).optional() }).strict();
 router.post("/platform/network/offers/:offerId/action", requireAuth, route("network-central-offer-action", async (req, res) => {
   const p = ids(req, "offerId"); if (!p) return bad(res, "INVALID_ID");
   const b = offerActionSchema.safeParse(req.body); if (!b.success) return bad(res);
-  await svc.centralOfferAction(req.auth!.userId, p[0], b.data.action, b.data.reason);
-  res.json({ ok: true });
+  if (!reasonOk(b.data.reason)) return bad(res, "REASON_REQUIRED");
+  // 212: el motivo ya no solo se valida: queda en la auditoría con el resultado que decidió el servidor.
+  const status = await svc.centralOfferActionV2(req.auth!.userId, p[0], b.data.action, b.data.reason!);
+  res.json({ ok: true, status });
 }));
-const reportsQuery = z.object({ status: z.enum(["PENDING", "UPHELD", "DISMISSED"]).optional() }).strict();
+const reportsQuery = z.object({ status: z.enum(["PENDING", "UPHELD", "DISMISSED"]).optional(), offerId: uuid.optional() }).strict();
 router.get("/platform/network/flags", requireAuth, route("network-central-reports", async (req, res) => {
   const q = reportsQuery.safeParse(req.query); if (!q.success) return bad(res);
-  res.json({ items: await svc.centralReports(req.auth!.userId, q.data.status ?? null) });
+  res.json({ items: await svc.centralReportsV2(req.auth!.userId, q.data.status ?? null, q.data.offerId ?? null) });
 }));
-const reviewSchema = z.object({ decision: z.enum(["UPHELD", "DISMISSED"]) }).strict();
+const reviewSchema = z.object({ decision: z.enum(["UPHELD", "DISMISSED"]), reason: z.string().max(1000).optional() }).strict();
 router.post("/platform/network/flags/:reportId/review", requireAuth, route("network-central-review", async (req, res) => {
   const p = ids(req, "reportId"); if (!p) return bad(res, "INVALID_ID");
   const b = reviewSchema.safeParse(req.body); if (!b.success) return bad(res);
-  await svc.centralReviewReport(req.auth!.userId, p[0], b.data.decision);
-  res.json({ ok: true });
+  if (b.data.reason !== undefined && !reasonOk(b.data.reason)) return bad(res, "REASON_REQUIRED");
+  if (!b.data.reason && svc.NETWORK_AUDIT_PHASE === 2) return bad(res, "REASON_REQUIRED");
+  const status = await svc.centralReviewReportV2(req.auth!.userId, p[0], b.data.decision, b.data.reason ?? null);
+  res.json({ ok: true, offerStatus: status });
+}));
+// A3: auditoría unificada con cursor opaco (instante con microsegundos, fuente y clave).
+const auditQuery = z.object({
+  organizationId: uuid.optional(), offerId: uuid.optional(), sources: z.string().regex(/^(DECISION|EVENT|IDENTITY|PRODUCT)(,(DECISION|EVENT|IDENTITY|PRODUCT)){0,3}$/).optional(),
+  from: isoDate.optional(), to: isoDate.optional(), cursor: z.string().max(200).optional(), limit: z.coerce.number().int().min(1).max(100).optional(),
+}).strict();
+const cursorSchema = z.object({ ts: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/), src: z.number().int().min(1).max(4), key: z.string().regex(/^[0-9A-Za-z:-]{1,40}$/) }).strict();
+router.get("/platform/network/audit", requireAuth, route("network-central-audit", async (req, res) => {
+  const q = auditQuery.safeParse(req.query); if (!q.success) return bad(res);
+  let cursor: svc.AuditCursor | null = null;
+  if (q.data.cursor) {
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(Buffer.from(q.data.cursor, "base64url").toString("utf8")); } catch { parsed = null; }
+    const c = cursorSchema.safeParse(parsed); if (!c.success) return bad(res);
+    cursor = c.data;
+  }
+  const limit = q.data.limit ?? 50;
+  const r = await svc.centralAudit(req.auth!.userId, { organizationId: q.data.organizationId ?? null, offerId: q.data.offerId ?? null,
+    sources: q.data.sources ? q.data.sources.split(",") : null, from: q.data.from ?? null, to: q.data.to ?? null, cursor, limit });
+  res.json({ items: r.items, nextCursor: r.next ? Buffer.from(JSON.stringify(r.next)).toString("base64url") : null });
 }));
 const evidenceSchema = z.object({
   evidence: z.array(z.object({
