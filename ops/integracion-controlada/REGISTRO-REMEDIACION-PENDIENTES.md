@@ -34,3 +34,10 @@ cuando lo hay.
 | TTL-1 | Caducidades de 5, 10 y 15 minutos descuadradas | Diseño | §2.2 quinquies |
 | 3B-4 | Respaldo «Antes de 3B segundo factor (#345)» `3962244c-6028-4d41-b27f-139b787ad932` | **Cerrado** 15-dic 00:21 UTC | 1108 MB / 17 MB exclusivos; se conserva hasta que se borre; ≈ $0,003 al mes. 7 de 10. Disponible para restaurar, sin prueba de restauración |
 | 3B-1 | R-07 + IC-1 + IC-3 + caducidades: backend PR #350 (borrador), commit `848e41e` sobre `b429367` | Implementado; CI verde (154/154) | Pendiente: revisión de GPT y validación de DUET; después, D-11. Sin merge, despliegue, migración ni variables |
+| 3B-1 dictamen | GPT 15-dic: favorable a la fusión controlada con condiciones (PR #350, `848e41e`) | D-11 preparado | Ver PASO-3B-1-D11.md |
+| 3B1-CONC | Corrección de concurrencia (DUET, pregunta 1) | Abierto | **Obligatorio antes de 3B-6** |
+| C-1 | DUET, pregunta 2 | Abierto | Se corrige en 3B-2; MFA desactivado |
+| R07-RESTO | Contratos y correos de cuidadores sin tiempo límite ni idempotencia | Abierto | **Obligatorio antes de la apertura comercial** |
+| 3B1-HKDF | HKDF y hash con clave para el código de correo | Abierto | **Obligatorio antes de activar MFA** |
+| 3B1-UX | QR, caducidades, bloqueos, envíos no confirmados y tiempos de espera del frontend | Abierto | Antes de 3B-6 |
+| CI-EDGE-1 | Fallo temporal de `edgeSecurityHttp` en la validación de DUET | Observación | No es una regresión confirmada; se vigila |
