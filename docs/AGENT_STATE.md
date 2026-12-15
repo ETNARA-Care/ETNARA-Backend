@@ -1,5 +1,48 @@
 # ETNARA Agent State
 
+## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
+
+- Autorizado por Rafa (14-dic, 20:25 AST). PR en borrador sobre b429367. Sin merge, despliegue, migraciones, variables
+  ni activación de MFA.
+- **R-07:** el código de correo se reserva en una transacción corta y se envía **después del COMMIT**. El envío lleva
+  un tiempo límite de 10 s y un `Idempotency-Key` de Resend. Las respuestas se clasifican:
+  - **sent** (aceptado);
+  - **rejected:** 4xx y 429; se libera la reserva solo si el hash sigue siendo el mismo, y se responde `503`;
+  - **ambiguous:** 5xx, tiempo agotado, conexión cortada o `409 concurrent`; se reintenta una vez con la misma clave
+    y, si no se confirma, se responde `200` con `emailDelivery: "unconfirmed"`;
+  - **mismatch:** `409 invalid_idempotent_request`; no se reintenta y se registra `IDEMPOTENCY_MISMATCH`.
+
+  El código se deriva (HMAC con una subclave de `MFA_ENCRYPTION_KEY`) de la cuenta y su caducidad. Así un reenvío
+  dentro de los 60 s repite exactamente el mismo correo, que Resend no duplica. Solo se guarda su hash, como antes.
+- **IC-1:** el código de recuperación solo se comprueba al empezar el cambio de app y se gasta al confirmar, en la
+  misma transacción que cambia la app. `/auth/mfa/replace/confirm` exige ahora `recoveryCode`.
+- **IC-3:** nueva variable `MFA_PILOT_USER_IDS`, que por defecto está vacía (nadie puede inscribirse). Responde
+  `403 MFA_ENROLLMENT_NOT_OPEN` en `/me/mfa/enroll/start` y `/confirm`. `GET /me/mfa` añade `available` y
+  `enrollmentOpen`.
+- **Caducidades:**
+  - reto de inscripción, o de cambio de app tras un código de recuperación válido: 10 min;
+  - reto de verificación: 5 min;
+  - secreto pendiente: 10 min (antes 15);
+  - código del correo: 10 min.
+- **Mismo tiempo límite e idempotencia** en el restablecimiento de contraseña, las invitaciones y los avisos de MFA.
+- **Desviación del diseño:** no se reutiliza el secreto pendiente entre inicios. Un secreto iniciado por otra persona
+  que conociera la contraseña podría acabar en manos del dueño. M28 comprueba 1 correo y 1 código válido, y que el
+  secreto pendiente es el devuelto al último inicio.
+- **Pruebas:**
+  - `scripts/verifyMfaEmailReservation.ts`: 27/27 (M23–M49);
+  - `--keyless` (MFA inactivo, como producción): 5/5;
+  - `verifyMfaLogin`: 22/22;
+  - `tests/resendDelivery3b1.test.ts`;
+  - `npm test` completo.
+
+  **Controles negativos**, cada uno falla como debe:
+  - enviar dentro de la transacción → falla M23;
+  - liberar sin la condición del hash → falla M29;
+  - quitar el `Idempotency-Key` → fallan M25, M30 y M32;
+  - gastar el código de recuperación al empezar → fallan M37 y M39.
+- **Siguiente paso:** revisión de GPT y validación de DUET. Después, la D-11 de Rafa. Reversión: revertir el PR o
+  volver al despliegue `9d584609` (sin migración).
+
 ## 2026-12-13 — 211 · la limpieza de Web Push vuelve a funcionar (rama claude/push-limpieza-motivo, PR en borrador)
 
 - Autorizado por Rafa (13-dic): PR en borrador con migración, regresión y separación de los mensajes de error. Sin merge, despliegue, consultas a producción ni cambios de infraestructura.

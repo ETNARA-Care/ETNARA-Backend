@@ -760,6 +760,18 @@ jobs:
           MFA_VERIFY_PADDING_IPS: "0"
         run: npx tsx scripts/verifyMfaLogin.ts
 
+      - name: PostgreSQL MFA email reservation, IC-1 and IC-3 verification (3B-1)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMfaEmailReservation.ts
+
+      - name: PostgreSQL MFA inactive (no key) regression (3B-1)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMfaEmailReservation.ts --keyless
+
       - name: PostgreSQL invitation activation verification
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci

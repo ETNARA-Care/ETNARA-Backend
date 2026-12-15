@@ -44,6 +44,10 @@ const envSchema = z.object({
   // writes them to MFA_EMAIL_CAPTURE_FILE and is for the lab only (refused in production).
   MFA_EMAIL_TRANSPORT: z.enum(["resend", "capture"]).default("resend"),
   MFA_EMAIL_CAPTURE_FILE: z.string().min(1).optional(),
+  // 3B (IC-3): comma-separated user ids allowed to turn the second factor on from their own account
+  // while the voluntary rollout is limited. Empty (the default) = nobody can start a voluntary
+  // enrollment (fails closed). Does not affect accounts that already have it, nor forced enrollment.
+  MFA_PILOT_USER_IDS: z.string().default(""),
   // Cloudflare Fase 0 · H14: extra exact https origins, comma-separated. https://app.etnaracare.com is
   // always allowed (src/security/cors.ts); nothing else is allowed by default.
   ALLOWED_ORIGIN: z.string().default(""),

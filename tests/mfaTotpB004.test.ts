@@ -131,17 +131,23 @@ describe("login and routes (source checks)", () => {
 
   it("lost phone: replacing the app needs the login challenge, a recovery code, the emailed code and the new app; other routes refuse it", () => {
     expect(mfaRoutes).toMatch(/replaceStartSchema = z\.object\(\{ challengeToken, recoveryCode \}\)\.strict\(\)/);
-    expect(mfaRoutes).toMatch(/"\/auth\/mfa\/replace\/confirm"[\s\S]*challengeEnrollSchema/);
+    // 3B-1 IC-1: the confirmation also carries the recovery code, spent only there.
+    expect(mfaRoutes).toMatch(/replaceConfirmSchema = z\.object\(\{ challengeToken, code: totpCode, emailCode, recoveryCode \}\)\.strict\(\)/);
+    expect(mfaRoutes).toMatch(/"\/auth\/mfa\/replace\/confirm"[\s\S]*replaceConfirmSchema/);
     const start = mfa.slice(mfa.indexOf("export async function startReplacementFromChallenge"), mfa.indexOf("export async function confirmReplacementFromChallenge"));
     expect(start).toMatch(/resolveChallenge\(rawToken, "verify"\)/);
-    expect(start.indexOf("checkProof(trx, row, { recoveryCode })")).toBeLessThan(start.indexOf("beginEnrollment(trx, challenge.user_id, { replace: true })"));
+    expect(start.indexOf("recoveryCodeUnused(trx, row.user_id, recoveryCode)")).toBeGreaterThan(-1);
+    expect(start.indexOf("recoveryCodeUnused(trx, row.user_id, recoveryCode)")).toBeLessThan(start.indexOf("reserveEnrollment(trx, challenge.user_id, { replace: true })"));
+    // IC-1: starting never spends the recovery code.
+    expect(start).not.toMatch(/checkProof\(|UPDATE mfa_recovery_codes/);
     expect(start).toMatch(/recordFailure\(trx, row\)/);
     const finish = mfa.slice(mfa.indexOf("async function finishEnrollment"), mfa.indexOf("/** Forced enrollment during login"));
     expect(finish).toMatch(/row\.enabled_at && !opts\.replace[\s\S]*MFA_ALREADY_ENABLED/);
-    expect(mfa).toMatch(/finishEnrollment\(trx, challenge\.user_id, code, emailCode, \{ replace: true \}\)/);
+    expect(finish).toMatch(/consumeRecoveryCode[\s\S]*used_at IS NULL[\s\S]*throw new MfaCodeInvalidError\(\)[\s\S]*issueRecoveryCodes/);
+    expect(mfa).toMatch(/finishEnrollment\(trx, challenge\.user_id, code, emailCode, \{ replace: true, consumeRecoveryCode: recoveryCode \}\)/);
     expect(mfa).toMatch(/notifyMfaChange\(challenge\.user_id, "replaced"\)/);
     // Forced enrollment and own-account enrollment never pass replace.
-    expect(mfa.match(/\{ replace: true \}/g)?.length).toBe(2);
+    expect(mfa.match(/\{ replace: true(, consumeRecoveryCode: recoveryCode)? \}/g)?.length).toBe(2);
   });
 
   it("verification A v3 (O-16): confirming the new app revokes every earlier session of the account, inside the same transaction, before the new session", () => {

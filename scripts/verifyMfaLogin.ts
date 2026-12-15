@@ -122,6 +122,10 @@ async function main() {
   const weakKey = await (promisify(scrypt) as (p: string, s: Buffer, l: number, o: object) => Promise<Buffer>)(password, salt, 64, { N: 4096, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
   const legacy = await person("legacy", ["FAMILY"], { hash: `scrypt$N=4096,r=8,p=1$${salt.toString("hex")}$${weakKey.toString("hex")}` });
 
+  // 3B (IC-3): voluntary enrollment is limited to MFA_PILOT_USER_IDS. These checks predate the limit and
+  // need every synthetic account on the list; scripts/verifyMfaEmailReservation.ts covers the limit itself.
+  (env as { MFA_PILOT_USER_IDS: string }).MFA_PILOT_USER_IDS = [central, central2, agencyAdmin, supervisor, worker, legacy].map((p) => p.userId).join(",");
+
   const secrets: string[] = [];
   const recovery: string[] = [];
   const challenges: string[] = [];
@@ -361,9 +365,9 @@ async function main() {
     const stillOld = (await q<{ same: boolean; pending: boolean }>(`SELECT secret_sealed IS NOT NULL AND enabled_at IS NOT NULL AS same, pending_secret_sealed IS NOT NULL AS pending FROM user_mfa WHERE user_id=$1`, [agencyAdmin.userId])).rows[0];
     const viaEnroll = await call("POST", "/auth/mfa/enroll/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? ""), emailCode: repEmail }, { ip: ipReplace });
     const viaSelf = await call("POST", "/me/mfa/enroll/confirm", { code: totpAt(repStart.body.secret ?? ""), emailCode: repEmail }, { token: sessForSelf });
-    const repNoEmail = await call("POST", "/auth/mfa/replace/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? "") }, { ip: ipReplace });
+    const repNoEmail = await call("POST", "/auth/mfa/replace/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? ""), recoveryCode: adminRecovery[0] }, { ip: ipReplace });
     const repStep = currentStep();
-    const repConfirm = await call("POST", "/auth/mfa/replace/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? ""), emailCode: repEmail }, { ip: ipReplace });
+    const repConfirm = await call("POST", "/auth/mfa/replace/confirm", { challengeToken: lost.body.challengeToken, code: totpAt(repStart.body.secret ?? ""), emailCode: repEmail, recoveryCode: adminRecovery[0] }, { ip: ipReplace });
     const newRecovery = (repConfirm.body.recoveryCodes as string[] | undefined) ?? [];
     recovery.push(...newRecovery);
     const replaceIp = await lastSession(agencyAdmin.userId);

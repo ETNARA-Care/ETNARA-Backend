@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { sql, type Transaction } from "kysely";
 import { db, type Database } from "../../config/db.js";
 import { env } from "../../config/env.js";
@@ -8,7 +8,8 @@ import { generateSessionToken, hashToken } from "../../security/sessionToken.js"
 import { openSecret, parseMfaKey, sealSecret } from "../../security/mfaSecretBox.js";
 import { generateTotpSecret, otpauthUri, verifyTotp } from "../../security/totp.js";
 import { createSession, type LoginResult, type SessionMeta } from "./session.js";
-import { mfaMailerAvailable, sendMfaMail } from "./mfaMailer.js";
+import { mfaMailerAvailable, sendMfaMail, type MfaMailOutcome } from "./mfaMailer.js";
+import type { MfaAccountEmail } from "../email/email.service.js";
 
 /**
  * DUET-A-004 / DUET-B-004: second factor with an authenticator app (TOTP).
@@ -33,9 +34,16 @@ export const MFA_REQUIRED_ROLE_CODES = ["ORGANIZATION_ADMIN"] as const;
 export const MFA_MAX_FAILURES = 5;
 export const MFA_BASE_LOCK_MINUTES = 15;
 export const MFA_MAX_LOCK_MINUTES = 24 * 60;
+/** Login challenge to enter a code from the app. */
 export const MFA_CHALLENGE_TTL_MINUTES = 5;
+/**
+ * 3B-1 (caducidades alineadas): a challenge that has to wait for the emailed code (forced enrollment,
+ * or replacing the app after a valid recovery code) lasts as long as that code. Same 5 attempts.
+ */
+export const MFA_SETUP_CHALLENGE_TTL_MINUTES = 10;
 export const MFA_CHALLENGE_MAX_ATTEMPTS = 5;
-export const MFA_PENDING_ENROLL_TTL_MINUTES = 15;
+/** Never longer than the email code it waits for. */
+export const MFA_PENDING_ENROLL_TTL_MINUTES = 10;
 export const RECOVERY_CODE_COUNT = 10;
 export const MFA_EMAIL_CODE_TTL_MINUTES = 10;
 export const MFA_EMAIL_CODE_MAX_ATTEMPTS = 5;
@@ -74,7 +82,7 @@ export class MfaNotConfiguredError extends Error {
 }
 /** A request that does not fit the account's current second-factor state (409/403). */
 export class MfaStateError extends Error {
-  constructor(public readonly code: "MFA_ALREADY_ENABLED" | "MFA_NOT_ENABLED" | "MFA_ENROLLMENT_NOT_STARTED" | "MFA_REQUIRED_FOR_ROLE" | "INVALID_CREDENTIALS" | "MFA_EMAIL_REQUIRED" | "MFA_EMAIL_CODE_EXPIRED") {
+  constructor(public readonly code: "MFA_ALREADY_ENABLED" | "MFA_NOT_ENABLED" | "MFA_ENROLLMENT_NOT_STARTED" | "MFA_REQUIRED_FOR_ROLE" | "INVALID_CREDENTIALS" | "MFA_EMAIL_REQUIRED" | "MFA_EMAIL_CODE_EXPIRED" | "MFA_ENROLLMENT_NOT_OPEN") {
     super(code);
     this.name = "MfaStateError";
   }
@@ -83,6 +91,16 @@ export class MfaStateError extends Error {
 function requireKey(): Buffer {
   if (!mfaKey) throw new MfaNotConfiguredError();
   return mfaKey;
+}
+
+/** 3B-1: the second factor can be offered (key + a way to send the email code). */
+export function mfaAvailable(): boolean {
+  return !!mfaKey && mfaMailerAvailable();
+}
+
+/** 3B (IC-3): voluntary enrollment is open only to the ids in MFA_PILOT_USER_IDS (read on every call). */
+export function pilotEnrollmentAllowed(userId: string): boolean {
+  return env.MFA_PILOT_USER_IDS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes(userId.toLowerCase());
 }
 
 // ------------------------------------------------------------------------------ helpers
@@ -102,13 +120,16 @@ interface MfaRow {
   email_code_expires_at: string | null;
   email_code_sent_at: string | null;
   email_code_attempts: number;
+  /** email_code_expires_at in milliseconds since the epoch, as text: the nonce the email code is derived from. */
+  email_code_nonce: string | null;
 }
 
 async function lockedMfaRow(trx: Trx, userId: string): Promise<MfaRow | null> {
   const r = await sql<MfaRow>`
     SELECT user_id, secret_sealed, enabled_at, pending_secret_sealed, pending_created_at,
            last_used_step, failed_count, lock_count, locked_until,
-           email_code_hash, email_code_expires_at, email_code_sent_at, email_code_attempts
+           email_code_hash, email_code_expires_at, email_code_sent_at, email_code_attempts,
+           (date_part('epoch', email_code_expires_at) * 1000)::bigint::text AS email_code_nonce
     FROM user_mfa WHERE user_id = ${userId} FOR UPDATE
   `.execute(trx);
   return r.rows[0] ?? null;
@@ -214,13 +235,36 @@ async function checkProof(trx: Trx, row: MfaRow, proof: Proof): Promise<number |
   return step === null ? false : step;
 }
 
+/** IC-1: is this recovery code valid and unused? Checks without spending it (row locked by the caller). */
+async function recoveryCodeUnused(trx: Trx, userId: string, recoveryCode: string): Promise<boolean> {
+  const r = await sql<{ id: string }>`
+    SELECT id FROM mfa_recovery_codes
+    WHERE user_id = ${userId} AND code_hash = ${hashRecoveryCode(recoveryCode)} AND used_at IS NULL
+    FOR UPDATE
+  `.execute(trx);
+  return r.rows.length === 1;
+}
+
 async function accountEmail(trx: Trx, userId: string): Promise<string | null> {
   const r = await sql<{ email: string | null }>`SELECT email FROM users WHERE id = ${userId}`.execute(trx);
   return r.rows[0]?.email ?? null;
 }
 
-function newEmailCode(): string {
-  return String(randomInt(0, 100_000_000)).padStart(8, "0");
+/**
+ * 3B-1 (R-07): the email code is DERIVED (HMAC with a subkey of MFA_ENCRYPTION_KEY) from the account and the
+ * moment it expires. Only its hash is stored, as before; deriving it lets a re-send inside the 60 s window
+ * repeat exactly the same email body, which Resend's Idempotency-Key requires to deduplicate.
+ */
+function emailCodeSubkey(): Buffer {
+  return createHmac("sha256", requireKey()).update("etnara-mfa-email-code-v1").digest();
+}
+function derivedEmailCode(userId: string, nonce: string): string {
+  const mac = createHmac("sha256", emailCodeSubkey()).update(`code:${userId}:${nonce}`).digest();
+  return String(mac.readBigUInt64BE(0) % 100_000_000n).padStart(8, "0");
+}
+/** Idempotency-Key for one email code: opaque, no personal data, not reversible to the code. */
+function emailCodeIdempotencyKey(userId: string, nonce: string): string {
+  return `mfa-code/${createHmac("sha256", emailCodeSubkey()).update(`idem:${userId}:${nonce}`).digest("hex").slice(0, 40)}`;
 }
 function hashEmailCode(userId: string, code: string): string {
   return createHash("sha256").update(`etnara-mfa-email:${userId}:${code.trim()}`).digest("hex");
@@ -242,11 +286,25 @@ function emailCodeOpen(row: MfaRow): boolean {
     && row.email_code_attempts < MFA_EMAIL_CODE_MAX_ATTEMPTS;
 }
 
-/** Best-effort notice after a committed change; never fails the request and never logs the address. */
+/** Never throws: an exception from the transport counts as "it may have been sent". */
+async function safeSend(to: string, mail: MfaAccountEmail, idempotencyKey: string): Promise<MfaMailOutcome> {
+  try {
+    return await sendMfaMail(to, mail, { idempotencyKey });
+  } catch {
+    return "ambiguous";
+  }
+}
+
+/**
+ * Best-effort notice after a committed change; never fails the request and never logs the address.
+ * 3B-1: time limit and Idempotency-Key; one retry with the same key if the answer was ambiguous.
+ */
 async function notifyMfaChange(userId: string, kind: "enabled" | "replaced" | "disabled"): Promise<void> {
   try {
     const email = await withUserContext(userId, (trx) => accountEmail(trx, userId));
-    if (email) await sendMfaMail(email, { kind });
+    if (!email) return;
+    const key = `mfa-notice/${createHash("sha256").update(`etnara-mfa-notice:${userId}:${kind}:${Date.now()}:${randomBytes(8).toString("hex")}`).digest("hex").slice(0, 40)}`;
+    if ((await safeSend(email, { kind }, key)) === "ambiguous") await safeSend(email, { kind }, key);
   } catch {
     console.warn("MFA change notice failed", { kind });
   }
@@ -275,7 +333,7 @@ export async function secondFactorAfterPassword(userId: string): Promise<SecondF
     // One open challenge per account: a new password login retires the previous ones.
     await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE user_id = ${userId} AND consumed_at IS NULL`.execute(trx);
     const { rawToken, tokenHash } = generateSessionToken();
-    const expiresAt = new Date(Date.now() + MFA_CHALLENGE_TTL_MINUTES * 60 * 1000);
+    const expiresAt = new Date(Date.now() + (purpose === "enroll" ? MFA_SETUP_CHALLENGE_TTL_MINUTES : MFA_CHALLENGE_TTL_MINUTES) * 60 * 1000);
     await sql`
       INSERT INTO mfa_challenges (user_id, token_hash, purpose, expires_at)
       VALUES (${userId}, ${tokenHash}, ${purpose}, ${expiresAt.toISOString()})
@@ -349,15 +407,37 @@ export async function verifyLoginChallenge(rawToken: string, proof: Proof, meta:
   return { ...(await createSession(challenge.user_id, meta)), recoveryCodesRemaining: remaining };
 }
 
-export interface EnrollmentStart { secret: string; otpauthUri: string; emailCodeSentTo: string }
+export interface EnrollmentStart {
+  secret: string;
+  otpauthUri: string;
+  emailCodeSentTo: string;
+  /** 3B-1: "unconfirmed" when the provider's answer was ambiguous (the screen says: if it does not arrive in a minute, ask again). */
+  emailDelivery: "sent" | "unconfirmed";
+}
+
+/** The email code to send AFTER the transaction commits (3B-1, R-07). */
+interface PendingEmailCode {
+  userId: string;
+  to: string;
+  code: string;
+  codeHash: string;
+  idempotencyKey: string;
+  /** A new code reserved by this request (false: re-send of the code already reserved in the last 60 s). */
+  fresh: boolean;
+}
+
+interface ReservedEnrollment { start: Omit<EnrollmentStart, "emailDelivery">; mail: PendingEmailCode }
 
 /**
- * Starts adding an authenticator app. Stores the new secret as PENDING (encrypted) and emails
- * a one-time code to the account's address (proof of the mailbox, checked at confirm). Within
- * 60 s of the last email no new one is sent: the code already sent stays valid.
- * Throws (and the transaction rolls back) if the email cannot be sent.
+ * Starts adding an authenticator app, INSIDE the caller's transaction, without sending anything
+ * (3B-1, R-07: no row stays locked while the email provider answers).
+ * - Stores a new secret as PENDING (encrypted). A new secret on every start: reusing a pending one could
+ *   hand a secret started by someone else (who knew the password) to the owner.
+ * - Email code: if one was reserved less than 60 s ago and is still open, the SAME code is sent again with
+ *   the same Idempotency-Key (Resend does not send it twice); otherwise a new code is reserved
+ *   (email_code_sent_at = now()). Only its hash is stored.
  */
-async function beginEnrollment(trx: Trx, userId: string, opts: { replace?: boolean } = {}): Promise<EnrollmentStart> {
+async function reserveEnrollment(trx: Trx, userId: string, opts: { replace?: boolean } = {}): Promise<ReservedEnrollment> {
   const key = requireKey();
   const row = await ensureMfaRow(trx, userId);
   if (row.enabled_at && !opts.replace) throw new MfaStateError("MFA_ALREADY_ENABLED");
@@ -371,24 +451,72 @@ async function beginEnrollment(trx: Trx, userId: string, opts: { replace?: boole
     UPDATE user_mfa SET pending_secret_sealed = ${sealSecret(key, userId, secret)}, pending_created_at = now(), updated_at = now()
     WHERE user_id = ${userId}
   `.execute(trx);
-  const recentlySent = emailCodeOpen(row) && !!row.email_code_sent_at
+  const start = { secret, otpauthUri: otpauthUri(secret, await accountLabel(trx, userId)), emailCodeSentTo: maskEmail(email) };
+
+  const reservedRecently = emailCodeOpen(row) && !!row.email_code_sent_at && !!row.email_code_nonce
     && Date.now() - new Date(row.email_code_sent_at).getTime() < MFA_EMAIL_CODE_RESEND_SECONDS * 1000;
-  if (!recentlySent) {
-    const code = newEmailCode();
-    await sql`
-      UPDATE user_mfa
-      SET email_code_hash = ${hashEmailCode(userId, code)},
-          email_code_expires_at = now() + make_interval(mins => ${MFA_EMAIL_CODE_TTL_MINUTES}),
-          email_code_sent_at = now(), email_code_attempts = 0, updated_at = now()
-      WHERE user_id = ${userId}
-    `.execute(trx);
-    if (!(await sendMfaMail(email, { kind: "email_code", code, minutes: MFA_EMAIL_CODE_TTL_MINUTES }))) throw new MfaEmailUnavailableError();
+  if (reservedRecently) {
+    const code = derivedEmailCode(userId, row.email_code_nonce!);
+    if (sameHash(hashEmailCode(userId, code), row.email_code_hash!)) {
+      return { start, mail: { userId, to: email, code, codeHash: row.email_code_hash!, idempotencyKey: emailCodeIdempotencyKey(userId, row.email_code_nonce!), fresh: false } };
+    }
   }
-  return { secret, otpauthUri: otpauthUri(secret, await accountLabel(trx, userId)), emailCodeSentTo: maskEmail(email) };
+  const expires = await sql<{ nonce: string }>`
+    SELECT (date_part('epoch', date_trunc('milliseconds', now() + make_interval(mins => ${MFA_EMAIL_CODE_TTL_MINUTES}))) * 1000)::bigint::text AS nonce
+  `.execute(trx);
+  const nonce = expires.rows[0].nonce;
+  const code = derivedEmailCode(userId, nonce);
+  const codeHash = hashEmailCode(userId, code);
+  await sql`
+    UPDATE user_mfa
+    SET email_code_hash = ${codeHash},
+        email_code_expires_at = to_timestamp(${nonce}::numeric / 1000),
+        email_code_sent_at = now(), email_code_attempts = 0, updated_at = now()
+    WHERE user_id = ${userId}
+  `.execute(trx);
+  return { start, mail: { userId, to: email, code, codeHash, idempotencyKey: emailCodeIdempotencyKey(userId, nonce), fresh: true } };
+}
+
+/** Frees a reservation whose email was definitely NOT sent. Only if it is still this request's code (M29). */
+async function releaseEmailReservation(userId: string, codeHash: string): Promise<void> {
+  await withUserContext(userId, async (trx) => {
+    await sql`
+      UPDATE user_mfa SET email_code_hash = NULL, email_code_expires_at = NULL, email_code_sent_at = NULL, updated_at = now()
+      WHERE user_id = ${userId} AND email_code_hash = ${codeHash}
+    `.execute(trx);
+  });
+}
+
+/**
+ * Sends the reserved email code AFTER the commit (3B-1, R-07):
+ * - accepted → "sent";
+ * - definitely rejected (not configured, 4xx, 429) on a NEW code → reservation released, 503 MFA_EMAIL_UNAVAILABLE
+ *   (an immediate retry is allowed); on a re-send of a code already reserved → "unconfirmed" (the first email
+ *   may have arrived, so that code is kept);
+ * - ambiguous (5xx, timeout, cut connection, 409 concurrent) → ONE immediate retry with the same key and body;
+ *   then "sent" or "unconfirmed", never released;
+ * - 409 invalid_idempotent_request → not retried, logged as IDEMPOTENCY_MISMATCH by the transport, "unconfirmed".
+ */
+async function deliverEmailCode(mail: PendingEmailCode): Promise<"sent" | "unconfirmed"> {
+  const body: MfaAccountEmail = { kind: "email_code", code: mail.code, minutes: MFA_EMAIL_CODE_TTL_MINUTES };
+  const first = await safeSend(mail.to, body, mail.idempotencyKey);
+  if (first === "sent") return "sent";
+  if (first === "rejected") {
+    if (!mail.fresh) return "unconfirmed";
+    await releaseEmailReservation(mail.userId, mail.codeHash);
+    throw new MfaEmailUnavailableError();
+  }
+  if (first === "mismatch") return "unconfirmed";
+  const second = await safeSend(mail.to, body, mail.idempotencyKey);
+  return second === "sent" ? "sent" : "unconfirmed";
+}
+
+async function completeStart(reserved: ReservedEnrollment): Promise<EnrollmentStart> {
+  return { ...reserved.start, emailDelivery: await deliverEmailCode(reserved.mail) };
 }
 
 /** Confirms the pending secret with the email code and a first app code. Returns the recovery codes (shown once). */
-async function finishEnrollment(trx: Trx, userId: string, code: string, emailCode: string, opts: { replace?: boolean } = {}): Promise<StepOutcome<string[]>> {
+async function finishEnrollment(trx: Trx, userId: string, code: string, emailCode: string, opts: { replace?: boolean; consumeRecoveryCode?: string } = {}): Promise<StepOutcome<string[]>> {
   const key = requireKey();
   const row = await lockedMfaRow(trx, userId);
   if (!row) return { ok: false, error: new MfaStateError("MFA_ENROLLMENT_NOT_STARTED") };
@@ -424,6 +552,16 @@ async function finishEnrollment(trx: Trx, userId: string, code: string, emailCod
         updated_at = now()
     WHERE user_id = ${userId}
   `.execute(trx);
+  if (opts.consumeRecoveryCode !== undefined) {
+    // IC-1: the recovery code that authorised the replacement is spent HERE, in the same transaction that
+    // changes the app. Throwing rolls everything back (the code stays unused).
+    const used = await sql<{ id: string }>`
+      UPDATE mfa_recovery_codes SET used_at = now()
+      WHERE user_id = ${userId} AND code_hash = ${hashRecoveryCode(opts.consumeRecoveryCode)} AND used_at IS NULL
+      RETURNING id
+    `.execute(trx);
+    if (used.rows.length !== 1) throw new MfaCodeInvalidError();
+  }
   console.info(opts.replace ? "MFA app replaced for an account" : "MFA enabled for an account");
   return { ok: true, value: await issueRecoveryCodes(trx, userId) };
 }
@@ -431,10 +569,11 @@ async function finishEnrollment(trx: Trx, userId: string, code: string, emailCod
 /** Forced enrollment during login (privileged account without a second factor). */
 export async function startEnrollmentFromChallenge(rawToken: string): Promise<EnrollmentStart> {
   const challenge = await resolveChallenge(rawToken, "enroll");
-  return withUserContext(challenge.user_id, async (trx) => {
+  const reserved = await withUserContext(challenge.user_id, async (trx) => {
     if (!(await userStillActive(trx, challenge.user_id))) throw new MfaChallengeInvalidError();
-    return beginEnrollment(trx, challenge.user_id);
+    return reserveEnrollment(trx, challenge.user_id);
   });
+  return completeStart(reserved);
 }
 
 export async function confirmEnrollmentFromChallenge(rawToken: string, code: string, emailCode: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
@@ -464,7 +603,7 @@ export async function confirmEnrollmentFromChallenge(rawToken: string, code: str
  */
 export async function startReplacementFromChallenge(rawToken: string, recoveryCode: string): Promise<EnrollmentStart> {
   const challenge = await resolveChallenge(rawToken, "verify");
-  return inUserTransaction(challenge.user_id, async (trx): Promise<StepOutcome<EnrollmentStart>> => {
+  const reserved = await inUserTransaction(challenge.user_id, async (trx): Promise<StepOutcome<ReservedEnrollment>> => {
     const row = await lockedMfaRow(trx, challenge.user_id);
     if (!row?.enabled_at || !(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
     const wait = secondsLocked(row);
@@ -475,19 +614,26 @@ export async function startReplacementFromChallenge(rawToken: string, recoveryCo
       RETURNING id
     `.execute(trx);
     if (claimed.rows.length !== 1) return { ok: false, error: new MfaChallengeInvalidError() };
-    const step = await checkProof(trx, row, { recoveryCode });
-    if (step === false) {
+    // IC-1: the recovery code is only CHECKED here (wrong ones count toward the lock); it is spent at confirm,
+    // so a failed or lost email never costs a recovery code.
+    if (!(await recoveryCodeUnused(trx, row.user_id, recoveryCode))) {
       await recordFailure(trx, row);
       return { ok: false, error: new MfaCodeInvalidError() };
     }
     await recordSuccess(trx, row.user_id, null);
-    console.warn("MFA recovery code used to start replacing the app");
-    // If the email cannot be sent this throws and everything above rolls back (the recovery code stays unused).
-    return { ok: true, value: await beginEnrollment(trx, challenge.user_id, { replace: true }) };
+    // Caducidades alineadas: from here the challenge waits for the emailed code, so it lasts as long as that
+    // code, counted from when it was created (5 attempts, never extended further).
+    await sql`
+      UPDATE mfa_challenges SET expires_at = GREATEST(expires_at, created_at + make_interval(mins => ${MFA_SETUP_CHALLENGE_TTL_MINUTES}))
+      WHERE id = ${challenge.id}
+    `.execute(trx);
+    console.warn("MFA recovery code checked to start replacing the app");
+    return { ok: true, value: await reserveEnrollment(trx, challenge.user_id, { replace: true }) };
   });
+  return completeStart(reserved);
 }
 
-export async function confirmReplacementFromChallenge(rawToken: string, code: string, emailCode: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
+export async function confirmReplacementFromChallenge(rawToken: string, code: string, emailCode: string, recoveryCode: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
   const challenge = await resolveChallenge(rawToken, "verify");
   const recoveryCodes = await inUserTransaction(challenge.user_id, async (trx) => {
     if (!(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
@@ -497,7 +643,17 @@ export async function confirmReplacementFromChallenge(rawToken: string, code: st
       RETURNING id
     `.execute(trx);
     if (claimed.rows.length !== 1) return { ok: false, error: new MfaChallengeInvalidError() };
-    const result = await finishEnrollment(trx, challenge.user_id, code, emailCode, { replace: true });
+    // IC-1: the same recovery code that started the replacement must still be unused. The account row is
+    // locked first, so two confirmations with the same code are serialised: exactly one can win (M40).
+    const row = await lockedMfaRow(trx, challenge.user_id);
+    if (!row?.enabled_at) return { ok: false, error: new MfaChallengeInvalidError() };
+    const wait = secondsLocked(row);
+    if (wait > 0) return { ok: false, error: new MfaLockedError(wait) };
+    if (!(await recoveryCodeUnused(trx, row.user_id, recoveryCode))) {
+      await recordFailure(trx, row);
+      return { ok: false, error: new MfaCodeInvalidError() };
+    }
+    const result = await finishEnrollment(trx, challenge.user_id, code, emailCode, { replace: true, consumeRecoveryCode: recoveryCode });
     if (result.ok) {
       await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE id = ${challenge.id}`.execute(trx);
       // Verification A v3 (O-16): the lost phone may still hold an open session. Every session of the
@@ -511,20 +667,34 @@ export async function confirmReplacementFromChallenge(rawToken: string, code: st
 }
 
 // ------------------------------------------------------------------------------ own account (/me/mfa)
-export interface MfaStatus { enabled: boolean; required: boolean; recoveryCodesRemaining: number }
+export interface MfaStatus {
+  enabled: boolean;
+  required: boolean;
+  recoveryCodesRemaining: number;
+  /** 3B-1: the second factor can be turned on here (key and email transport configured). */
+  available: boolean;
+  /** 3B (IC-3): this account may start a voluntary enrollment now. */
+  enrollmentOpen: boolean;
+}
 
 export async function mfaStatus(userId: string): Promise<MfaStatus> {
   return withUserContext(userId, async (trx) => {
     const r = await sql<{ enabled: boolean }>`SELECT enabled_at IS NOT NULL AS enabled FROM user_mfa WHERE user_id = ${userId}`.execute(trx);
     const left = await sql<{ n: number }>`SELECT count(*)::int AS n FROM mfa_recovery_codes WHERE user_id = ${userId} AND used_at IS NULL`.execute(trx);
-    return { enabled: r.rows[0]?.enabled === true, required: await isRequired(trx, userId), recoveryCodesRemaining: left.rows[0]?.n ?? 0 };
+    const enabled = r.rows[0]?.enabled === true;
+    const available = mfaAvailable();
+    return {
+      enabled, required: await isRequired(trx, userId), recoveryCodesRemaining: left.rows[0]?.n ?? 0,
+      available, enrollmentOpen: available && !enabled && pilotEnrollmentAllowed(userId),
+    };
   });
 }
 
 /** Voluntary enrollment from a session: asks for the password again, so a stolen session cannot bind its own app. */
 export async function startEnrollmentForSelf(userId: string, password: string): Promise<EnrollmentStart> {
   requireKey();
-  const outcome = await withUserContext(userId, async (trx): Promise<StepOutcome<EnrollmentStart>> => {
+  if (!pilotEnrollmentAllowed(userId)) throw new MfaStateError("MFA_ENROLLMENT_NOT_OPEN");
+  const outcome = await withUserContext(userId, async (trx): Promise<StepOutcome<ReservedEnrollment>> => {
     const row = await ensureMfaRow(trx, userId);
     const wait = secondsLocked(row);
     if (wait > 0) return { ok: false, error: new MfaLockedError(wait) };
@@ -534,13 +704,14 @@ export async function startEnrollmentForSelf(userId: string, password: string): 
       await recordFailure(trx, row);
       return { ok: false, error: new MfaStateError("INVALID_CREDENTIALS") };
     }
-    return { ok: true, value: await beginEnrollment(trx, userId) };
+    return { ok: true, value: await reserveEnrollment(trx, userId) };
   });
   if (!outcome.ok) throw outcome.error;
-  return outcome.value;
+  return completeStart(outcome.value);
 }
 
 export async function confirmEnrollmentForSelf(userId: string, code: string, emailCode: string): Promise<string[]> {
+  if (!pilotEnrollmentAllowed(userId)) throw new MfaStateError("MFA_ENROLLMENT_NOT_OPEN");
   const codes = await inUserTransaction(userId, (trx) => finishEnrollment(trx, userId, code, emailCode));
   await notifyMfaChange(userId, "enabled");
   return codes;
