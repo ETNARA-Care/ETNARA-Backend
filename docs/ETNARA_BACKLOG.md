@@ -2,6 +2,14 @@
 
 ## In Progress
 
+### NETWORK-N5B — Avisos de identidad, paginación, motivos por categoría y cursor de auditoría (214)
+- Rama claude/n5b-network-avisos-paginacion (sobre N5A, `4261bd4`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5A (212/213), de #339 y del Issue #349.
+- Contenido: A5 (avisos de identidad por vencer a Central a 30 y 7 días y al vencer; recordatorio de 7 días a la organización; idempotentes; fecha de Puerto Rico), A6 (ofertas y reportes paginados con cursor), motivos por categoría con nota de hasta 200, nombres en motivos sin falsos positivos por palabras corrientes, auditoría con «hasta» fijo (asOf) y detección de filas tardías.
+- Orden de despliegue (cuando se autorice): después de 213 y su código de fase 2; luego el frontend N5B (detecta `capabilities.reasonCodes`, `pagedLists`, `identityExpiring`, `auditAsOf`). El frontend N5B funciona igual con un backend de N5A o de N4.
+- Vuelta atrás ordinaria: `ops/214…rollback.sql`, luego `ops/213…`, luego `ops/212…` (cada una se niega si la siguiente sigue aplicada). Conservan la evidencia, su protección, la fase 2 (al revertir solo 214) y los avisos ya enviados; reaplicar no repite avisos.
+- **Después de cualquier apertura con usuarios reales, ninguna reversión se ejecuta con Central operando:** antes hay que suspender las operaciones administrativas afectadas (moderación de reportes, acciones sobre ofertas y cambios de límites) y la tarea periódica (`NETWORK_JOB`), y volver el código a la versión anterior. Si no, la interfaz llamaría a funciones que ya no existen.
+- Reserva de migraciones: 214 = N5B (usada). **Propuesta para N5C: 215** (libre en las 349 ramas remotas a 15-dic). La 216 queda sin reservar.
+
 ### NETWORK-N5A — Auditoría administrativa de ETNARA Network (212 fase 1 y 213 fase 2)
 - Rama claude/n5a-network-auditoria (sobre N1 #339), PR en borrador. NO autorizado: merge ni despliegue. Depende de #339 y del Issue #349.
 - Orden de despliegue (cuando se autorice):
