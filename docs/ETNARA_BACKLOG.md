@@ -2,6 +2,14 @@
 
 ## In Progress
 
+### NETWORK-N5C — Liberación individual, pausa voluntaria y reanudación por la organización (215)
+- Rama claude/n5c-network-liberacion-pausa (sobre N5B `b2e603b`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5B (214), N5A (212/213), #339 y del Issue #349.
+- Orden de despliegue (cuando se autorice): después de 214; luego el frontend N5C (detecta `capabilities.orgPause`, `release`, `decisions` y, en Central, `orgDecisions`). El frontend N5C funciona igual con un backend sin 215.
+- Vuelta atrás: `ops/215…rollback.sql` se niega mientras haya ofertas en pausa voluntaria (reanudarlas o cerrarlas antes). Mismo requisito que N5B: tras una apertura real, suspender antes las operaciones afectadas.
+
+### NETWORK-PRIV-HORAS — Privacidad de las horas exactas de reportes y avisos (OBLIGATORIO antes de la apertura privada)
+- Requisito ordenado por Rafa (15-dic). Propuesta en `docs/network/PRIVACIDAD_HORAS_REPORTES.md`: aviso diferido a la organización (ventana fija), Central por día; sin modificar 198. Pendiente de decisión (D-P1…D-P3) y de reservar la 216.
+
 ### NETWORK-N5B — Avisos de identidad, paginación, motivos por categoría y cursor de auditoría (214)
 - Rama claude/n5b-network-avisos-paginacion (sobre N5A, `4261bd4`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5A (212/213), de #339 y del Issue #349.
 - Contenido: A5 (avisos de identidad por vencer a Central a 30 y 7 días y al vencer; recordatorio de 7 días a la organización; idempotentes; fecha de Puerto Rico), A6 (ofertas y reportes paginados con cursor), motivos por categoría con nota de hasta 200, nombres en motivos sin falsos positivos por palabras corrientes, auditoría con «hasta» fijo (asOf) y detección de filas tardías.
