@@ -587,18 +587,33 @@ BEGIN
   UPDATE public.webauthn_credentials c SET status = 'revoked', revoked_at = now(), revoked_reason = 'privilege_unanchored'
    WHERE c.user_id = v_user AND c.status = 'active' AND NOT c.anchored;
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  IF v_n > 0 THEN PERFORM public.app_mfa_log(v_user, NULL, NULL, 'UNANCHORED_KEYS_REVOKED'); END IF;
+  IF v_n > 0 THEN
+    PERFORM public.app_mfa_log(v_user, NULL, NULL, 'UNANCHORED_KEYS_REVOKED');
+    -- Corrección B-R1 (auditoría B, 16-dic): una sesión verificada con esa llave ya no cuenta como verificada; con
+    -- MFA_ENFORCEMENT=on, cada petición pide de nuevo el segundo factor (403 MFA_STEP_UP_REQUIRED) con una llave
+    -- anclada. No se cierra la sesión, por el mismo motivo que arriba: con MFA apagado no cambia nada.
+    UPDATE public.sessions s SET mfa_verified_at = NULL
+     WHERE s.user_id = v_user AND s.revoked_at IS NULL AND s.mfa_verified_at IS NOT NULL;
+    -- Los códigos de recuperación emitidos con esa llave también daban el refuerzo (stepUpVerify): fuera, salvo
+    -- que la cuenta tenga otro segundo factor (una llave anclada activa o la app TOTP), a la que pertenecen.
+    IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = v_user AND c.status = 'active' AND c.anchored)
+       AND NOT EXISTS (SELECT 1 FROM public.user_mfa u WHERE u.user_id = v_user AND u.enabled_at IS NOT NULL) THEN
+      DELETE FROM public.mfa_recovery_codes rc WHERE rc.user_id = v_user;
+    END IF;
+  END IF;
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS user_roles_mfa_unanchor ON public.user_roles;
-CREATE TRIGGER user_roles_mfa_unanchor AFTER INSERT ON public.user_roles
+-- Corrección B-R1b: también al cambiar el rol o la membresía de una fila existente, y al reactivar una membresía
+-- quitando solo su revoked_at.
+CREATE TRIGGER user_roles_mfa_unanchor AFTER INSERT OR UPDATE OF role_id, organization_membership_id ON public.user_roles
   FOR EACH ROW EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
 DROP TRIGGER IF EXISTS platform_admins_mfa_unanchor ON public.platform_admins;
 CREATE TRIGGER platform_admins_mfa_unanchor AFTER INSERT OR UPDATE OF revoked_at ON public.platform_admins
   FOR EACH ROW WHEN (NEW.revoked_at IS NULL) EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
 DROP TRIGGER IF EXISTS memberships_mfa_unanchor ON public.organization_memberships;
-CREATE TRIGGER memberships_mfa_unanchor AFTER INSERT OR UPDATE OF status ON public.organization_memberships
-  FOR EACH ROW WHEN (NEW.status = 'active') EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
+CREATE TRIGGER memberships_mfa_unanchor AFTER INSERT OR UPDATE OF status, revoked_at ON public.organization_memberships
+  FOR EACH ROW WHEN (NEW.status = 'active' AND NEW.revoked_at IS NULL) EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
 DROP TRIGGER IF EXISTS mfa_approvers_mfa_unanchor ON public.mfa_approvers;
 CREATE TRIGGER mfa_approvers_mfa_unanchor AFTER INSERT OR UPDATE OF revoked_at ON public.mfa_approvers
   FOR EACH ROW WHEN (NEW.revoked_at IS NULL) EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
