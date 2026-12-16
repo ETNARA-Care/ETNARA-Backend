@@ -17,18 +17,16 @@ BEGIN
   END IF;
 END $$;
 
--- 1. Entrega de lo pendiente (marca la transacción para que el disparador, aún presente, no lo vuelva a diferir).
+-- 1. Entrega de lo pendiente (esta transacción no tiene ninguna retención por reportes: el disparador no la difiere).
 DO $$
 DECLARE r record; n integer;
 BEGIN
-  PERFORM set_config('app.network_deferred_delivery', 'on', true);
   FOR r IN SELECT * FROM public.network_deferred_org_notices d WHERE d.delivered_at IS NULL ORDER BY d.deliver_at, d.id FOR UPDATE LOOP
     INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status)
     SELECT r.organization_id, a, r.notice_type, r.entity_type, r.offer_id, 'in_app', 'pending' FROM public.app_network_org_admin_users(r.organization_id) a;
     GET DIAGNOSTICS n = ROW_COUNT;
     UPDATE public.network_deferred_org_notices SET delivered_at = now(), delivered_count = n WHERE id = r.id;
   END LOOP;
-  PERFORM set_config('app.network_deferred_delivery', 'off', true);
 END $$;
 
 -- 2. Objetos nuevos fuera; permisos anteriores de vuelta.

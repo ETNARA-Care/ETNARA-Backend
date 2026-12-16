@@ -91,11 +91,11 @@ END $$;
 --    el instante de la transacción): no se crea; pasa a la cola de la próxima ventana. Las demás retenciones (Central,
 --    identidad, Network apagado, suspensión) avisan como siempre: no revelan nada de quien reportó.
 -- b) NETWORK_REPORT_PENDING a Central: llega al momento (decisión 4), pero uno por oferta y persona mientras no lo lea.
--- La entrega diferida marca la transacción (app.network_deferred_delivery) para no volver a interceptarse.
+-- Sin interruptor para saltarse el diferimiento: la entrega y la reversión nunca ocurren en la misma transacción que una
+-- retención por reportes, así que sus avisos no cumplen la condición y no se vuelven a interceptar.
 CREATE OR REPLACE FUNCTION public.app_network_defer_report_notice()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
-  IF COALESCE(current_setting('app.network_deferred_delivery', true), '') = 'on' THEN RETURN NEW; END IF;
   IF NEW.notification_type = 'NETWORK_OFFERS_PAUSED' THEN
     IF EXISTS (SELECT 1 FROM public.network_events e WHERE e.offer_id = NEW.related_entity_id AND e.event = 'OFFER_PAUSED_REPORTS'
                   AND e.occurred_at = now()) THEN
@@ -125,7 +125,6 @@ CREATE OR REPLACE FUNCTION public.app_network_deferred_notices_deliver_at(p_now 
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE r record; n integer; total integer := 0;
 BEGIN
-  PERFORM set_config('app.network_deferred_delivery', 'on', true);
   FOR r IN SELECT * FROM public.network_deferred_org_notices d WHERE d.delivered_at IS NULL AND d.deliver_at <= p_now
             ORDER BY d.deliver_at, d.id LIMIT 500 FOR UPDATE SKIP LOCKED LOOP
     INSERT INTO public.notifications (organization_id, user_id, notification_type, related_entity_type, related_entity_id, channel, status, created_at)
@@ -135,7 +134,6 @@ BEGIN
     UPDATE public.network_deferred_org_notices SET delivered_at = now(), delivered_count = n WHERE id = r.id;
     total := total + 1;
   END LOOP;
-  PERFORM set_config('app.network_deferred_delivery', 'off', true);
   RETURN total;
 END $$;
 -- Para la tarea periódica (app_runtime): solo entrega lo que ya venció; no recibe la hora de fuera.
