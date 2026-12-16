@@ -2,6 +2,23 @@
 
 ## In Progress
 
+### MFA-PASSKEYS-MIGRACION-RESERVADA — Migración 217 reservada para 3B-P (Passkeys), Rafa, 16-dic-2026 07:06 AST
+- Comprobado el 16-dic a las 11:06 UTC en todas las ramas remotas y en los PR abiertos: **217 libre**. Ninguna rama ni PR contiene `217_*` y ningún documento la reserva.
+- Ocupadas:
+  - 199 (MFA, main);
+  - 200 (paso 5, B-007);
+  - 210 (#346);
+  - 211 (main);
+  - 212–214 (N5A y N5B: #352, #353; reserva en #351);
+  - 215 (#354, N5C);
+  - **216 (#355, N5P)**;
+  - 300–302 (integración Connect).
+- **217:** 3B-P, llaves de acceso (WebAuthn/FIDO2) como segundo factor:
+  - tablas `webauthn_credentials` (con aprobación independiente de la primera llave), `webauthn_challenges`, `webauthn_credential_events` y `auth_failure_counters`;
+  - columna `sessions.mfa_verified_at`.
+- **Coordinación con N5:** la próxima migración de ETNARA Network debe usar **218 o superior**. Hay que avisar a la sesión de N5 antes de que reserve.
+- Solo documentación: esta entrada no autoriza implementar, ejecutar migraciones, fusionar ni desplegar nada.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
