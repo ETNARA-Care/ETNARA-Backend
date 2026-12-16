@@ -1,5 +1,20 @@
 # ETNARA Agent State
 
+## 2026-12-16 (10:08 →) — N5E · Integración y validación de ETNARA Network (L1–L7 y G1), rama integracion/network-backend
+- Autorizado por Rafa (10:08): solo L1–L7 y G1. Sin fusión, despliegue, cambios en Railway, Cloudflare o producción,
+  respaldos, interruptores ni los 2 cambios pendientes del servicio de respaldo. Ramas congeladas intactas. No I1–I4.
+- G1: Issue #358 (coordinación con la Auditoría Maestra) y petición de respuesta en #349 (cbf3105c caduca el 12-ene-2027).
+- L1: rama de integración = main 768ba19 + cadena hasta 0470a87; conflictos en src/app.ts resueltos conservando main entero
+  (+ networkRoutes). PR #359 en borrador contra main.
+- L2: vitest.config.ts excluye dist (1175 → 1150 pruebas, 192 archivos fuente intactos); checkTestSources; trabajo
+  validate-backend-pg18 (PostgreSQL 16 se conserva). La CI oficial destapó que N5C no actualizó la lista exacta del
+  verificador 197 (13 → 16 rutas): corregido.
+- L3/L4: scripts/n5e/servidorE2E.ts (backend real local con datos ficticios), simulacrosMigracion.ts, aplicarMigraciones.ts;
+  indicador GET /platform/network/job-status (solo Central) y verifyNetworkJobStatusN5E.ts.
+- L6: docs/network/N5E_INTEGRACION.md (despliegue en bloque, reversión y evidencia, dependencias con 217, indicador,
+  vigilancia, lista de cuidadoras evaluada sin implementar, requisitos legales); aviso «staging es producción».
+- Siguiente: L7 (revisión independiente sobre los commits finales y CI oficial) y detenerse.
+
 ## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
 
 - Autorizado por Rafa (14-dic, 20:25 AST). PR en borrador sobre b429367. Sin merge, despliegue, migraciones, variables

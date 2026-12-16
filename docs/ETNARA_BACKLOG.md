@@ -2,6 +2,13 @@
 
 ## In Progress
 
+### NETWORK-N5E — Integración, validación y apertura privada (L1–L7 en curso, 16-dic)
+- PR de integración #359 (backend) y #355 (frontend) en borrador contra main: NO fusionar (fusionar = desplegar).
+- Pendiente de autorización: I1 (entorno aislado), I2 (copia de esquema), I3 (dispositivos), I4 (NETWORK_JOB, respaldos, despliegue).
+- Decisiones abiertas: orden Network/Passkeys o guardas de reversión solo de Network (#358); lista de cuidadoras del piloto
+  (opciones A/B/C en N5E_INTEGRACION.md §7); retirar PostgreSQL 16 de la CI cuando se autorice.
+- Observación previa (no de Network): una membresía sin rol o una familia sin relación activa vuelve a /login sin mensaje.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
