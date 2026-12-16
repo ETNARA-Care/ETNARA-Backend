@@ -12,7 +12,8 @@
   - La cuidadora solo recibe la categoría (`app_network_cg_releases`), nunca la nota.
   - Auditoría de Central: fuente `ORGANIZATION`; capacidad `orgDecisions`.
   - Reversión `ops/215…rollback.sql` (se niega con pausas voluntarias vigentes; restaura 214/212 exactas; conserva el historial). 214 se niega con 215 aplicada.
-- Pruebas (PostgreSQL 18.7 local, datos ficticios): 215 29/29; 212 36/36; 213 11/11; 214 35/35; N1 67/67; `npm test` 1080/1080; manifiesto (275 funciones) y guardia de prefijos OK.
+- Revisión independiente R1: APROBADO CON OBSERVACIONES. Corregido en `9b221d3`: la pausa voluntaria sigue debajo de una retención de Central o por reportes (al levantarla vuelve a la pausa de la organización; disparador `network_offers_keep_org_pause`; la reversión lo comprueba); una oferta vencida no se retiene por reportes; avisos sin duplicar según el más reciente; liberar exige `confirm: true`; nota medida en caracteres; el código funciona sin la 215 (lista de la cuidadora y reanudación de 198).
+- Pruebas (PostgreSQL 18.7 local, datos ficticios), tras R1: 215 31/31; 212 36/36; 213 11/11; 214 35/35; N1 67/67; `npm test` 1080/1080; manifiesto (275 funciones) y guardia de prefijos OK.
 - Requisito obligatorio antes de la apertura privada registrado: `docs/network/PRIVACIDAD_HORAS_REPORTES.md` (propuesta separada, sin tocar N1; la 216 solo si Rafa la aprueba).
 
 ## 2026-12-15 (18:16 →) — N5B · avisos de identidad, paginación, motivos por categoría y cursor (rama claude/n5b-network-avisos-paginacion, sobre N5A 4261bd4)
