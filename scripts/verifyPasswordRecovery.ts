@@ -42,7 +42,7 @@ const logged: string[] = [];
 const out = (line: string) => process.stdout.write(line + "\n");
 for (const level of ["log", "info", "warn", "error"] as const) {
   const original = console[level].bind(console);
-  console[level] = (...args: unknown[]) => { logged.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")); if (level === "error") original(...args); };
+  console[level] = (...args: unknown[]) => { logged.push(`${level}: ` + args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")); if (level === "error") original(...args); };
 }
 
 const linkToken = (html: string) => /\/reset-password\?token=([0-9a-f]{64})/.exec(html)?.[1] ?? null;
@@ -131,15 +131,32 @@ async function main() {
 
     clientIp = "198.51.100.3";
     // ------------------------------------------------------------ confirm: single use, sessions closed
+    // O-3B3-1: the controlled reason code each refusal writes to the log (the answer to the user does not change).
+    const reasonOf = async (start: number) => {
+      await new Promise((r) => setTimeout(r, 20));
+      const line = logged.slice(start).find((l) => l.includes("Password reset confirm rejected"));
+      return line?.match(/"reason":"([A-Z_]+)"/)?.[1] ?? "none";
+    };
+    const reasons: Record<string, string> = {};
     const loginCg = await call("POST", "/auth/login", "", { email: cg.email, password });
     const meBefore = await call("GET", "/me", loginCg.body.token);
+    let mark = logged.length;
     const shortPw = await call("POST", "/auth/password-reset/confirm", "", { token: t1, password: "corta" });
+    reasons.shortPassword = await reasonOf(mark);
+    mark = logged.length;
+    const badFormat = await call("POST", "/auth/password-reset/confirm", "", { token: "abc", password: `Larga-${randomBytes(8).toString("hex")}` });
+    reasons.badTokenFormat = await reasonOf(mark);
     const newPassword = `Nueva-${randomBytes(8).toString("hex")}`;
+    mark = logged.length;
     const conf = await call("POST", "/auth/password-reset/confirm", "", { token: t1, password: newPassword });
+    await new Promise((r) => setTimeout(r, 20));
+    const completed = logged.slice(mark).find((l) => l.includes("Password reset completed")) ?? "";
     const meAfter = await call("GET", "/me", loginCg.body.token);
     const loginNew = await call("POST", "/auth/login", "", { email: cg.email, password: newPassword });
     const loginOld = await call("POST", "/auth/login", "", { email: cg.email, password });
+    mark = logged.length;
     const reuse = await call("POST", "/auth/password-reset/confirm", "", { token: t1, password: `Otra-${randomBytes(8).toString("hex")}` });
+    reasons.reused = await reasonOf(mark);
     check("P5 a too-short password is refused without spending the link; then the new password works, the old one no longer does",
       shortPw.status === 400 && conf.status === 200 && loginNew.status === 200 && loginOld.status === 401, `short=${shortPw.status} confirm=${conf.status} new=${loginNew.status} old=${loginOld.status}`);
     check("P6 every open session of the account is closed by the change", meBefore.status === 200 && meAfter.status === 401, `${meBefore.status}->${meAfter.status}`);
@@ -149,14 +166,28 @@ async function main() {
     const famFirst = linkToken(famMails[0].html)!;
     await call("POST", "/auth/password-reset/request", "", { email: fam.email });
     const famSecond = linkToken((await waitMail(fam.email, 2))[1]?.html ?? "")!;
+    mark = logged.length;
     const oldLink = await call("POST", "/auth/password-reset/confirm", "", { token: famFirst, password: newPassword });
+    reasons.superseded = await reasonOf(mark);
     await q(`UPDATE password_reset_tokens SET expires_at = now() - interval '1 second' WHERE user_id=$1 AND used_at IS NULL`, [fam.userId]);
+    mark = logged.length;
     const expired = await call("POST", "/auth/password-reset/confirm", "", { token: famSecond, password: newPassword });
-    const garbage = await call("POST", "/auth/password-reset/confirm", "", { token: "a".repeat(64), password: newPassword });
+    reasons.expired = await reasonOf(mark);
+    mark = logged.length;
+    const altered = famSecond.slice(0, 63) + (famSecond.endsWith("a") ? "b" : "a");
+    const garbage = await call("POST", "/auth/password-reset/confirm", "", { token: altered, password: newPassword });
+    reasons.altered = await reasonOf(mark);
     const famLogin = await call("POST", "/auth/login", "", { email: fam.email, password });
-    check("P8 asking again cancels the previous link; an expired link and a made-up token are refused the same way; the password is unchanged",
+    check("P8 asking again cancels the previous link; an expired link and an altered link (one character changed) are refused the same way; the password is unchanged",
       [oldLink, expired, garbage].every((r) => r.status === 400 && r.body.error === "INVALID_OR_EXPIRED_RESET_TOKEN") && famLogin.status === 200,
-      `old=${oldLink.status} expired=${expired.status} garbage=${garbage.status} login=${famLogin.status}`);
+      `old=${oldLink.status} expired=${expired.status} altered=${garbage.status} login=${famLogin.status}`);
+    check("P12 (O-3B3-1) every refusal logs one controlled reason code while the answer stays generic: PASSWORD_FORMAT, TOKEN_FORMAT, TOKEN_ALREADY_USED, TOKEN_SUPERSEDED, TOKEN_EXPIRED, TOKEN_UNKNOWN",
+      reasons.shortPassword === "PASSWORD_FORMAT" && reasons.badTokenFormat === "TOKEN_FORMAT" && reasons.reused === "TOKEN_ALREADY_USED"
+        && reasons.superseded === "TOKEN_SUPERSEDED" && reasons.expired === "TOKEN_EXPIRED" && reasons.altered === "TOKEN_UNKNOWN"
+        && badFormat.status === 400 && badFormat.body.error === "INVALID_PAYLOAD" && shortPw.body.error === "INVALID_PAYLOAD",
+      JSON.stringify(reasons));
+    check("P13 (O-3B3-1) a completed reset logs \"Password reset completed\" with the number of sessions closed only, at info level",
+      /^info: Password reset completed \{"sessionsRevoked":1\}$/.test(completed), completed.replace(/\d+/g, "n"));
 
     clientIp = "198.51.100.4";
     // ------------------------------------------------------------ every portal
@@ -190,6 +221,12 @@ async function main() {
     const tokens = mails.map((m) => linkToken(m.html)).filter(Boolean) as string[];
     const leak = logged.some((l) => everyEmail.some((e) => l.toLowerCase().includes(e.toLowerCase())) || tokens.some((t) => l.includes(t)));
     check("P11 no log line contains an e-mail address or a reset token", !leak, `${logged.length} log lines`);
+    const skipped = logged.filter((l) => l.includes("Password reset skipped"));
+    check("P14 (O-3B3-2) \"Password reset skipped\" (no account, inactive, no address) is logged at info level, not as an error",
+      skipped.length > 0 && skipped.every((l) => l.startsWith("info: ")), `${skipped.length} lines, levels=${[...new Set(skipped.map((l) => l.split(":")[0]))].join(",")}`);
+    const passwords = [password, newPassword];
+    const pwLeak = logged.some((l) => passwords.some((x) => l.includes(x)) || /token=|reset-password\?/.test(l));
+    check("P15 no log line contains a password or a reset link", !pwLeak, `${logged.length} log lines`);
   } finally {
     server.close();
     await pool.end().catch(() => undefined);
