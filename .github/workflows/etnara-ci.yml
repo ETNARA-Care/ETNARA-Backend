@@ -1002,6 +1002,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyNetworkN5P216.ts
 
+      - name: ETNARA Network N5E — indicador interno de la tarea (solo Central; la variable sola no basta; avisos atrasados; sin datos operativos ni secretos)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkJobStatusN5E.ts
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -2013,6 +2019,12 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyNetworkN5P216.ts
+
+      - name: ETNARA Network N5E — indicador interno de la tarea (solo Central; la variable sola no basta; avisos atrasados; sin datos operativos ni secretos)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkJobStatusN5E.ts
 
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:

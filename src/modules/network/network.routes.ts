@@ -7,6 +7,7 @@ import { isTenantAccessDenied, TENANT_ACCESS_DENIED_BODY } from "../../security/
 import { BillingObjectIntegrityError, BillingStorageNotConfiguredError, getBillingObjectVerified } from "../billing/billingStorage.js";
 import * as svc from "./network.service.js";
 import { NetworkError } from "./network.service.js";
+import { NETWORK_TICK_MINUTES, networkJobStatus } from "./network.worker.js";
 
 /**
  * 198 · ETNARA Network N1 — rutas.
@@ -250,6 +251,15 @@ const reasonNote = z.string().max(1000);
 const noteOk = (n: string | undefined) => n === undefined || n.trim().length <= 200;
 // Motivo administrativo (10–300). En fase 1 puede faltar en moderación y límites (frontend anterior); en fase 2 no.
 const adminReason = z.string().trim().min(10).max(300);
+// N5E · indicador interno de la tarea de Network (solo Central con sesión; sin datos personales ni configuración).
+router.get("/platform/network/job-status", requireAuth, route("network-central-job-status", async (req, res) => {
+  const overdueNotices = await svc.centralOverdueDeferredNotices(req.auth!.userId);
+  const s = networkJobStatus();
+  const minutesSinceLastTick = s.lastTickAt ? Math.floor((Date.now() - Date.parse(s.lastTickAt)) / 60_000) : null;
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ ...s, intervalMinutes: NETWORK_TICK_MINUTES, minutesSinceLastTick, overdueNotices,
+    healthy: s.networkJob === "on" && s.lastTickOk === true && minutesSinceLastTick !== null && minutesSinceLastTick <= 3 * NETWORK_TICK_MINUTES && (overdueNotices ?? 0) === 0 });
+}));
 router.get("/platform/network/settings", requireAuth, route("network-central-settings", async (req, res) => {
   res.json({ settings: await svc.centralSettings(req.auth!.userId), capabilities: capabilities() });
 }));

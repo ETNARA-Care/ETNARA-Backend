@@ -244,6 +244,13 @@ export function orgIdentity(userId: string, organizationId: string) {
 const central = <T>(userId: string, work: Parameters<typeof withPlatformContext<T>>[1]) => run(() => withPlatformContext(userId, work));
 
 // 212 (N5A): las rutas ya no usan las funciones de decisión ni las listas de 198; solo las versiones auditadas (_v2).
+/** N5E: solo Central (withPlatformContext) puede leer el número de avisos diferidos cuya ventana ya pasó sin entregarse. */
+export function centralOverdueDeferredNotices(userId: string) {
+  return central(userId, async (trx) => {
+    try { return Number((await sql<{ n: number }>`SELECT public.app_network_deferred_notices_overdue() AS n`.execute(trx)).rows[0]?.n ?? 0); }
+    catch (err) { if ((err as { code?: string })?.code === "42883") return null; throw err; }
+  });
+}
 export function centralSettings(userId: string) {
   return central(userId, async (trx) => rows(await sql`SELECT * FROM public.app_platform_network_settings()`.execute(trx))[0]);
 }
