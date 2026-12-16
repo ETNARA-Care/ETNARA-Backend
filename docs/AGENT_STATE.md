@@ -1,5 +1,32 @@
 # ETNARA Agent State
 
+## 2026-12-16 — 3B-P · llaves de acceso (passkeys) como segundo factor (rama claude/3bp-passkeys, PR en borrador)
+
+- Autorizado por Rafa (16-dic, 07:18 AST): desarrollo aislado, con el diseño A12 (cuentas demo) y los controles 1–6.
+  Sin merge, despliegue, variables, MFA activado ni excepciones reales. Migración 217 (reservada en el PR #356).
+- **Todo apagado por defecto:** sin `WEBAUTHN_RP_ID`/`WEBAUTHN_ORIGIN` las rutas de llaves responden 503; sin
+  `MFA_ENFORCEMENT=on` nada exige llaves; `MFA_TOTP_ENABLED` vale `off` (las rutas TOTP responden
+  `403 MFA_TOTP_DISABLED`); `MFA_PILOT_USER_IDS` vacío; ninguna organización es demo y nadie está exento.
+- **Migración 217:** `organizations.is_demo` (solo demo→real, por función), `sessions.mfa_verified_at` y
+  `sessions.demo_exempt`; tablas `webauthn_credentials`, `webauthn_challenges`, `mfa_approvers`,
+  `mfa_security_events` (solo se añade), `mfa_bootstrap` (una fila, inmutable), `mfa_bootstrap_votes`,
+  `mfa_demo_exemptions`, `auth_failure_counters`, `trusted_devices`; todas con RLS forzada. El estado de una llave,
+  la aprobación, la lista de aprobadores, las exenciones y la marca demo solo cambian con funciones
+  `SECURITY DEFINER`. Reversión: `ops/217_mfa_passkeys.rollback.sql` (verificada R1–R4).
+- **Código:** `passkey.service.ts` y `passkey.routes.ts` (@simplewebauthn/server 13.3.3); `persistentLimits.ts`
+  (límites persistentes, 429 + Retry-After, dispositivos reconocidos); `demoAccountRules.ts` y `demoAccountGate.ts`
+  (bloqueo de SmartMatch, turnos disponibles, contratos, facturación, invitaciones, Network y plataforma para cuentas
+  solo-demo); la sesión se reevalúa en cada petición (`app_mfa_session_policy`).
+- **Pruebas:** `scripts/verifyMfaPasskeys.ts` (autenticador por software, 65 comprobaciones: PK01–PK31, AP01–AP06,
+  RE01–RE04, BS01–BS05, SR01–SR03, DM01–DM14 y DM07b); `scripts/verifyMfaPasskeysNegative.ts` (7 controles negativos);
+  `tests/mfaPasskeys3bp.test.ts` (RE05, PK14, PK15, puerta demo). CI: pasos nuevos en PG16 y un trabajo PG18.
+- **Desviación a decidir por GPT:** SR01 tal como está escrito (< 200 ms para cada una de 500 respuestas simultáneas)
+  no lo cumple ni un servidor vacío en el runner de 2 núcleos. Se comprueba < 200 ms (p95) para 50 simultáneas y se
+  informa la cifra de 500 junto a la referencia sin base de datos.
+- **Pendiente:** revisión de GPT y DUET; designar aprobadores y segunda persona de recuperación; clasificar cuentas y
+  organizaciones demo (las existentes no pueden pasar a demo con la regla actual: requiere un procedimiento de
+  superusuario aparte); `ACTIVATION_BASE_URL` y 3B-3 a la espera de Rafa. B-004 y REC-PASO2-1 siguen abiertos.
+
 ## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
 
 - Autorizado por Rafa (14-dic, 20:25 AST). PR en borrador sobre b429367. Sin merge, despliegue, migraciones, variables

@@ -81,8 +81,19 @@ export class MfaNotConfiguredError extends Error {
   constructor() { super("MFA_NOT_CONFIGURED"); this.name = "MfaNotConfiguredError"; }
 }
 /** A request that does not fit the account's current second-factor state (409/403). */
+/** 3B-P (D-PK1): the authenticator-app factor is switched off in the server (MFA_TOTP_ENABLED=off). */
+export class MfaTotpDisabledError extends Error {
+  constructor() { super("MFA_TOTP_DISABLED"); }
+}
+export function totpEnabled(): boolean {
+  return env.MFA_TOTP_ENABLED === "on";
+}
+export function assertTotpEnabled(): void {
+  if (!totpEnabled()) throw new MfaTotpDisabledError();
+}
+
 export class MfaStateError extends Error {
-  constructor(public readonly code: "MFA_ALREADY_ENABLED" | "MFA_NOT_ENABLED" | "MFA_ENROLLMENT_NOT_STARTED" | "MFA_REQUIRED_FOR_ROLE" | "INVALID_CREDENTIALS" | "MFA_EMAIL_REQUIRED" | "MFA_EMAIL_CODE_EXPIRED" | "MFA_ENROLLMENT_NOT_OPEN") {
+  constructor(public readonly code: "MFA_ALREADY_ENABLED" | "MFA_NOT_ENABLED" | "MFA_ENROLLMENT_NOT_STARTED" | "MFA_REQUIRED_FOR_ROLE" | "INVALID_CREDENTIALS" | "MFA_EMAIL_REQUIRED" | "MFA_EMAIL_CODE_EXPIRED" | "MFA_ENROLLMENT_NOT_OPEN" | "MFA_KEY_PENDING_APPROVAL") {
     super(code);
     this.name = "MfaStateError";
   }
@@ -229,6 +240,7 @@ async function checkProof(trx: Trx, row: MfaRow, proof: Proof): Promise<number |
     `.execute(trx);
     return used.rows.length === 1 ? null : false;
   }
+  if (!totpEnabled()) throw new MfaTotpDisabledError();
   if (!row.secret_sealed) return false;
   const secret = openSecret(requireKey(), row.user_id, row.secret_sealed);
   const step = verifyTotp(secret, proof.code, { lastUsedStep: row.last_used_step === null ? null : Number(row.last_used_step) });
@@ -316,19 +328,43 @@ async function accountLabel(trx: Trx, userId: string): Promise<string> {
 }
 
 // ------------------------------------------------------------------------------ login step
-export type SecondFactorStep = { kind: "none" } | { kind: "challenge"; purpose: "verify" | "enroll"; token: string; expiresAt: Date };
+export type SecondFactorStep =
+  | { kind: "none"; demoExempt: boolean }
+  | { kind: "challenge"; purpose: "verify" | "enroll"; token: string; expiresAt: Date };
+
+/** 3B-P: what the database says about the account (privileged, keys, demo-only, demo exemption). */
+export interface MfaPolicy { privileged: boolean; has_active_key: boolean; has_pending_key: boolean; demo_only: boolean; demo_exempt_ok: boolean }
+export async function mfaPolicy(trx: Trx, userId: string): Promise<MfaPolicy> {
+  const r = await sql<MfaPolicy>`SELECT * FROM app_mfa_session_policy(${userId}::uuid)`.execute(trx);
+  return r.rows[0] ?? { privileged: false, has_active_key: false, has_pending_key: false, demo_only: false, demo_exempt_ok: false };
+}
+
+/** The account has a usable second factor: an active passkey, or (only while TOTP is on) an authenticator app. */
+async function hasSecondFactor(trx: Trx, userId: string, policy: MfaPolicy): Promise<boolean> {
+  if (policy.has_active_key) return true;
+  if (!totpEnabled()) return false;
+  const r = await sql<{ enabled: boolean }>`SELECT enabled_at IS NOT NULL AS enabled FROM user_mfa WHERE user_id = ${userId}`.execute(trx);
+  return r.rows[0]?.enabled === true;
+}
 
 /** Called by login() after a correct password for an active account. Never issues a session. */
 export async function secondFactorAfterPassword(userId: string): Promise<SecondFactorStep> {
   return withUserContext(userId, async (trx) => {
-    const r = await sql<{ enabled: boolean }>`SELECT enabled_at IS NOT NULL AS enabled FROM user_mfa WHERE user_id = ${userId}`.execute(trx);
-    const enabled = r.rows[0]?.enabled === true;
+    const policy = await mfaPolicy(trx, userId);
     let purpose: "verify" | "enroll";
-    if (enabled) purpose = "verify";
-    else if (await isRequired(trx, userId)) {
+    if (await hasSecondFactor(trx, userId, policy)) purpose = "verify";
+    else if (env.MFA_ENFORCEMENT === "on" && policy.privileged) {
+      // A12: an AUTHORIZED demo account (exemption granted by an approver, every membership in a demo
+      // organization, not a platform administrator) enters with the password only; its session is marked.
+      if (policy.demo_exempt_ok) return { kind: "none", demoExempt: true } as const;
+      // 3B-P (F2): the first key of a privileged account waits for an independent approver; until then there is
+      // no second factor and no session. Registering another key is not offered (it would replace the request).
+      if (policy.has_pending_key) throw new MfaStateError("MFA_KEY_PENDING_APPROVAL");
+      // Email codes are derived from MFA_ENCRYPTION_KEY; the first key is a passkey unless TOTP is on.
       requireKey();
+      if (!totpEnabled() && !(env.WEBAUTHN_RP_ID && env.WEBAUTHN_ORIGIN)) throw new MfaNotConfiguredError();
       purpose = "enroll";
-    } else return { kind: "none" } as const;
+    } else return { kind: "none", demoExempt: false } as const;
 
     // One open challenge per account: a new password login retires the previous ones.
     await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE user_id = ${userId} AND consumed_at IS NULL`.execute(trx);
@@ -383,10 +419,12 @@ async function inUserTransaction<T>(userId: string, work: (trx: Trx) => Promise<
 export async function verifyLoginChallenge(rawToken: string, proof: Proof, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodesRemaining: number }> {
   const challenge = await resolveChallenge(rawToken, "verify");
   const remaining = await inUserTransaction(challenge.user_id, async (trx) => {
-    const row = await lockedMfaRow(trx, challenge.user_id);
-    if (!row?.enabled_at || !(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
+    const row = await ensureMfaRow(trx, challenge.user_id);
+    const policy = await mfaPolicy(trx, challenge.user_id);
+    if (!(await hasSecondFactor(trx, challenge.user_id, policy)) || !(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
     const wait = secondsLocked(row);
     if (wait > 0) return { ok: false, error: new MfaLockedError(wait) };
+    if ("code" in proof && !totpEnabled()) return { ok: false, error: new MfaTotpDisabledError() };
     const claimed = await sql<{ id: string }>`
       UPDATE mfa_challenges SET attempts = attempts + 1
       WHERE id = ${challenge.id} AND consumed_at IS NULL AND attempts < ${MFA_CHALLENGE_MAX_ATTEMPTS} AND expires_at > now()
@@ -404,7 +442,7 @@ export async function verifyLoginChallenge(rawToken: string, proof: Proof, meta:
     if ("recoveryCode" in proof) console.warn("MFA recovery code used", { remaining: left.rows[0]?.n ?? 0 });
     return { ok: true, value: left.rows[0]?.n ?? 0 };
   });
-  return { ...(await createSession(challenge.user_id, meta)), recoveryCodesRemaining: remaining };
+  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: true })), recoveryCodesRemaining: remaining };
 }
 
 export interface EnrollmentStart {
@@ -452,13 +490,20 @@ async function reserveEnrollment(trx: Trx, userId: string, opts: { replace?: boo
     WHERE user_id = ${userId}
   `.execute(trx);
   const start = { secret, otpauthUri: otpauthUri(secret, await accountLabel(trx, userId)), emailCodeSentTo: maskEmail(email) };
+  return { start, mail: await reserveEmailCode(trx, userId, row, email) };
+}
 
+/**
+ * Reserves (or re-sends within 60 s) the email code that proves the mailbox, inside the caller's transaction
+ * (R-07: sent after the commit by deliverEmailCode). Shared by TOTP enrollment and the first passkey (3B-P).
+ */
+async function reserveEmailCode(trx: Trx, userId: string, row: MfaRow, email: string): Promise<PendingEmailCode> {
   const reservedRecently = emailCodeOpen(row) && !!row.email_code_sent_at && !!row.email_code_nonce
     && Date.now() - new Date(row.email_code_sent_at).getTime() < MFA_EMAIL_CODE_RESEND_SECONDS * 1000;
   if (reservedRecently) {
     const code = derivedEmailCode(userId, row.email_code_nonce!);
     if (sameHash(hashEmailCode(userId, code), row.email_code_hash!)) {
-      return { start, mail: { userId, to: email, code, codeHash: row.email_code_hash!, idempotencyKey: emailCodeIdempotencyKey(userId, row.email_code_nonce!), fresh: false } };
+      return { userId, to: email, code, codeHash: row.email_code_hash!, idempotencyKey: emailCodeIdempotencyKey(userId, row.email_code_nonce!), fresh: false };
     }
   }
   const expires = await sql<{ nonce: string }>`
@@ -474,7 +519,7 @@ async function reserveEnrollment(trx: Trx, userId: string, opts: { replace?: boo
         email_code_sent_at = now(), email_code_attempts = 0, updated_at = now()
     WHERE user_id = ${userId}
   `.execute(trx);
-  return { start, mail: { userId, to: email, code, codeHash, idempotencyKey: emailCodeIdempotencyKey(userId, nonce), fresh: true } };
+  return { userId, to: email, code, codeHash, idempotencyKey: emailCodeIdempotencyKey(userId, nonce), fresh: true };
 }
 
 /** Frees a reservation whose email was definitely NOT sent. Only if it is still this request's code (M29). */
@@ -516,6 +561,18 @@ async function completeStart(reserved: ReservedEnrollment): Promise<EnrollmentSt
 }
 
 /** Confirms the pending secret with the email code and a first app code. Returns the recovery codes (shown once). */
+/** Proof of the mailbox (shared by TOTP enrollment and the first passkey). Counts failures toward the lock. */
+async function checkEmailCode(trx: Trx, userId: string, row: MfaRow, emailCode: string): Promise<Error | null> {
+  if (!emailCodeOpen(row)) return new MfaStateError("MFA_EMAIL_CODE_EXPIRED");
+  if (!/^\d{8}$/.test(emailCode.trim()) || !sameHash(hashEmailCode(userId, emailCode), row.email_code_hash!)) {
+    await sql`UPDATE user_mfa SET email_code_attempts = email_code_attempts + 1, updated_at = now() WHERE user_id = ${userId}`.execute(trx);
+    await recordFailure(trx, row);
+    return new MfaEmailCodeInvalidError();
+  }
+  await sql`UPDATE user_mfa SET email_code_hash = NULL, email_code_expires_at = NULL, email_code_sent_at = NULL, email_code_attempts = 0, updated_at = now() WHERE user_id = ${userId}`.execute(trx);
+  return null;
+}
+
 async function finishEnrollment(trx: Trx, userId: string, code: string, emailCode: string, opts: { replace?: boolean; consumeRecoveryCode?: string } = {}): Promise<StepOutcome<string[]>> {
   const key = requireKey();
   const row = await lockedMfaRow(trx, userId);
@@ -568,6 +625,7 @@ async function finishEnrollment(trx: Trx, userId: string, code: string, emailCod
 
 /** Forced enrollment during login (privileged account without a second factor). */
 export async function startEnrollmentFromChallenge(rawToken: string): Promise<EnrollmentStart> {
+  assertTotpEnabled();
   const challenge = await resolveChallenge(rawToken, "enroll");
   const reserved = await withUserContext(challenge.user_id, async (trx) => {
     if (!(await userStillActive(trx, challenge.user_id))) throw new MfaChallengeInvalidError();
@@ -577,6 +635,7 @@ export async function startEnrollmentFromChallenge(rawToken: string): Promise<En
 }
 
 export async function confirmEnrollmentFromChallenge(rawToken: string, code: string, emailCode: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
+  assertTotpEnabled();
   const challenge = await resolveChallenge(rawToken, "enroll");
   const recoveryCodes = await inUserTransaction(challenge.user_id, async (trx) => {
     if (!(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
@@ -591,7 +650,7 @@ export async function confirmEnrollmentFromChallenge(rawToken: string, code: str
     return result;
   });
   await notifyMfaChange(challenge.user_id, "enabled");
-  return { ...(await createSession(challenge.user_id, meta)), recoveryCodes };
+  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: true })), recoveryCodes };
 }
 
 /**
@@ -602,6 +661,7 @@ export async function confirmEnrollmentFromChallenge(rawToken: string, code: str
  * No database access and no support needed.
  */
 export async function startReplacementFromChallenge(rawToken: string, recoveryCode: string): Promise<EnrollmentStart> {
+  assertTotpEnabled();
   const challenge = await resolveChallenge(rawToken, "verify");
   const reserved = await inUserTransaction(challenge.user_id, async (trx): Promise<StepOutcome<ReservedEnrollment>> => {
     const row = await lockedMfaRow(trx, challenge.user_id);
@@ -634,6 +694,7 @@ export async function startReplacementFromChallenge(rawToken: string, recoveryCo
 }
 
 export async function confirmReplacementFromChallenge(rawToken: string, code: string, emailCode: string, recoveryCode: string, meta: SessionMeta = {}): Promise<LoginResult & { recoveryCodes: string[] }> {
+  assertTotpEnabled();
   const challenge = await resolveChallenge(rawToken, "verify");
   const recoveryCodes = await inUserTransaction(challenge.user_id, async (trx) => {
     if (!(await userStillActive(trx, challenge.user_id))) return { ok: false, error: new MfaChallengeInvalidError() };
@@ -663,7 +724,7 @@ export async function confirmReplacementFromChallenge(rawToken: string, code: st
     return result;
   });
   await notifyMfaChange(challenge.user_id, "replaced");
-  return { ...(await createSession(challenge.user_id, meta)), recoveryCodes };
+  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: true })), recoveryCodes };
 }
 
 // ------------------------------------------------------------------------------ own account (/me/mfa)
@@ -675,23 +736,30 @@ export interface MfaStatus {
   available: boolean;
   /** 3B (IC-3): this account may start a voluntary enrollment now. */
   enrollmentOpen: boolean;
+  /** 3B-P: passkeys of the account (active and waiting for approval) and whether TOTP is switched on. */
+  passkeys: { active: number; pendingApproval: boolean };
+  totpEnabled: boolean;
 }
 
 export async function mfaStatus(userId: string): Promise<MfaStatus> {
   return withUserContext(userId, async (trx) => {
     const r = await sql<{ enabled: boolean }>`SELECT enabled_at IS NOT NULL AS enabled FROM user_mfa WHERE user_id = ${userId}`.execute(trx);
     const left = await sql<{ n: number }>`SELECT count(*)::int AS n FROM mfa_recovery_codes WHERE user_id = ${userId} AND used_at IS NULL`.execute(trx);
-    const enabled = r.rows[0]?.enabled === true;
+    const policy = await mfaPolicy(trx, userId);
+    const keys = await sql<{ n: number }>`SELECT count(*)::int AS n FROM webauthn_credentials WHERE user_id = ${userId} AND status = 'active'`.execute(trx);
+    const enabled = (totpEnabled() && r.rows[0]?.enabled === true) || policy.has_active_key;
     const available = mfaAvailable();
     return {
       enabled, required: await isRequired(trx, userId), recoveryCodesRemaining: left.rows[0]?.n ?? 0,
       available, enrollmentOpen: available && !enabled && pilotEnrollmentAllowed(userId),
+      passkeys: { active: keys.rows[0]?.n ?? 0, pendingApproval: policy.has_pending_key }, totpEnabled: totpEnabled(),
     };
   });
 }
 
 /** Voluntary enrollment from a session: asks for the password again, so a stolen session cannot bind its own app. */
 export async function startEnrollmentForSelf(userId: string, password: string): Promise<EnrollmentStart> {
+  assertTotpEnabled();
   requireKey();
   if (!pilotEnrollmentAllowed(userId)) throw new MfaStateError("MFA_ENROLLMENT_NOT_OPEN");
   const outcome = await withUserContext(userId, async (trx): Promise<StepOutcome<ReservedEnrollment>> => {
@@ -711,6 +779,7 @@ export async function startEnrollmentForSelf(userId: string, password: string): 
 }
 
 export async function confirmEnrollmentForSelf(userId: string, code: string, emailCode: string): Promise<string[]> {
+  assertTotpEnabled();
   if (!pilotEnrollmentAllowed(userId)) throw new MfaStateError("MFA_ENROLLMENT_NOT_OPEN");
   const codes = await inUserTransaction(userId, (trx) => finishEnrollment(trx, userId, code, emailCode));
   await notifyMfaChange(userId, "enabled");
@@ -735,11 +804,13 @@ async function withEnabledProof<T>(userId: string, proof: Proof, then: (trx: Trx
 
 /** New recovery codes (the old ones stop working). Needs a current code from the app. */
 export async function regenerateRecoveryCodes(userId: string, code: string): Promise<string[]> {
+  assertTotpEnabled();
   return withEnabledProof(userId, { code }, (trx) => issueRecoveryCodes(trx, userId));
 }
 
 /** Turns the second factor off. Not allowed while the account's role requires it. */
 export async function disableForSelf(userId: string, code: string): Promise<void> {
+  assertTotpEnabled();
   const required = await withUserContext(userId, (trx) => isRequired(trx, userId));
   if (required) throw new MfaStateError("MFA_REQUIRED_FOR_ROLE");
   await withEnabledProof(userId, { code }, async (trx) => {
@@ -758,3 +829,13 @@ export async function disableForSelf(userId: string, code: string): Promise<void
 export function generateMfaKeyForTests(): string {
   return randomBytes(32).toString("base64");
 }
+
+/**
+ * 3B-P: building blocks the passkey service reuses (challenge, lock, recovery codes, mailbox proof, notices).
+ * Not an HTTP surface; only passkey.service.ts imports it.
+ */
+export const mfaInternals = {
+  lockedMfaRow, ensureMfaRow, secondsLocked, recordFailure, recordSuccess, resolveChallenge, userStillActive,
+  inUserTransaction, issueRecoveryCodes, hashRecoveryCode, accountEmail, maskEmail, reserveEmailCode, checkEmailCode,
+  deliverEmailCode, requireKey, notifyMfaChange,
+};

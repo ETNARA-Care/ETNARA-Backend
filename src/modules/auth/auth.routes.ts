@@ -2,7 +2,8 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { attemptAborted, beginLogin, beginPasswordResetConfirm, beginPasswordResetRequest, loginSucceeded, passwordResetConfirmSucceeded } from "./auth.rateLimit.js";
 import { storableClientIp } from "../../security/clientIp.js";
-import { login, logout, requestPasswordReset, confirmPasswordReset, InvalidCredentialsError, InvalidPasswordResetTokenError } from "./auth.service.js";
+import { MfaNotConfiguredError, MfaStateError } from "./mfa.service.js";
+import { login, logout, requestPasswordReset, confirmPasswordReset, InvalidCredentialsError, InvalidPasswordResetTokenError, LoginDelayError } from "./auth.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 
 const router = Router();
@@ -22,10 +23,12 @@ router.post("/auth/login", async (req: Request, res: Response) => {
     return;
   }
   const identifier = (parsed.data.email ?? parsed.data.phone) as string;
-  const attempt = beginLogin(req, res, identifier);
+  const deviceHeader = req.headers["x-etnara-device"];
+  const deviceToken = typeof deviceHeader === "string" && /^[A-Za-z0-9_-]{43}$/.test(deviceHeader) ? deviceHeader : undefined;
+  const attempt = beginLogin(req, res, identifier, !!deviceToken);
   if (!attempt) return;
   try {
-    const result = await login(identifier, parsed.data.password, { ipAddress: storableClientIp(req) });
+    const result = await login(identifier, parsed.data.password, { ipAddress: storableClientIp(req) }, deviceToken);
     loginSucceeded(attempt);
     if (result.kind === "mfa") {
       // DUET-B-004: a correct password for an account with a second factor (or one that
@@ -35,11 +38,29 @@ router.post("/auth/login", async (req: Request, res: Response) => {
     }
     // Never echo back password_hash, token_hash, or any other internal
     // field -- only the one-time raw token and its expiration.
-    res.status(200).json({ token: result.token, expiresAt: result.expiresAt.toISOString(), keepSignedIn: result.keepSignedIn });
+    res.status(200).json({ token: result.token, expiresAt: result.expiresAt.toISOString(), keepSignedIn: result.keepSignedIn, deviceToken: result.deviceToken });
   } catch (err) {
+    if (err instanceof LoginDelayError) {
+      // 3B-P (A8): answered at once; the screen counts down. The attempt is not counted again.
+      attemptAborted(attempt);
+      res.setHeader("Retry-After", String(err.retryAfterSeconds));
+      res.status(429).json({ error: "LOGIN_RETRY_LATER", retryAfterSeconds: err.retryAfterSeconds });
+      return;
+    }
     if (err instanceof InvalidCredentialsError) {
       // The reserved attempt stays counted as a failure.
       res.status(401).json({ error: "INVALID_CREDENTIALS" });
+      return;
+    }
+    // 3B-P: correct password, but the second factor cannot proceed yet (key waiting for approval, or not configured).
+    if (err instanceof MfaStateError && err.code === "MFA_KEY_PENDING_APPROVAL") {
+      loginSucceeded(attempt);
+      res.status(403).json({ error: err.code });
+      return;
+    }
+    if (err instanceof MfaNotConfiguredError) {
+      attemptAborted(attempt);
+      res.status(503).json({ error: "MFA_NOT_CONFIGURED" });
       return;
     }
     // A server error is not the user's fault: it does not count against them.

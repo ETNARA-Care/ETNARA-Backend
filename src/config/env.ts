@@ -48,6 +48,14 @@ const envSchema = z.object({
   // while the voluntary rollout is limited. Empty (the default) = nobody can start a voluntary
   // enrollment (fails closed). Does not affect accounts that already have it, nor forced enrollment.
   MFA_PILOT_USER_IDS: z.string().default(""),
+  // 3B-P (D-PK1, F10): the authenticator-app (TOTP) factor is switched off IN THE SERVER by default: its enrollment,
+  // replacement and code proof answer 403 MFA_TOTP_DISABLED. Recovery codes keep working. Nobody is asked to install
+  // an authentication app. The TOTP code stays in the repository, unused.
+  MFA_TOTP_ENABLED: z.enum(["off", "on"]).default("off"),
+  // 3B-P (D-PK2): passkeys are bound to this RP ID and accepted only from this exact origin. Both unset (default) →
+  // every passkey route answers 503 MFA_PASSKEYS_NOT_CONFIGURED.
+  WEBAUTHN_RP_ID: z.string().regex(/^[a-z0-9.-]{1,253}$/).optional(),
+  WEBAUTHN_ORIGIN: z.string().regex(/^https:\/\/[a-z0-9.-]+$/).optional(),
   // Cloudflare Fase 0 · H14: extra exact https origins, comma-separated. https://app.etnaracare.com is
   // always allowed (src/security/cors.ts); nothing else is allowed by default.
   ALLOWED_ORIGIN: z.string().default(""),

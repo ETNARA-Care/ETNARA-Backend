@@ -1,8 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
-import { validateSessionToken } from "../modules/auth/auth.service.js";
+import { validateSessionToken, SessionInvalidError } from "../modules/auth/auth.service.js";
+import { blockedForDemoAccount } from "./demoAccountRules.js";
+
+const STEP_UP_OPEN = new Set(["POST /me/mfa/stepup/options", "POST /me/mfa/stepup/verify", "POST /auth/logout", "GET /me/mfa", "GET /me/mfa/passkeys"]);
 
 export interface AuthenticatedRequest extends Request {
-  auth?: { userId: string; sessionId: string };
+  auth?: { userId: string; sessionId: string; mfaVerifiedAt?: Date | null; demoOnly?: boolean };
 }
 
 /**
@@ -27,10 +30,25 @@ export async function requireAuth(
     return;
   }
   try {
-    const { userId, sessionId } = await validateSessionToken(rawToken);
-    req.auth = { userId, sessionId };
+    const { userId, sessionId, mfaVerifiedAt, demoOnly, stepUpRequired } = await validateSessionToken(rawToken);
+    // 3B-P (RE02): only the way out (step-up with a passkey or a recovery code, logout, own MFA status) stays open.
+    if (stepUpRequired && !STEP_UP_OPEN.has(`${req.method.toUpperCase()} ${req.path.replace(/\/+$/, "")}`)) {
+      res.status(403).json({ error: "MFA_STEP_UP_REQUIRED" });
+      return;
+    }
+    // 3B-P · A12: a demo-only account never reaches marketplaces, commerce, invitations or platform administration.
+    if (demoOnly && blockedForDemoAccount(req.path, req.method)) {
+      res.status(403).json({ error: "DEMO_ACCOUNT_RESTRICTED" });
+      return;
+    }
+    req.auth = { userId, sessionId, mfaVerifiedAt, demoOnly };
     next();
-  } catch {
+  } catch (error) {
+    // 3B-P: the session was closed because it lacks the second factor the account now needs.
+    if (error instanceof SessionInvalidError && error.message === "DEMO_EXEMPTION_ENDED") {
+      res.status(401).json({ error: "MFA_STEP_UP_REQUIRED" });
+      return;
+    }
     res.status(401).json({ error: "INVALID_SESSION" });
   }
 }

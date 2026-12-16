@@ -772,6 +772,25 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMfaEmailReservation.ts --keyless
 
+      - name: PostgreSQL passkeys, approvals, bootstrap, demo exemption and persistent limits (3B-P, PG16)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          SR02_SECONDS: "120"
+        run: npx tsx scripts/verifyMfaPasskeys.ts
+
+      - name: PostgreSQL passkeys negative controls (3B-P)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMfaPasskeysNegative.ts
+
+      - name: PostgreSQL migration 217 rollback verification (3B-P)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 217
+
       - name: PostgreSQL invitation activation verification
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -971,3 +990,56 @@ jobs:
 
       - name: Diff safety check
         run: git diff --check
+
+  # 3B-P (PK24): the passkey suite and the 217 rollback also on PostgreSQL 18, the version production runs.
+  passkeys-pg18:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: etnara_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d etnara_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: PostgreSQL 18 migrations
+        shell: bash
+        run: |
+          export MIGRATIONS_DATABASE_URL="postgres://postgres@localhost:5432/etnara_ci"
+          export APP_RUNTIME_PASSWORD="$(openssl rand -hex 24)"
+          export DEMO_PASSWORD="$(openssl rand -hex 24)"
+          export PLATFORM_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          npm run bootstrap:staging
+
+      - name: PostgreSQL 18 passkeys suite (3B-P)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          SR02_SECONDS: "120"
+        run: npx tsx scripts/verifyMfaPasskeys.ts
+
+      - name: PostgreSQL 18 migration 217 rollback verification (3B-P)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 217
