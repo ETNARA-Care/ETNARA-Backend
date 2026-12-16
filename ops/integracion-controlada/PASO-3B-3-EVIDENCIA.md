@@ -74,6 +74,13 @@ en producción.
    cuenta de plataforma. Es anterior a 3B y no viene de la recuperación de contraseña. **Observación O-3B3-3:** quitarla
    del mensaje de `bootstrap:staging`.
 
+**Seguimiento de O-3B3-1:**
+
+- PR #360 en borrador (commits ac4f90b y 031f6ed). Dictamen de GPT: conforme con observaciones, ya atendidas.
+- Los motivos `TOKEN_ALREADY_USED` y `TOKEN_SUPERSEDED` **se deducen de las fechas**: no se guarda un motivo
+  explícito.
+- REC-PASO2-1 sigue abierto.
+
 ## Panel de Resend (E2) · NO VERIFICADO
 
 No se revisó el panel de Resend: ni el dominio (SPF/DKIM «Verified») ni el estado «Delivered» de los envíos. La
