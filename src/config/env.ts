@@ -52,6 +52,11 @@ const envSchema = z.object({
   // replacement and code proof answer 403 MFA_TOTP_DISABLED. Recovery codes keep working. Nobody is asked to install
   // an authentication app. The TOTP code stays in the repository, unused.
   MFA_TOTP_ENABLED: z.enum(["off", "on"]).default("off"),
+  // Corrección M3 (auditoría A): esperas persistentes de inicio de sesión (por cuenta y global) apagadas por defecto.
+  // Mientras el frontend no envíe X-ETNARA-Device, ningún navegador es "reconocido" y la espera global (300 fallos por
+  // minuto → 5 s) alcanzaría también a los titulares. Encenderlas es una decisión explícita, después de publicar el
+  // frontend que guarda y envía el token de dispositivo. El tope de correos de restablecimiento sigue siempre activo.
+  AUTH_PERSISTENT_LIMITS: z.enum(["off", "on"]).default("off"),
   // 3B-P (D-PK2): passkeys are bound to this RP ID and accepted only from this exact origin. Both unset (default) →
   // every passkey route answers 503 MFA_PASSKEYS_NOT_CONFIGURED.
   WEBAUTHN_RP_ID: z.string().regex(/^[a-z0-9.-]{1,253}$/).optional(),

@@ -95,6 +95,16 @@ async function rehashIfNeeded(userId: string, password: string, stored: string):
   }
 }
 
+/**
+ * Corrección M3 (auditoría A): la ruta pregunta ANTES de reservar el intento si el token de dispositivo es real para
+ * esta cuenta; solo entonces se salta el límite en memoria por cuenta. Una cabecera inventada ya no lo salta.
+ */
+export async function loginDeviceRecognized(identifierRaw: string, deviceToken: string | undefined): Promise<boolean> {
+  if (!deviceToken) return false;
+  const user = await findUserByIdentifier(identifierRaw.trim().toLowerCase());
+  return user ? deviceRecognized(user.id, deviceToken) : false;
+}
+
 export async function login(
   identifierRaw: string,
   password: string,

@@ -32,6 +32,7 @@ process.env.RESEND_API_KEY = `test-${randomBytes(8).toString("hex")}`;
 process.env.MFA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
 process.env.MFA_ENFORCEMENT = "off";
 process.env.MFA_TOTP_ENABLED = "off";
+process.env.AUTH_PERSISTENT_LIMITS = "on"; // the RE/SR checks exercise the persistent limits
 process.env.MFA_PILOT_USER_IDS = "";
 process.env.WEBAUTHN_RP_ID = RP_ID;
 process.env.WEBAUTHN_ORIGIN = ORIGIN;

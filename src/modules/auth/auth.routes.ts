@@ -3,7 +3,7 @@ import { z } from "zod";
 import { attemptAborted, beginLogin, beginPasswordResetConfirm, beginPasswordResetRequest, loginSucceeded, passwordResetConfirmSucceeded } from "./auth.rateLimit.js";
 import { storableClientIp } from "../../security/clientIp.js";
 import { MfaNotConfiguredError, MfaStateError } from "./mfa.service.js";
-import { login, logout, requestPasswordReset, confirmPasswordReset, InvalidCredentialsError, InvalidPasswordResetTokenError, LoginDelayError } from "./auth.service.js";
+import { login, loginDeviceRecognized, logout, requestPasswordReset, confirmPasswordReset, InvalidCredentialsError, InvalidPasswordResetTokenError, LoginDelayError } from "./auth.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 
 const router = Router();
@@ -25,7 +25,14 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   const identifier = (parsed.data.email ?? parsed.data.phone) as string;
   const deviceHeader = req.headers["x-etnara-device"];
   const deviceToken = typeof deviceHeader === "string" && /^[A-Za-z0-9_-]{43}$/.test(deviceHeader) ? deviceHeader : undefined;
-  const attempt = beginLogin(req, res, identifier, !!deviceToken);
+  let recognized = false;
+  try {
+    recognized = await loginDeviceRecognized(identifier, deviceToken);
+  } catch {
+    res.status(500).json({ error: "INTERNAL_ERROR" });
+    return;
+  }
+  const attempt = beginLogin(req, res, identifier, recognized);
   if (!attempt) return;
   try {
     const result = await login(identifier, parsed.data.password, { ipAddress: storableClientIp(req) }, deviceToken);

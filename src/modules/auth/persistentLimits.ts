@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { sql } from "kysely";
 import { db } from "../../config/db.js";
 import { withUserContext } from "../../context/tenantContext.js";
+import { env } from "../../config/env.js";
 
 /**
  * 3B-P (condition 10, F6, A2, A8): login and password-reset limits that survive a restart, stored in PostgreSQL.
@@ -77,7 +78,7 @@ const inFlight = new Map<string, Promise<number>>();
 
 /** Seconds an unrecognized device must wait before trying this identifier again (0 = go ahead). */
 export async function loginDelaySeconds(identifier: string, recognizedDevice: boolean): Promise<number> {
-  if (recognizedDevice) return 0;
+  if (env.AUTH_PERSISTENT_LIMITS !== "on" || recognizedDevice) return 0;
   const cacheKey = counterKey("acct", identifier);
   const cached = cachedWait(cacheKey, Date.now());
   if (cached > 0) return cached;
@@ -114,6 +115,7 @@ async function readDelay(identifier: string, cacheKey: string): Promise<number> 
 
 /** A failed password for this identifier (existing account or not: the key never reveals which). */
 export async function recordLoginFailure(identifier: string): Promise<void> {
+  if (env.AUTH_PERSISTENT_LIMITS !== "on") return;
   await Promise.all([hit(counterKey("acct", identifier), ACCOUNT_WINDOW_SECONDS), hit(counterKey("glob", "all"), GLOBAL_WINDOW_SECONDS)]);
 }
 

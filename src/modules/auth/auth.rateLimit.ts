@@ -141,17 +141,17 @@ function isTrusted(account: string, ip: string, now: number): boolean {
 }
 
 /**
- * 3B-P (A2): a request that presents a device token skips only the in-memory PER-ACCOUNT bucket. Whether the token
- * is real is decided in PostgreSQL (persistentLimits.ts): an invalid one gets the persistent per-account wait
- * instead, so a forged header gains nothing, and the owner on a recognized device is never locked out by an attack.
+ * 3B-P (A2): a RECOGNIZED device (token checked in PostgreSQL by the route before this call) skips only the
+ * in-memory PER-ACCOUNT bucket, so the owner on that device is never locked out by an attack. Corrección M3
+ * (auditoría A): a header that is merely present, or forged, no longer skips it.
  */
-export function beginLogin(req: Request, res: Response, identifier: string, deviceClaimed = false): Attempt | null {
+export function beginLogin(req: Request, res: Response, identifier: string, deviceRecognized = false): Attempt | null {
   const ip = rateLimitIpKey(clientIp(req));
   const account = normalizeIdentifier(identifier);
   return begin(res, [
     { key: `login-ip${SEP}${ip}`, limit: LOGIN_LIMITS.perIp },
     { key: `login-acct-ip${SEP}${account}${SEP}${ip}`, limit: LOGIN_LIMITS.perAccountAndIp },
-    { key: `login-acct${SEP}${account}`, limit: LOGIN_LIMITS.perAccount, enforce: !deviceClaimed && !isTrusted(account, ip, Date.now()) },
+    { key: `login-acct${SEP}${account}`, limit: LOGIN_LIMITS.perAccount, enforce: !deviceRecognized && !isTrusted(account, ip, Date.now()) },
   ], ip, account);
 }
 
