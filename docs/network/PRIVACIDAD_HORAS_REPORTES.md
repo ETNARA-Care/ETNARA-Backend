@@ -85,7 +85,7 @@ la 216 (la tarea omite la entrega si la función no existe), y el de N5C funcion
 
 `ops/216_network_privacidad_horas.rollback.sql` (se niega si hay migraciones posteriores aplicadas; la de 215 se niega mientras la 216 esté aplicada):
 
-1. Entrega en el acto los avisos pendientes, una sola vez y con la hora de la reversión (que no revela la del reporte). Si la
+1. Entrega en el acto los avisos pendientes, una sola vez y con la hora de la reversión (no la del reporte; si la reversión ocurre poco después de un reporte, ver el riesgo residual «Reversión de la 216» en la tabla). Si la
    reversión falla, todo se deshace y siguen pendientes.
 2. Quita el disparador, las funciones de entrega y las demás funciones nuevas, y el índice por fecha. Restaura el **texto exacto** de las listas de 212 y 214 (con
    hora) y devuelve a `app_runtime` la de 198.

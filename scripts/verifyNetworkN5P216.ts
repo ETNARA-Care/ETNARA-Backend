@@ -343,10 +343,10 @@ async function main() {
 
   // --- P13 · quién puede crear una retención por reportes (si aparece otra vía, esta prueba obliga a revisarla) ---------
   const holders = (await q<{ p: string }>(`SELECT DISTINCT proname p FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-      AND prosrc ~ $1 ORDER BY 1`, ["paused_reason\\s*=\\s*'REPORTS'\\s*,"])).rows.map((r) => r.p);
+      AND prosrc ~* $1 ORDER BY 1`, ["(SET\\s[^;]*paused_reason\\s*=\\s*'REPORTS'|paused_reason\\s*:=\\s*'REPORTS'|pause_org_offers\\s*\\([^)]*'REPORTS')"])).rows.map((r) => r.p);
   const overdueRt = (await rt.query<{ n: number }>(`SELECT app_network_deferred_notices_overdue() n`)).rows[0].n;
   const idx = (await q(`SELECT 1 FROM pg_indexes WHERE indexname = 'network_offer_reports_central_day_idx'`)).rowCount;
-  check("P13. Solo tres vías crean una retención por reportes y las tres registran OFFER_PAUSED_REPORTS antes de avisar (198 cg_report, disparador de 215, reanudación de 215 sin aviso); índice por fecha; la app puede consultar cuántos avisos vencieron",
+  check("P13. Solo tres funciones asignan una retención por reportes (198 cg_report, disparador de 215, reanudación de 215 sin aviso); que las dos que avisan lo difieren lo prueban P2 y P8; índice por fecha; la app puede consultar cuántos avisos vencieron",
     dump(holders) === dump(["app_network_cg_report", "app_network_org_resume_v2", "app_network_reports_over_org_pause"]) && overdueRt === 0 && idx === 1, { holders, overdueRt, idx });
 
   check("Z1. Ningún 500", errors500.length === 0, errors500.slice(0, 10));
