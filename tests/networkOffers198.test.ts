@@ -56,7 +56,8 @@ describe("198: rutas", () => {
   });
   it("cuidadora y organización cortan con SHIFT_BOARD apagado; la organización entra con product NETWORK", () => {
     const enabledRoutes = routes.match(/requireAuth, enabled, route\(/g) ?? [];
-    expect(enabledRoutes.length).toBe(10 + 13);
+    // 215 (N5C): + 3 rutas de la organización (pausar, liberar, historial), también tras SHIFT_BOARD.
+    expect(enabledRoutes.length).toBe(10 + 16);
     expect(readFileSync("src/modules/network/network.service.ts", "utf8")).toMatch(/withTenantContext\(\{ userId, organizationId, product: "NETWORK" \}/);
   });
   it("traduce solo códigos conocidos; nunca el texto de PostgreSQL", () => {

@@ -14,6 +14,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.schema_migrations WHERE filename = '214_network_avisos_paginacion.sql') THEN
     RAISE EXCEPTION '214 rollback: 214 is not applied';
   END IF;
+  -- Orden de reversión: 215 → 214 → 213 → 212.
+  IF EXISTS (SELECT 1 FROM public.schema_migrations WHERE filename = '215_network_liberacion_pausa.sql') THEN
+    RAISE EXCEPTION '214 rollback: revert 215 (ops/215_network_liberacion_pausa.rollback.sql) first';
+  END IF;
 END $$;
 DROP FUNCTION IF EXISTS public.app_platform_network_audit_count(uuid, uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz, integer, text);
 DROP FUNCTION IF EXISTS public.app_platform_network_audit_v2(uuid, uuid, text[], timestamptz, timestamptz, timestamptz, timestamptz, integer, text, integer);

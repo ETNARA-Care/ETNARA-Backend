@@ -1,5 +1,21 @@
 # ETNARA Agent State
 
+## 2026-12-15 (20:15 →) — N5C · liberación individual, pausa voluntaria y reanudación por la organización (rama claude/n5c-network-liberacion-pausa, sobre N5B b2e603b)
+- Autorizado por Rafa (20:15): solo N5C con D1–D8 y condiciones. N5B congelado (backend `b2e603b`, frontend `919adc4`). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. No N5D ni N5E. No se interviene en la Auditoría Maestra; Issue #349 sigue siendo dependencia de despliegue.
+- Migración 215 (libre en las ramas remotas a 15-dic), commit `68a7a49` (+ diseño `a452947`):
+  - D1: `ORGANIZATION` en `network_offers_paused_reason_check` (198 sin tocar).
+  - Liberar (`app_network_org_release`): solo ACCEPTED, cualquier estado de la oferta, nunca HIRED; usa `app_network_end_application(CLOSED)` de 198 (borra los vínculos de credenciales, no la Wallet; el contacto deja de leerse; la plaza se libera). No toca otras solicitudes.
+  - Pausar (`app_network_org_pause`): solo PUBLISHED; con selecciones vigentes → `NETWORK_OFFER_HAS_SELECTIONS`. Las aceptadas quedan en espera; no se amplía ningún plazo.
+  - Reanudar (`app_network_org_resume_v2`): vigencia, organización activa con Network, identidad, límite de activas; si el umbral de reportes está alcanzado queda en `REPORTS`.
+  - Retenciones: Central (PAUSE) y reportes sustituyen la pausa voluntaria; la organización nunca sustituye una retención.
+  - Avisos a cuidadoras sin duplicar (`notify_once`); historial `network_org_decisions` de solo adición con RLS forzada; límite técnico 10 pausas/reanudaciones por oferta y hora (429).
+  - La cuidadora solo recibe la categoría (`app_network_cg_releases`), nunca la nota.
+  - Auditoría de Central: fuente `ORGANIZATION`; capacidad `orgDecisions`.
+  - Reversión `ops/215…rollback.sql` (se niega con pausas voluntarias vigentes; restaura 214/212 exactas; conserva el historial). 214 se niega con 215 aplicada.
+- Revisión independiente R1: APROBADO CON OBSERVACIONES. Corregido en `9b221d3`: la pausa voluntaria sigue debajo de una retención de Central o por reportes (al levantarla vuelve a la pausa de la organización; disparador `network_offers_keep_org_pause`; la reversión lo comprueba); una oferta vencida no se retiene por reportes; avisos sin duplicar según el más reciente; liberar exige `confirm: true`; nota medida en caracteres; el código funciona sin la 215 (lista de la cuidadora y reanudación de 198).
+- Pruebas (PostgreSQL 18.7 local, datos ficticios), tras R1: 215 31/31; 212 36/36; 213 11/11; 214 35/35; N1 67/67; `npm test` 1080/1080; manifiesto (275 funciones) y guardia de prefijos OK.
+- Requisito obligatorio antes de la apertura privada registrado: `docs/network/PRIVACIDAD_HORAS_REPORTES.md` (propuesta separada, sin tocar N1; la 216 solo si Rafa la aprueba).
+
 ## 2026-12-15 (18:16 →) — N5B · avisos de identidad, paginación, motivos por categoría y cursor (rama claude/n5b-network-avisos-paginacion, sobre N5A 4261bd4)
 - Autorizado por Rafa (18:16): solo N5B, en ramas aisladas sobre N5A, PostgreSQL 18 local, datos ficticios y PR en borrador. N5A cerrado y congelado (PR #352 y ETNARAMVP #350 sin tocar). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. No N5C, N5D ni N5E.
 - Numeración: 214 libre (comprobado en las 349 ramas remotas). Se usa para N5B. Propuesta para N5C: 215.

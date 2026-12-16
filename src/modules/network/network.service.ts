@@ -35,6 +35,8 @@ const STATUS: Record<string, number> = {
   NETWORK_REASON_CODE_INVALID: 400,
   // 214: el «hasta» de la auditoría solo vale 30 minutos (se vuelve a la primera página).
   NETWORK_AUDIT_CURSOR_EXPIRED: 409,
+  // 215 (N5C): pausa voluntaria y liberación.
+  NETWORK_OFFER_NOT_PAUSABLE: 409, NETWORK_OFFER_HAS_SELECTIONS: 409, NETWORK_RATE_LIMITED: 429,
 };
 
 /** Error de la base → NetworkError con código fijo (nunca el texto de PostgreSQL). */
@@ -115,7 +117,16 @@ export function respond(userId: string, applicationId: string, input: { accept: 
 }
 
 export function myApplications(userId: string) {
-  return run(() => withUserContext(userId, async (trx) => rows(await sql`SELECT * FROM public.app_network_cg_applications()`.execute(trx))));
+  return run(() => withUserContext(userId, async (trx) => {
+    const items = rows(await sql`SELECT * FROM public.app_network_cg_applications()`.execute(trx));
+    // Sin la 215 (código desplegado antes que la migración, o 215 revertida) la lista sigue funcionando, sin `release`.
+    if (!NETWORK_N5C || !(await has215(trx, "public.app_network_cg_releases()"))) return items;
+    // 215 (D2): de una solicitud liberada por la organización, la cuidadora ve SOLO la categoría y la fecha.
+    const rel = rows<{ applicationId: string; releasedAt: string; reasonCode: string; reasonLabel: string }>(
+      await sql`SELECT * FROM public.app_network_cg_releases()`.execute(trx));
+    const by = new Map(rel.map((r) => [r.applicationId, r]));
+    return items.map((a) => { const r = by.get(String(a.id)); return r ? { ...a, release: { reasonCode: r.reasonCode, reasonLabel: r.reasonLabel, releasedAt: r.releasedAt } } : a; });
+  }));
 }
 
 export function report(userId: string, offerId: string, reason: string, note: string | null) {
@@ -148,8 +159,38 @@ export function publishOffer(userId: string, organizationId: string, offerId: st
     SELECT public.app_network_org_publish(${offerId}::uuid, ${expiresAt}::timestamptz) AS expires_at`.execute(trx)).rows[0].expires_at);
 }
 
-export function resumeOffer(userId: string, organizationId: string, offerId: string) {
-  return inOrg(userId, organizationId, async (trx) => { await sql`SELECT public.app_network_org_resume(${offerId}::uuid)`.execute(trx); });
+export function resumeOffer(userId: string, organizationId: string, offerId: string): Promise<string> {
+  // 215: la reanudación de una pausa voluntaria comprueba elegibilidad y límite, y la de 198 queda registrada igual.
+  return inOrg(userId, organizationId, async (trx) => {
+    if (NETWORK_N5C && await has215(trx, "public.app_network_org_resume_v2(uuid)"))
+      return (await sql<{ r: string }>`SELECT public.app_network_org_resume_v2(${offerId}::uuid) AS r`.execute(trx)).rows[0].r;
+    // Sin la 215: la reanudación de 198 de siempre (una pausa voluntaria no puede existir sin la 215).
+    await sql`SELECT public.app_network_org_resume(${offerId}::uuid)`.execute(trx); return "PUBLISHED";
+  });
+}
+/** ¿Está la función de la 215? (se comprueba sin abortar la transacción). */
+async function has215(trx: Parameters<Parameters<typeof withUserContext>[1]>[0], signature: string): Promise<boolean> {
+  return (await sql<{ ok: boolean }>`SELECT to_regprocedure(${signature}) IS NOT NULL AS ok`.execute(trx)).rows[0].ok;
+}
+// ----------------------------------------------------------------------------------------------- 215 · N5C
+/** 215 aplicada con este código: pausa voluntaria, liberación individual e historial de decisiones de la organización. */
+export const NETWORK_N5C = true;
+/** ¿Está aplicada la 215? Las capacidades de la organización lo consultan para no ofrecer acciones sin su función
+ *  (código desplegado antes que la migración, o 215 revertida sin volver el código). Consulta barata, sin caché. */
+export async function n5cApplied(): Promise<boolean> {
+  if (!NETWORK_N5C) return false;
+  return (await sql<{ ok: boolean }>`SELECT to_regprocedure('public.app_network_org_pause(uuid,text,text)') IS NOT NULL AS ok`.execute(db)).rows[0].ok;
+}
+export function pauseOffer(userId: string, organizationId: string, offerId: string, code: string, note: string | null) {
+  return inOrg(userId, organizationId, async (trx) => (await sql<{ r: string }>`
+    SELECT public.app_network_org_pause(${offerId}::uuid, ${code}, ${note}) AS r`.execute(trx)).rows[0].r);
+}
+export function releaseApplication(userId: string, organizationId: string, applicationId: string, code: string, note: string | null) {
+  return inOrg(userId, organizationId, async (trx) => (await sql<{ r: string }>`
+    SELECT public.app_network_org_release(${applicationId}::uuid, ${code}, ${note}) AS r`.execute(trx)).rows[0].r);
+}
+export function orgDecisions(userId: string, organizationId: string, offerId: string) {
+  return inOrg(userId, organizationId, async (trx) => rows(await sql`SELECT * FROM public.app_network_org_decisions(${offerId}::uuid)`.execute(trx)));
 }
 
 export function closeOffer(userId: string, organizationId: string, offerId: string) {
