@@ -43,7 +43,7 @@ async function main() {
 
   const { hashPassword } = await import("../src/security/password.js");
   const { createApp } = await import("../src/app.js");
-  const { startNetworkWorker } = await import("../src/modules/network/network.worker.js");
+  const { startNetworkWorker, networkTrackedTick } = await import("../src/modules/network/network.worker.js");
   const { pool } = await import("../src/config/db.js");
   const app = createApp(); const server = app.listen(0); await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -89,12 +89,25 @@ async function main() {
   const ins = await q<{ id: string }>(`INSERT INTO network_deferred_org_notices (organization_id, offer_id, deliver_at, created_at, notice_type, entity_type)
     VALUES ($1, $2, now() - interval '20 minutes', now() - interval '3 hours', 'NETWORK_OFFERS_PAUSED', 'network_offer') RETURNING id`, [org, offer]);
   const late = await call(P, tC);
-  check("J4a. Un aviso diferido cuya ventana pasó hace 20 minutos: overdueNotices 1 y no saludable", ins.rows.length === 1 && late.body.overdueNotices === 1 && late.body.healthy === false,
-    { inserted: ins.rows.length, body: late.body });
+  // Durante los 10 minutos siguientes a las 07:00 o 17:00 de Puerto Rico hay margen (la próxima ejecución los entrega).
+  const pr = new Date(Date.now() - 4 * 3_600_000); const mod = pr.getUTCHours() * 60 + pr.getUTCMinutes();
+  const inGrace = [420, 1020].some((w) => mod >= w && mod < w + 10);
+  check("J4a. Un aviso diferido cuya ventana pasó hace 20 minutos: overdueNotices 1 y no saludable (salvo en el margen tras una ventana)",
+    ins.rows.length === 1 && late.body.overdueNotices === 1 && late.body.healthy === inGrace, { inserted: ins.rows.length, inGrace, body: late.body });
   await q(`UPDATE network_deferred_org_notices SET delivered_at = now(), delivered_count = 1 WHERE id = $1`, [ins.rows[0].id]);
   const fixed = await call(P, tC);
   check("J4b. Entregado el aviso, overdueNotices vuelve a 0 y saludable", fixed.body.overdueNotices === 0 && fixed.body.healthy === true, fixed.body);
 
+  // J6: una entrega de avisos que falla (sin permiso para la función de la 216) cuenta como ejecución fallida.
+  await q(`REVOKE EXECUTE ON FUNCTION public.app_network_deferred_notices_tick() FROM app_runtime`);
+  await networkTrackedTick();
+  const failedTick = await call(P, tC);
+  await q(`GRANT EXECUTE ON FUNCTION public.app_network_deferred_notices_tick() TO app_runtime`);
+  await networkTrackedTick();
+  const recovered = await call(P, tC);
+  check("J6. Una entrega de avisos fallida marca la ejecución como fallida (lastTickOk false, failedTicks +1, no saludable); la siguiente correcta lo restablece",
+    failedTick.body.lastTickOk === false && failedTick.body.failedTicks === 1 && failedTick.body.healthy === false
+      && recovered.body.lastTickOk === true && recovered.body.failedTicks === 1 && recovered.body.healthy === true, { failedTick: failedTick.body, recovered: recovered.body });
   const keys = Object.keys(fixed.body).sort();
   const text = JSON.stringify(fixed.body);
   check("J5. Solo las claves previstas; nada de variables, secretos, direcciones de base de datos ni correos; Cache-Control no-store",

@@ -38,6 +38,7 @@ const NETWORK = ["198_network_job_offers.sql", "212_network_admin_audit.sql", "2
 const ROLLBACKS = ["216_network_privacidad_horas", "215_network_liberacion_pausa", "214_network_avisos_paginacion", "213_network_admin_audit_required",
   "212_network_admin_audit", "198_network_job_offers"].map((f) => join(ROOT, "ops", `${f}.rollback.sql`));
 const WORK = "/tmp/n5e-simulacros";
+const PASSKEYS_SHA = process.env.N5E_PASSKEYS_SHA ?? "d02ce85"; // cabeza revisada de #357 (3B-P), fijada para que el simulacro sea reproducible
 const DEMO_PASSWORD = "Ficticia-N5E-2026!";
 rmSync(WORK, { recursive: true, force: true }); mkdirSync(WORK, { recursive: true });
 
@@ -86,6 +87,10 @@ const fingerprint = async (c: pg.Client, cols: Map<string, string[]>) => {
   return out;
 };
 const changed = (a: Map<string, string>, b: Map<string, string>) => [...a.keys()].filter((t) => a.get(t) !== b.get(t));
+// Un objeto «de Network» por su NOMBRE (no por su definición): la tabla/índice network_* al que pertenece, o la función
+// app_network_* / app_platform_network_* (revisión N5E, N4).
+const isNet = (k: string) => { const [kind, name] = k.split(":");
+  return kind === "fn" || kind === "fngrant" ? /^app_(platform_)?network_/.test(name.split("(")[0]) : /^network_/.test(name); };
 const applied = async (c: pg.Client) => (await c.query<{ filename: string }>(`SELECT filename FROM schema_migrations WHERE filename = ANY($1) ORDER BY 1`, [NETWORK])).rows.map((r) => r.filename);
 // Proceso propio (grupo aparte) para poder matarlo de verdad: matar solo «npx» dejaba vivo al hijo que migraba.
 const runChild = (db: string, dir: string) => spawn(process.execPath, ["--import", "tsx", join(ROOT, "scripts/n5e/aplicarMigraciones.ts"), urlOf(db), dir],
@@ -197,6 +202,13 @@ await rt.end(); srv.close(); await pool.end(); await a.end(); process.exit(0);
   { const c = await connect("n5e_sim_s5_parcial"); await quiet(() => applyPendingMigrations(c, upTo(2))); const a = await applied(c); await c.end();
     if (a.length !== 3) throw new Error(`S5b: estado parcial inesperado ${a}`); }
   const partial = humoRun("n5e_sim_s5_parcial");
+  { const rbp = (f: string) => { try { execFileSync("psql", [urlOf("n5e_sim_s5_parcial"), "-v", "ON_ERROR_STOP=1", "-q", "-f", f], { stdio: ["ignore", "pipe", "pipe"] }); return "OK"; }
+      catch (e) { return String((e as { stderr?: Buffer }).stderr ?? "").split("\n").find((l) => l.includes("ERROR")) ?? "error"; } };
+    const r = [rbp(ROLLBACKS[3]), rbp(ROLLBACKS[4])];
+    const c5 = await connect("n5e_sim_s5_parcial"); const sp = await snapshot(c5); const ap = await applied(c5); await c5.end();
+    const dp = [...REF[0].filter((k) => !sp.includes(k)), ...sp.filter((k) => !REF[0].includes(k))];
+    check("S5c. Desde el estado parcial (198–213, sin datos) la reversión 213 → 212 funciona: queda la 198 y, de más, solo objetos de Network (la evidencia que la 212 conserva)",
+      r.every((x) => x === "OK") && dp.every(isNet) && JSON.stringify(ap) === JSON.stringify([NETWORK[0]]), { r, aplicadas: ap, noNetwork: dp.filter((k) => !isNet(k)).slice(0, 6) }); }
   check("S5b. Código de main tras un despliegue parcial (falló la 214; 198–213 aplicadas): sigue funcionando", partial.login === 200 && partial.me === 200 && partial.avisos === 200 && partial.insercion === "OK", partial);
 } else check("S5. Código de main (N5E_MAIN_WORKTREE no indicado)", false);
 
@@ -227,20 +239,36 @@ if (DATOS) {
   const runRb = (f: string, prefix = "") => { const tmp = join(WORK, "rb.sql"); writeFileSync(tmp, prefix + readFileSync(f, "utf8"));
     try { execFileSync("psql", [urlOf(db), "-v", "ON_ERROR_STOP=1", "-q", "-f", tmp], { stdio: ["ignore", "pipe", "pipe"] }); return "OK"; }
     catch (e) { const t = String((e as { stderr?: Buffer }).stderr ?? ""); return (t.split("\n").find((l) => l.includes("ERROR")) ?? "error") + " | " + (t.split("\n").find((l) => l.startsWith("DETAIL")) ?? ""); } };
+  // Un aviso diferido PENDIENTE (ventana futura) antes de revertir: la reversión de la 216 debe entregarlo una vez.
+  const pend = (await c.query<{ id: string; org: string }>(`INSERT INTO network_deferred_org_notices (organization_id, offer_id, deliver_at, created_at, notice_type, entity_type)
+      SELECT o.organization_id, o.id, now() + interval '6 hours', now(), 'NETWORK_OFFERS_PAUSED', 'network_offer' FROM network_offers o ORDER BY o.created_at LIMIT 1
+      RETURNING id, organization_id AS org`)).rows[0];
+  const notesBefore = Number((await c.query(`SELECT count(*)::int n FROM notifications WHERE organization_id = $1 AND notification_type = 'NETWORK_OFFERS_PAUSED'`, [pend.org])).rows[0].n);
+  const careBefore = await fingerprint(c, careCols);
   const steps = ROLLBACKS.slice(0, 5).map((f) => `${f.split("/").pop()!.slice(0, 3)}:${runRb(f)}`);
   check("S6b. Reversión ordinaria con datos, en orden 216 → 215 → 214 → 213 → 212: cada guion termina", steps.every((x) => x.endsWith(":OK")), steps);
+  const notesAfter = Number((await c.query(`SELECT count(*)::int n FROM notifications WHERE organization_id = $1 AND notification_type = 'NETWORK_OFFERS_PAUSED'`, [pend.org])).rows[0].n);
+  const pendRow = (await c.query(`SELECT delivered_count FROM network_deferred_org_notices WHERE id = $1`, [pend.id])).rows[0];
+  check("S6b2. La reversión de la 216 entrega el aviso pendiente una sola vez (y conserva la fila como evidencia)", notesAfter === notesBefore + 1 && pendRow?.delivered_count === 1, { notesBefore, notesAfter, pendRow });
   const mid = await snapshot(c);
   const rb198 = runRb(ROLLBACKS[5], "SET etnara.rollback_198_confirm = 'BORRAR_NETWORK_198';\n");
   const after = await snapshot(c);
   check("S6c. La 198 con confirmación NO puede borrar Network mientras exista la evidencia conservada (FK de la cola de avisos de la 216) y se deshace entera: el esquema no cambia",
     rb198.includes("cannot drop table network_offers") && JSON.stringify(after) === JSON.stringify(mid), rb198);
-  const d = diff(S0, after);
-  // Objetos creados por la 198 (incluida app_wallet_org_credential_verified, que la 198 crea para leer credenciales en vivo).
-  const NETWORKISH = /network|identity_verif|NETWORK_APPLICATIONS|document_kind_check|app_org_identity_verified|app_wallet_org_credential_verified/i;
-  check("S6d. Frente a P0 (main) solo quedan objetos de Network (esquema y evidencia); ningún objeto de Care distinto",
-    [...S0.filter((k) => !after.includes(k)), ...after.filter((k) => !S0.includes(k))].every((k) => NETWORKISH.test(k)), d);
+  // Delta esperado EXPLÍCITO (revisión N5E, N4): frente al esquema tras la 198 (REF[0]), solo pueden diferir objetos cuyo
+  // NOMBRE (no su definición) es de Network: tablas, columnas, restricciones, índices, disparadores, políticas y permisos de
+  // tablas network_*, y funciones app_network_* / app_platform_network_*. Y frente a P0, el delta es exactamente el de la 198.
+  const d = diff(REF[0], after);
+  const delta = [...REF[0].filter((k) => !after.includes(k)), ...after.filter((k) => !REF[0].includes(k))];
+  const s198 = [...S0.filter((k) => !REF[0].includes(k)), ...REF[0].filter((k) => !S0.includes(k))].sort();
+  const now198 = [...S0.filter((k) => !after.includes(k)), ...after.filter((k) => !S0.includes(k))].filter((k) => !delta.includes(k)).sort();
+  check("S6d. Frente al esquema tras la 198 solo difieren objetos con nombre de Network (la evidencia conservada); el resto del delta frente a P0 es exactamente el de la 198",
+    delta.every(isNet) && JSON.stringify(now198) === JSON.stringify(s198.filter((k) => !delta.includes(k))), { noNetwork: delta.filter((k) => !isNet(k)).slice(0, 6), ...d });
   const afterF = await fingerprint(c, careCols);
-  check("S6e. Datos de Care idénticos antes y después de la reversión", changed(before, afterF).length === 0, changed(before, afterF));
+  const ch = changed(careBefore, afterF);
+  check("S6e. Datos de Care idénticos antes y después de la reversión, salvo el aviso entregado por la 216 (una fila más en notifications)",
+    ch.length === 0 || (ch.length === 1 && ch[0] === "notifications" && Number(afterF.get("notifications")!.split(":")[0]) === Number(careBefore.get("notifications")!.split(":")[0]) + 1), ch);
+  void before;
   const ev = (await c.query<{ n: number }>(`SELECT (SELECT count(*) FROM network_offer_reports) + (SELECT count(*) FROM network_admin_decisions) + (SELECT count(*) FROM network_events)::int AS n`)).rows[0].n;
   check("S6f. La evidencia sigue en la base, protegida (reportes, decisiones y eventos)", Number(ev) > 0 && Number(ev) === (counts.network_offer_reports ?? 0) + (counts.network_admin_decisions ?? 0) + (counts.network_events ?? 0), { filas: ev });
   const ok = Object.entries(manifest).every(([n, m]) => createHash("sha256").update(readFileSync(join(EV, `${n}.csv`))).digest("hex") === m.sha256);
@@ -256,7 +284,7 @@ if (DATOS) {
   const show = (ref: string, path: string) => execFileSync("git", ["show", `${ref}:${path}`], { cwd: ROOT, encoding: "utf8" });
   const d217 = join(WORK, "con_217"); cpSync(dirFull, d217, { recursive: true });
   let m217 = "", r217 = "";
-  try { writeFileSync(join(d217, "217_mfa_passkeys.sql"), show("origin/claude/3bp-passkeys", "migrations/217_mfa_passkeys.sql")); r217 = show("origin/claude/3bp-passkeys", "ops/217_mfa_passkeys.rollback.sql"); }
+  try { writeFileSync(join(d217, "217_mfa_passkeys.sql"), show(PASSKEYS_SHA, "migrations/217_mfa_passkeys.sql")); r217 = show(PASSKEYS_SHA, "ops/217_mfa_passkeys.rollback.sql"); }
   catch (e) { m217 = String(e).slice(0, 200); }
   let applyErr = ""; if (!m217) { try { await quiet(() => applyPendingMigrations(c, d217)); } catch (e) { applyErr = (e as Error).message; } }
   check("S7a. Passkeys (217, rama 3B-P) se aplica sin errores encima de Network", !m217 && !applyErr, m217 || applyErr);

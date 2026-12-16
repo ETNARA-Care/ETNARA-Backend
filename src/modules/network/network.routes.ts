@@ -257,8 +257,14 @@ router.get("/platform/network/job-status", requireAuth, route("network-central-j
   const s = networkJobStatus();
   const minutesSinceLastTick = s.lastTickAt ? Math.floor((Date.now() - Date.parse(s.lastTickAt)) / 60_000) : null;
   res.setHeader("Cache-Control", "no-store");
+  // Margen: los avisos de una ventana (07:00 o 17:00 de Puerto Rico, UTC−4 sin horario de verano) se entregan en la
+  // siguiente ejecución; durante los primeros 2 intervalos tras la ventana, tenerlos pendientes no es una alarma.
+  const pr = new Date(Date.now() - 4 * 3_600_000);
+  const minutesOfDay = pr.getUTCHours() * 60 + pr.getUTCMinutes();
+  const inGrace = [7 * 60, 17 * 60].some((w) => minutesOfDay >= w && minutesOfDay < w + 2 * NETWORK_TICK_MINUTES);
   res.json({ ...s, intervalMinutes: NETWORK_TICK_MINUTES, minutesSinceLastTick, overdueNotices,
-    healthy: s.networkJob === "on" && s.lastTickOk === true && minutesSinceLastTick !== null && minutesSinceLastTick <= 3 * NETWORK_TICK_MINUTES && (overdueNotices ?? 0) === 0 });
+    healthy: s.networkJob === "on" && s.lastTickOk === true && minutesSinceLastTick !== null && minutesSinceLastTick <= 3 * NETWORK_TICK_MINUTES
+      && ((overdueNotices ?? 0) === 0 || inGrace) });
 }));
 router.get("/platform/network/settings", requireAuth, route("network-central-settings", async (req, res) => {
   res.json({ settings: await svc.centralSettings(req.auth!.userId), capabilities: capabilities() });

@@ -43,6 +43,9 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   if (!/^https?:\/\/127\.0\.0\.1:/.test(url)) throw new Error(`Salida de red bloqueada en la prueba: ${url}`);
   return realFetch(input as never, init);
 }) as typeof fetch;
+// Solo se bloquea `fetch`: web-push y el SDK de almacenamiento usan https directamente. Se vacían sus variables para que
+// nunca puedan salir a un servicio real desde esta prueba (revisión N5E, N7).
+for (const k of Object.keys(process.env)) if (/^(VAPID_|STORAGE_|PHOTO_STORAGE_|BILLING_STORAGE_|AWS_|TWILIO_|SMS_)/.test(k)) delete process.env[k];
 process.env.RESEND_API_KEY = "test-only-not-a-key";
 process.env.EMAIL_SENDER_ADDRESS ??= "pruebas@example.invalid";
 process.env.ACTIVATION_BASE_URL ??= process.env.N5E_ORIGIN ?? "http://127.0.0.1:4183";

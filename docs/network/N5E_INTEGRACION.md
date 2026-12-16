@@ -68,7 +68,7 @@ El S5 y el S6h demuestran que el código de `main` funciona con las 6 migracione
 
 **Reversión ordinaria del esquema (si hiciera falta).** Una a la vez: `ops/216…` → `215` → `214` → `213` → `212`. Cada guion se niega si queda aplicada una migración posterior de Network, y **conserva la evidencia y su protección**: decisiones, eventos, reportes, la cola de avisos y el historial de la organización.
 
-**La 198 con datos no es una reversión ordinaria.** Con la evidencia de 212–216 conservada, el guion de la 198 (escrito antes) no puede borrar `network_offers`: la cola de avisos de la 216 la referencia. El guion falla **entero, sin cambiar nada** (S6c). Así lo documenta la propia 212: borrar la evidencia exige autorización expresa, respaldo previo y un procedimiento aparte, que no existe todavía y no se preparó en N5E.
+**La 198 ya no se puede revertir una vez aplicada la 216, haya datos o no.** El guion de la 198 (escrito antes) no puede borrar `network_offers` mientras exista la cola de avisos de la 216, que conserva su reversión y que tiene una FK hacia esa tabla. El guion falla **entero, sin cambiar nada** (S6c), incluso con la confirmación `etnara.rollback_198_confirm`; su comentario («con la confirmación se borra todo») ya no describe la realidad. Así lo prevé la propia 212: borrar la evidencia exige autorización expresa, respaldo previo y un procedimiento aparte, que no existe todavía y no se preparó en N5E.
 
 **Antes de revertir, preservar la evidencia:**
 
@@ -90,8 +90,9 @@ La 198 con confirmación (`etnara.rollback_198_confirm`) **borra todo lo de Netw
 **Estrategia que no retrasa Passkeys ni debilita guardas:**
 
 - Passkeys y cualquier corrección de seguridad pueden ir **antes** que Network.
-- Si después hubiera que revertir Network, la secuencia es: 1) revertir el código; 2) revertir la 217 (reaplicable después, porque es idempotente); 3) revertir 216 → 198; 4) volver a aplicar la 217.
-- Alternativa, que exige autorización adicional y revisión: que las guardas de Network comprueben solo migraciones de Network. **No se cambió.** Se consultó a la Auditoría Maestra en el #358.
+- Con la 217 en producción, la **única** reversión de Network permitida es la del código (apagar los interruptores y volver a desplegar `main`), dejando el esquema. El S5 y el S6h demuestran que funciona.
+- **Prohibido en producción:** revertir la 217 para poder revertir Network. Su guion (`ops/217_mfa_passkeys.rollback.sql`) borra las llaves inscritas y el registro de seguridad, y solo vale antes de que se usen. Volver a aplicarla recrea tablas vacías y se pierden llaves y auditoría. El S7d solo demuestra el orden de las guardas en una base desechable.
+- Si hiciera falta revertir el esquema de Network con la 217 aplicada, la única vía es que las guardas de Network comprueben solo migraciones de Network. Exige autorización adicional y revisión; **no se cambió**. Se consultó a la Auditoría Maestra en el #358.
 
 ## 4. Indicador interno de NETWORK_JOB
 
@@ -187,15 +188,34 @@ No es asesoría legal: solo reúne lo registrado en N1 (RR3, RR5 y RR6), N5P y N
 - Regresión de Care R1–R8: 8/8. Incluye autenticación, permisos, SmartMatch, Wallet, hogares, Familia, notificaciones y MFA obligatorio (inscripción con código por correo y app, y nuevo inicio de sesión).
 - Recorrido de 12 cuentas y 90 pantallas: ninguna respuesta de 400 o más no prevista y ningún error de consola. Los 404 previstos son los del módulo de contratos apagado y de los turnos sin lugar de servicio.
 
-**Simulacros S1–S7:** 38/38. El bloque de 6 migraciones tardó 173 ms con el volumen ficticio (en producción, medir en el entorno aislado).
+**Simulacros S1–S7:** 40/40. Tras la revisión independiente incluyen además:
 
-**Indicador `job-status`:** 7/7. Matriz de autorización: 114/114.
+- la reversión desde el estado parcial (S5c);
+- la entrega única del aviso pendiente al revertir la 216 (S6b2);
+- un delta de esquema explícito por nombre (S6d);
+- Passkeys fijada en `d02ce85`.
+
+El bloque de 6 migraciones tardó entre 121 y 173 ms con el volumen ficticio (en producción, medir en el entorno aislado).
+
+**Indicador `job-status`:** 8/8. Tras la revisión:
+
+- una entrega fallida cuenta como ejecución fallida;
+- hay un margen de 10 minutos tras cada ventana;
+- se añade la prueba J6.
+
+Matriz de autorización: 114/114.
+
+**Revisión independiente (L7):** aprobada con observaciones. Confirmó A (PostgreSQL 16 y 17) y B (la 198 no se puede revertir tras la 216). Sus observaciones quedaron así:
+
+- corregidas: la estrategia de Passkeys, la versión 18, la evidencia sin commit, los huecos de los simulacros, las aserciones débiles, el indicador y el bloqueo de salidas del servidor E2E;
+- pendientes de decisión: el trabajo con PostgreSQL 16 y las guardas de Network.
 
 **Hallazgo: PostgreSQL 16 y el disparador diferido de la 213.**
 
 - `app_network_decision_audit_required` es un disparador de restricción diferido y no es `SECURITY DEFINER`.
-- PostgreSQL 17 cambió el rol con el que se ejecutan los disparadores diferidos: desde la 17 lo hace el rol que los encoló; en la 16, el que confirma.
-- En PostgreSQL 16, al confirmar, `app_runtime` no puede leer `network_events`, y Central recibe un 500 al cambiar ajustes, revisar reportes o actuar sobre ofertas. En 18 funciona.
+- PostgreSQL 18 cambió el rol con el que se ejecutan los disparadores diferidos ([notas de la versión 18](https://www.postgresql.org/docs/release/18/)): desde la 18 lo hace el rol que los encoló; hasta la 17, el que confirma. Afecta a PostgreSQL 16 y 17.
+- En PostgreSQL 16 y 17, al confirmar, `app_runtime` no puede leer `network_events`, y Central recibe un 500 al cambiar ajustes, revisar reportes o actuar sobre ofertas. En 18 funciona.
+- En la CI oficial, el trabajo con PostgreSQL 16 (`validate-backend`, comprobación requerida) queda en rojo en ese paso y los 10 pasos siguientes no corren en 16; sí corren en el trabajo con 18.
 - Reproducido en local: falla en 16; con `ALTER FUNCTION … SECURITY DEFINER` en una base desechable, funciona.
 - No se cambió: exige una migración nueva (218 o superior, tras Passkeys) o retirar PostgreSQL 16 de la CI. Las dos cosas necesitan autorización.
 
