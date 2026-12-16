@@ -76,7 +76,7 @@ El S5 y el S6h demuestran que el código de `main` funciona con las 6 migracione
 - guardar un manifiesto con el sha256 de cada archivo, con permisos 600 y acceso restringido;
 - no borrar nunca el texto original de los reportes.
 
-La 198 con confirmación (`etnara.rollback_198_confirm`) **borra todo lo de Network de la base**: la evidencia queda solo en la exportación y en el respaldo de volumen, que se conserva. El S6 lo ensaya.
+La exportación es la copia de la evidencia fuera de la base. Dentro de la base, la evidencia permanece: las reversiones 216 → 212 la conservan, y la 198 ya no puede borrarla (S6c). El respaldo de volumen se conserva.
 
 **Reversión de la 216.** Entrega en el acto los avisos pendientes. Hacerla justo después de una ventana (07:00 o 17:00).
 
