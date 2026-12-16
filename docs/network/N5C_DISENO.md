@@ -8,9 +8,9 @@
 
 | | |
 |---|---|
-| Transición | `ACCEPTED` → `CLOSED` (estado terminal que ya existe; evento nuevo `APPLICATION_RELEASED`) |
+| Transición | `ACCEPTED` → `CLOSED` (estado terminal que ya existe). Implementado: evento `APPLICATION_CLOSED` de 198 + fila `RELEASE` en `network_org_decisions`, que es lo que distingue una liberación (la auditoría de Central muestra la fuente ORGANIZATION y no duplica el cierre) |
 | Quién | Administración activa de la organización de la solicitud (`app_network_require_org_admin`) |
-| Requisitos | Solicitud en `ACCEPTED`; motivo obligatorio (10–300, mismo filtro sin oráculo de N5B) y confirmación en la interfaz |
+| Requisitos | Solicitud en `ACCEPTED`. Implementado: **categoría de motivo obligatoria**; nota interna opcional de 10–300 caracteres (obligatoria con «Otro motivo»; mismo filtro sin oráculo de N5B); **confirmación obligatoria también en la API** (`confirm: true`) además del diálogo |
 | Nunca | `HIRED` (contratación confirmada), ni ninguna otra solicitud de la oferta |
 
 Efectos, en una sola transacción (bloqueo oferta → solicitud, el mismo orden que 198):
@@ -117,3 +117,11 @@ En el frontend:
 - navegador para la organización, la cuidadora y Central;
 - compatibilidad con un backend sin 215;
 - accesibilidad, más una revisión independiente.
+
+## Cambios tras la revisión independiente (R1, 15-dic)
+
+- **La pausa voluntaria sigue debajo de una retención.** Si Central levanta su retención (RESUME) o descarta los reportes de una oferta que la organización había pausado y no reanudó, la oferta vuelve a `PAUSED/ORGANIZATION`, no se publica sola ni se avisa «reanudada». Se reconoce por la última decisión PAUSE/RESUME del historial (disparador `network_offers_keep_org_pause`, sin tocar 198). La reversión de la 215 se niega también en ese caso.
+- **Una oferta ya vencida no se retiene por reportes** estando en pausa voluntaria (igual que F1 de 198).
+- **Avisos:** se omite un aviso solo si el más reciente de esa solicitud es igual y no se ha leído; así el último aviso siempre refleja el estado.
+- **Código sin la 215** (desplegado antes o con la 215 revertida): la lista de la cuidadora y la reanudación de 198 siguen funcionando.
+- **Nota interna:** la longitud se cuenta en caracteres, igual que la base y el contador del navegador.

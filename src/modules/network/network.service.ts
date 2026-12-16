@@ -119,7 +119,8 @@ export function respond(userId: string, applicationId: string, input: { accept: 
 export function myApplications(userId: string) {
   return run(() => withUserContext(userId, async (trx) => {
     const items = rows(await sql`SELECT * FROM public.app_network_cg_applications()`.execute(trx));
-    if (!NETWORK_N5C) return items;
+    // Sin la 215 (código desplegado antes que la migración, o 215 revertida) la lista sigue funcionando, sin `release`.
+    if (!NETWORK_N5C || !(await has215(trx, "public.app_network_cg_releases()"))) return items;
     // 215 (D2): de una solicitud liberada por la organización, la cuidadora ve SOLO la categoría y la fecha.
     const rel = rows<{ applicationId: string; releasedAt: string; reasonCode: string; reasonLabel: string }>(
       await sql`SELECT * FROM public.app_network_cg_releases()`.execute(trx));
@@ -160,8 +161,16 @@ export function publishOffer(userId: string, organizationId: string, offerId: st
 
 export function resumeOffer(userId: string, organizationId: string, offerId: string): Promise<string> {
   // 215: la reanudación de una pausa voluntaria comprueba elegibilidad y límite, y la de 198 queda registrada igual.
-  if (NETWORK_N5C) return inOrg(userId, organizationId, async (trx) => (await sql<{ r: string }>`SELECT public.app_network_org_resume_v2(${offerId}::uuid) AS r`.execute(trx)).rows[0].r);
-  return inOrg(userId, organizationId, async (trx) => { await sql`SELECT public.app_network_org_resume(${offerId}::uuid)`.execute(trx); return "PUBLISHED"; });
+  return inOrg(userId, organizationId, async (trx) => {
+    if (NETWORK_N5C && await has215(trx, "public.app_network_org_resume_v2(uuid)"))
+      return (await sql<{ r: string }>`SELECT public.app_network_org_resume_v2(${offerId}::uuid) AS r`.execute(trx)).rows[0].r;
+    // Sin la 215: la reanudación de 198 de siempre (una pausa voluntaria no puede existir sin la 215).
+    await sql`SELECT public.app_network_org_resume(${offerId}::uuid)`.execute(trx); return "PUBLISHED";
+  });
+}
+/** ¿Está la función de la 215? (se comprueba sin abortar la transacción). */
+async function has215(trx: Parameters<Parameters<typeof withUserContext>[1]>[0], signature: string): Promise<boolean> {
+  return (await sql<{ ok: boolean }>`SELECT to_regprocedure(${signature}) IS NOT NULL AS ok`.execute(trx)).rows[0].ok;
 }
 // ----------------------------------------------------------------------------------------------- 215 · N5C
 /** 215 aplicada con este código: pausa voluntaria, liberación individual e historial de decisiones de la organización. */

@@ -115,12 +115,16 @@ BEGIN
   RETURN v;
 END $$;
 
--- Aviso a una cuidadora sin duplicar uno igual (mismo tipo y solicitud) que aún no ha leído.
+-- Aviso a una cuidadora sin duplicar: se omite solo si su aviso MÁS RECIENTE de esa solicitud es igual y no lo ha leído.
+-- (pausa → reanudación → pausa deja tres avisos y el último dice la verdad: «en pausa»).
 CREATE OR REPLACE FUNCTION public.app_network_notify_once(p_user uuid, p_type text, p_application uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE last record;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.notifications n WHERE n.user_id = p_user AND n.notification_type = p_type
-                AND n.related_entity_id = p_application AND n.read_at IS NULL) THEN
+  SELECT n.notification_type, n.read_at INTO last FROM public.notifications n
+   WHERE n.user_id = p_user AND n.related_entity_id = p_application AND n.notification_type LIKE 'NETWORK\_%'
+   ORDER BY n.created_at DESC, n.id DESC LIMIT 1;
+  IF FOUND AND last.notification_type = p_type AND last.read_at IS NULL THEN
     RETURN 0;
   END IF;
   PERFORM public.app_network_notify(p_user, NULL, p_type, 'network_application', p_application);
@@ -250,6 +254,8 @@ DECLARE o record; v_threshold integer;
 BEGIN
   SELECT * INTO o FROM public.network_offers WHERE id = NEW.offer_id FOR UPDATE;
   IF o.status <> 'PAUSED' OR o.paused_reason IS DISTINCT FROM 'ORGANIZATION' THEN RETURN NULL; END IF;
+  -- Como 198 (F1): una oferta ya vencida nunca se retiene solo por reportes (la tarea periódica la vence).
+  IF o.expires_at <= now() OR o.starts_at <= now() THEN RETURN NULL; END IF;
   SELECT report_pause_threshold INTO v_threshold FROM public.network_settings WHERE id = 1;
   IF (SELECT count(DISTINCT rp.reporter_user_id) FROM public.network_offer_reports rp
        WHERE rp.offer_id = NEW.offer_id AND rp.status = 'PENDING' AND rp.counts_for_pause) >= v_threshold THEN
@@ -263,6 +269,23 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER network_offer_reports_over_org_pause AFTER INSERT ON public.network_offer_reports
   FOR EACH ROW EXECUTE FUNCTION public.app_network_reports_over_org_pause();
+
+-- 7b. La pausa voluntaria sigue debajo de una retención de Central o por reportes -------------------------------------
+-- Si Central (o la retirada de reportes) libera una oferta que la organización había pausado y no reanudó, vuelve a quedar
+-- en pausa voluntaria, no publicada: solo la organización decide reanudarla. Se reconoce por su última decisión de
+-- pausa/reanudación (historial de solo adición). Cubre las dos vías de 198 (acción RESUME y reporte DISMISSED) sin tocarlas.
+CREATE OR REPLACE FUNCTION public.app_network_keep_org_pause()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF (SELECT d.action FROM public.network_org_decisions d WHERE d.offer_id = NEW.id AND d.action IN ('PAUSE', 'RESUME')
+       ORDER BY d.occurred_at DESC, d.id DESC LIMIT 1) = 'PAUSE' THEN
+    NEW.status := 'PAUSED'; NEW.paused_reason := 'ORGANIZATION'; NEW.paused_at := OLD.paused_at;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER network_offers_keep_org_pause BEFORE UPDATE OF status ON public.network_offers
+  FOR EACH ROW WHEN (OLD.status = 'PAUSED' AND OLD.paused_reason IN ('CENTRAL', 'REPORTS') AND NEW.status = 'PUBLISHED')
+  EXECUTE FUNCTION public.app_network_keep_org_pause();
 
 -- 8. Lecturas -------------------------------------------------------------------------------------------------------------
 -- Historial de una oferta para su organización.
@@ -417,7 +440,7 @@ DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
       'public.app_network_org_reason_label(text)', 'public.app_network_org_reason_allowed(text, text)', 'public.app_network_org_note(text, text, text)',
-      'public.app_network_notify_once(uuid, text, uuid)', 'public.app_network_org_rate_check(uuid)', 'public.app_network_reports_over_org_pause()',
+      'public.app_network_notify_once(uuid, text, uuid)', 'public.app_network_org_rate_check(uuid)', 'public.app_network_reports_over_org_pause()', 'public.app_network_keep_org_pause()',
       'public.app_network_audit_rows(uuid, uuid, text[], timestamptz)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM app_runtime', f);

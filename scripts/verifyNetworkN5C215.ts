@@ -162,7 +162,9 @@ async function main() {
   const accept = async (o: string, i: number) => { const app = await apply(o, i); await select(app);
     const r = await call("POST", `/me/network/applications/${app}/respond`, tCg[i], { accept: true, joinOrganization: true }); if (r.status !== 200) throw new Error(`accept ${dump(r.body)}`); return app; };
   const seatsTaken = async (o: string) => (await q<{ n: number }>(`SELECT app_network_seats_taken($1) n`, [o])).rows[0].n;
-  const release = (app: string, body: Json, t = tA, org = A) => call("POST", `/organizations/${org}/network/applications/${app}/release`, t, body);
+  // Liberar exige `confirm: true` en el cuerpo; el ayudante lo añade salvo que la prueba lo controle.
+  const release = (app: string, body: Json, t = tA, org = A) => call("POST", `/organizations/${org}/network/applications/${app}/release`, t,
+    body && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length > 0 && !("confirm" in body) ? { ...body, confirm: true } : body);
   const pause = (o: string, body: Json = { reasonCode: "REVISION_INTERNA" }, t = tA, org = A) => call("POST", `/organizations/${org}/network/offers/${o}/pause`, t, body);
   const resume = (o: string, t = tA, org = A) => call("POST", `/organizations/${org}/network/offers/${o}/resume`, t, {});
 
@@ -195,7 +197,12 @@ async function main() {
   const n0 = await orgDec();
   const bad = [await release(anaApp, {}), await release(anaApp, { reasonCode: "NO_EXISTE" }), await release(anaApp, { reasonCode: "REVISION_INTERNA" }),
     await release(anaApp, { reasonCode: "OTRO_ORG" }), await release(anaApp, { reasonCode: "TURNO_CUBIERTO", reasonNote: "Llamar al 787-555-0199 para coordinar" }),
-    await release(anaApp, { reasonCode: "TURNO_CUBIERTO", reasonNote: "Lo cubrió Zuleika del personal propio" })];
+    await release(anaApp, { reasonCode: "TURNO_CUBIERTO", reasonNote: "Lo cubrió Zuleika del personal propio" }),
+    await release(anaApp, { reasonCode: "TURNO_CUBIERTO", confirm: false }), await release(anaApp, { reasonCode: "TURNO_CUBIERTO", confirm: undefined as never }),
+    // Categoría de pausa (inválida para liberar): si la longitud pasa, el error es el de la categoría, no REASON_REQUIRED.
+    await release(anaApp, { reasonCode: "REVISION_INTERNA", reasonNote: "Nota de prueba ".padEnd(296, "x") + "😀😀😀😀", confirm: true })];
+  check("C1a2. Liberar exige la confirmación explícita en el cuerpo; la nota se mide en caracteres (300 con emoji pasa el límite de longitud)",
+    bad[6].status === 400 && bad[7].status === 400 && bad[8].body.error === "NETWORK_REASON_CODE_INVALID", [bad[6].body, bad[7].body, bad[8].status, bad[8].body]);
   check("C1a. Liberar exige categoría válida para liberar (una de pausa no sirve), nota en «Otro», y la nota sin contacto ni nombres: sin registro ni cambio",
     bad[0].status === 400 && bad[1].body.error === "NETWORK_REASON_CODE_INVALID" && bad[2].body.error === "NETWORK_REASON_CODE_INVALID"
       && bad[3].body.error === "REASON_REQUIRED" && bad[4].status === 422 && bad[4].body.category === "PHONE" && bad[5].body.category === "NAME"
@@ -293,13 +300,52 @@ async function main() {
     cP.status === 200 && afterC.paused_reason === "CENTRAL" && resC.status === 409 && afterR.paused_reason === "REPORTS" && resR.status === 409 && repEv === 1,
     [cP.body, afterC, resC.body, afterR, resR.body, repEv]);
 
+  // --- C4b · la pausa voluntaria sigue debajo de una retención (revisión independiente) -------------------------------
+  const oA = await publish(A, tA, { title: "Oferta pausada y retenida por Central" });
+  const aApp = await apply(oA, 4); await pause(oA);
+  const resumedFor = async () => Number((await q<{ n: string }>(`SELECT count(*) n FROM notifications WHERE related_entity_id = $1 AND notification_type = 'NETWORK_OFFER_RESUMED_BY_ORG'`, [aApp])).rows[0].n);
+  await call("POST", `/platform/network/offers/${oA}/action`, tC, { action: "PAUSE", reasonCode: "DATOS_CONTACTO" });
+  const relA = await call("POST", `/platform/network/offers/${oA}/action`, tC, { action: "RESUME", reasonCode: "REVISION_SIN_PROBLEMAS" });
+  const stA = await st(oA), nAfterCentral = await resumedFor();
+  const ownA = await resume(oA), nAfterOwn = await resumedFor();
+  const oB = await publish(A, tA, { title: "Oferta pausada que retienen los reportes" }); await pause(oB);
+  await q(`UPDATE network_settings SET report_pause_threshold = 1 WHERE id = 1`);
+  const cB = await caregiver("rb1", "rb1 Ficticia");
+  await call("POST", `/me/network/offers/${oB}/flags`, await login(cB.email), { reason: "OTHER" });
+  const heldB = await st(oB);
+  const repB = (await q<{ id: string }>(`SELECT id FROM network_offer_reports WHERE offer_id = $1`, [oB])).rows;
+  const disB = await call("POST", `/platform/network/flags/${repB[0].id}/review`, tC, { decision: "DISMISSED", reasonCode: "SIN_EVIDENCIA" });
+  const stB = await st(oB);
+  // Vencida mientras estaba en pausa (la tarea aún no pasó): un reporte no la retiene (como F1 de 198).
+  const oE = await publish(A, tA, { title: "Oferta pausada que ya venció" }); await pause(oE);
+  await q(`ALTER TABLE network_offers DISABLE TRIGGER USER`).catch(() => undefined);
+  await q(`UPDATE network_offers SET expires_at = now() - interval '1 minute', published_at = now() - interval '2 days' WHERE id = $1`, [oE]);
+  await q(`ALTER TABLE network_offers ENABLE TRIGGER USER`).catch(() => undefined);
+  const cE = await caregiver("re1", "re1 Ficticia");
+  await call("POST", `/me/network/offers/${oE}/flags`, await login(cE.email), { reason: "OTHER" });
+  const stE = await st(oE);
+  await q(`UPDATE network_settings SET report_pause_threshold = 3 WHERE id = 1`);
+  check("C4b. Al levantar Central su retención, o al descartar los reportes, la oferta vuelve a la pausa de la organización (no se publica sola ni avisa «reanudada»); la organización la reanuda después; una vencida no se retiene por reportes",
+    relA.status === 200 && stA.status === "PAUSED" && stA.paused_reason === "ORGANIZATION" && ownA.status === 200 && (await st(oA)).status === "PUBLISHED"
+      && heldB.paused_reason === "REPORTS" && disB.status === 200 && stB.status === "PAUSED" && stB.paused_reason === "ORGANIZATION"
+      && stE.paused_reason === "ORGANIZATION" && nAfterCentral === 0 && nAfterOwn === 1,
+    [relA.body, stA, nAfterCentral, ownA.body, nAfterOwn, heldB, disB.body, stB, stE]);
+
   // --- C5 · reanudación --------------------------------------------------------------------------------------------------
   const rs1 = await resume(o3);
   check("C5a. Reanudar la pausa voluntaria: publicada y avisa a las afectadas una vez", rs1.status === 200 && rs1.body.status === "PUBLISHED" && (await st(o3)).status === "PUBLISHED"
     && (await notifs(cgs[1].id, "NETWORK_OFFER_RESUMED_BY_ORG")) === 1, rs1.body);
-  await pause(o3); await resume(o3);
-  check("C5b. Pausar y reanudar otra vez no duplica avisos que la cuidadora aún no leyó",
-    (await notifs(cgs[1].id, "NETWORK_OFFER_PAUSED_BY_ORG")) === 1 && (await notifs(cgs[1].id, "NETWORK_OFFER_RESUMED_BY_ORG")) === 1, [await notifs(cgs[1].id, "NETWORK_OFFER_PAUSED_BY_ORG")]);
+  const o3App = accApp;
+  // Interna (sin permiso para app_runtime): se llama como administración de la base de pruebas.
+  const dup = (await q<{ n: number }>(`SELECT public.app_network_notify_once($1, 'NETWORK_OFFER_RESUMED_BY_ORG', $2) n`, [cgs[1].id, o3App])).rows[0].n;
+  await pause(o3);
+  const lastAfterPause = (await q<{ t: string }>(`SELECT notification_type t FROM notifications WHERE user_id = $1 AND related_entity_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1`, [cgs[1].id, o3App])).rows[0].t;
+  await resume(o3);
+  const lastAfterResume = (await q<{ t: string }>(`SELECT notification_type t FROM notifications WHERE user_id = $1 AND related_entity_id = $2 ORDER BY created_at DESC, id DESC LIMIT 1`, [cgs[1].id, o3App])).rows[0].t;
+  check("C5b. Avisos sin duplicar: el mismo aviso sin leer no se repite; tras pausa → reanudación → pausa, el aviso más reciente dice el estado real",
+    String(dup) === "0" && lastAfterPause === "NETWORK_OFFER_PAUSED_BY_ORG" && lastAfterResume === "NETWORK_OFFER_RESUMED_BY_ORG"
+      && (await notifs(cgs[1].id, "NETWORK_OFFER_PAUSED_BY_ORG")) === 2 && (await notifs(cgs[1].id, "NETWORK_OFFER_RESUMED_BY_ORG")) === 2,
+    [dup, lastAfterPause, lastAfterResume]);
   // Identidad, límite, vencida y umbral.
   const o6 = await publish(A, tA, { title: "Oferta para reanudar con condiciones" }); await pause(o6);
   await call("POST", `/platform/organizations/${A}/network-identity/revoke`, tC, { reason: "Revocación de prueba para reanudar" });
@@ -375,6 +421,9 @@ async function main() {
   const refuse = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");
   const refuse214 = await err(() => q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"))); await q("ROLLBACK");
   await q(`UPDATE network_offers SET status = 'PUBLISHED', paused_reason = NULL, paused_at = NULL WHERE paused_reason = 'ORGANIZATION'`);
+  // Quedan retenciones de Central / por reportes con una pausa voluntaria debajo (C4): también impiden revertir.
+  const refuseUnder = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");
+  for (const o of [o3b, o4]) await call("POST", `/platform/network/offers/${o}/action`, tC, { action: "CLOSE", reasonCode: "DATOS_CONTACTO" });
   const s1b = await snap();
   await q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"));
   const s2 = await snap();
@@ -382,16 +431,24 @@ async function main() {
   const m214 = readFileSync(join(process.cwd(), "migrations", "214_network_avisos_paginacion.sql"), "utf8");
   const bodyOf = (src: string, head: string) => { const a = src.indexOf(head); return src.slice(src.indexOf("AS $$", a) + 5, src.indexOf("END $$;", a) + 3).trim(); };
   const pros = async (sig: string) => (await q<{ s: string }>(`SELECT prosrc s FROM pg_proc WHERE oid = $1::regprocedure`, [sig])).rows[0].s.trim();
-  const gone = (await q<{ n: string }>(`SELECT count(*) n FROM pg_proc WHERE proname IN ('app_network_org_release','app_network_org_pause','app_network_org_resume_v2','app_network_cg_releases','app_network_reports_over_org_pause')`)).rows[0].n;
+  const gone = (await q<{ n: string }>(`SELECT count(*) n FROM pg_proc WHERE proname IN ('app_network_org_release','app_network_org_pause','app_network_org_resume_v2','app_network_cg_releases','app_network_reports_over_org_pause','app_network_keep_org_pause')`)).rows[0].n;
   const con2 = (await q<{ d: string }>(`SELECT pg_get_constraintdef(oid) d FROM pg_constraint WHERE conname = 'network_offers_paused_reason_check'`)).rows[0].d;
   const prot = await err(() => q(`DELETE FROM network_org_decisions WHERE id = (SELECT min(id) FROM network_org_decisions)`));
   const resumeOld = await call("POST", `${ORGB}/offers/${o10}/pause`, tA, { reasonCode: "REVISION_INTERNA" });
+  // Sin la 215, lo que ya existía sigue funcionando con este código: la lista de la cuidadora y la reanudación de 198.
+  const cgListOld = await call("GET", "/me/network/applications", tCg[1]);
+  const oOld = await publish(A, tA, { title: "Oferta sin 215 pausada por identidad" });
+  await call("POST", `/platform/organizations/${A}/network-identity/revoke`, tC, { reason: "Revocación de prueba sin la 215" });
+  await call("POST", `/platform/organizations/${A}/network-identity`, tC, { evidence });
+  const resOld = await resume(oOld);
+  await resume(o10);   // la revocación de prueba también pausó esta (IDENTITY); 198 la reanuda
   check("C8a. Reversión de la 215: se niega con ofertas en pausa voluntaria (y la 214 se niega antes que la 215); después quita lo nuevo, restaura la restricción y el texto exacto de 212 y 214, y conserva el historial protegido",
-    refuse.includes("offers paused by their organization") && refuse214.includes("revert 215") && gone === "0" && !con2.includes("ORGANIZATION")
+    refuse.includes("offers paused by their organization") && refuseUnder.includes("voluntary pause underneath") && refuse214.includes("revert 215")
+      && cgListOld.status === 200 && resOld.status === 200 && resOld.body.status === "PUBLISHED" && gone === "0" && !con2.includes("ORGANIZATION")
       && (await pros("public.app_platform_network_offer_action_v2(uuid,text,text)")) === bodyOf(m212, "CREATE OR REPLACE FUNCTION public.app_platform_network_offer_action_v2(")
       && (await pros("public.app_network_audit_rows(uuid,uuid,text[],timestamptz)")) === bodyOf(m214, "CREATE OR REPLACE FUNCTION public.app_network_audit_rows(")
       && s2.d === s1b.d && s2.o === s1b.o && prot.includes("NETWORK_AUDIT_APPEND_ONLY") && resumeOld.status >= 500,
-    [refuse, refuse214, gone, con2, prot, resumeOld.status]);
+    [refuse, refuseUnder, refuse214, gone, con2, prot, resumeOld.status, cgListOld.status, resOld.body]);
   errors500.splice(0);   // la ruta nueva sin su función tras revertir es esperable (el código se vuelve a N5B junto con la reversión)
   { const m = new pg.Client({ connectionString: adminUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }

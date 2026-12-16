@@ -185,16 +185,20 @@ router.post(`${ORG}/offers/:offerId/resume`, requireAuth, enabled, route("networ
 // 215 (N5C): pausa voluntaria (solo una oferta publicada y sin selecciones vigentes), liberación e historial.
 const orgReasonSchema = z.object({ reasonCode: z.string().regex(/^[A-Z_]{3,40}$/), reasonNote: z.string().max(1000).optional() }).strict();
 const orgNote = (n: string | undefined) => (n === undefined || n.trim() === "" ? null : n.trim());
+// Longitud en caracteres (puntos de código), como char_length en la base y el contador del navegador.
+const noteTooLong = (n: string | null) => n !== null && [...n].length > 300;
+// Liberar exige además la confirmación explícita en el cuerpo (no solo en la interfaz).
+const releaseSchema = orgReasonSchema.extend({ confirm: z.literal(true) }).strict();
 router.post(`${ORG}/offers/:offerId/pause`, requireAuth, enabled, route("network-org-offer-pause", async (req, res) => {
   const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
   const b = orgReasonSchema.safeParse(req.body); if (!b.success) return bad(res);
-  const note = orgNote(b.data.reasonNote); if (note !== null && note.length > 300) return bad(res, "REASON_REQUIRED");
+  const note = orgNote(b.data.reasonNote); if (noteTooLong(note)) return bad(res, "REASON_REQUIRED");
   res.json({ status: await svc.pauseOffer(req.auth!.userId, p[0], p[1], b.data.reasonCode, note), pausedReason: "ORGANIZATION" });
 }));
 router.post(`${ORG}/applications/:applicationId/release`, requireAuth, enabled, route("network-org-release", async (req, res) => {
   const p = ids(req, "organizationId", "applicationId"); if (!p) return bad(res, "INVALID_ID");
-  const b = orgReasonSchema.safeParse(req.body); if (!b.success) return bad(res);
-  const note = orgNote(b.data.reasonNote); if (note !== null && note.length > 300) return bad(res, "REASON_REQUIRED");
+  const b = releaseSchema.safeParse(req.body); if (!b.success) return bad(res);
+  const note = orgNote(b.data.reasonNote); if (noteTooLong(note)) return bad(res, "REASON_REQUIRED");
   res.json({ status: await svc.releaseApplication(req.auth!.userId, p[0], p[1], b.data.reasonCode, note) });
 }));
 router.get(`${ORG}/offers/:offerId/decisions`, requireAuth, enabled, route("network-org-decisions", async (req, res) => {

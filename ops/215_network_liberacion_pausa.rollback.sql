@@ -1,6 +1,7 @@
 -- Reversión ordinaria de la 215 (N5C): vuelve exactamente al estado de N5B (212 + 213 + 214).
 -- Conserva el historial de decisiones de las organizaciones (tabla y su protección) y toda la evidencia anterior.
--- Se NIEGA mientras quede alguna oferta en pausa voluntaria (ORGANIZATION): la restricción de 198 no la admitiría.
+-- Se NIEGA mientras quede alguna oferta en pausa voluntaria (ORGANIZATION), visible o debajo de una retención de Central
+-- o por reportes: la restricción de 198 no la admitiría, o se publicaría sola al liberar la retención.
 -- IMPORTANTE (después de una apertura con usuarios reales): antes de revertir hay que SUSPENDER las operaciones afectadas
 -- (liberar, pausar y reanudar en el portal de las organizaciones; acciones de Central) y volver el código a N5B.
 BEGIN;
@@ -12,8 +13,16 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.network_offers WHERE paused_reason = 'ORGANIZATION') THEN
     RAISE EXCEPTION '215 rollback: offers paused by their organization exist; resolve them first';
   END IF;
+  -- Una retención de Central o por reportes con una pausa voluntaria debajo: sin la 215, al liberarla se publicaría.
+  IF EXISTS (SELECT 1 FROM public.network_offers o WHERE o.status = 'PAUSED' AND o.paused_reason IN ('CENTRAL', 'REPORTS')
+              AND (SELECT d.action FROM public.network_org_decisions d WHERE d.offer_id = o.id AND d.action IN ('PAUSE', 'RESUME')
+                    ORDER BY d.occurred_at DESC, d.id DESC LIMIT 1) = 'PAUSE') THEN
+    RAISE EXCEPTION '215 rollback: held offers with a voluntary pause underneath exist; resolve them first';
+  END IF;
 END $$;
 DROP TRIGGER IF EXISTS network_offer_reports_over_org_pause ON public.network_offer_reports;
+DROP TRIGGER IF EXISTS network_offers_keep_org_pause ON public.network_offers;
+DROP FUNCTION IF EXISTS public.app_network_keep_org_pause();
 DROP FUNCTION IF EXISTS public.app_network_reports_over_org_pause();
 DROP FUNCTION IF EXISTS public.app_network_cg_releases();
 DROP FUNCTION IF EXISTS public.app_network_org_decisions(uuid);
