@@ -1,5 +1,5 @@
 /**
- * Auditoría A · correcciones propuestas al PR #357 (3B-P). Pruebas de las correcciones M1, M2, M3, M4, L1, L2, L7, L11.
+ * Auditoría A · correcciones propuestas al PR #357 (3B-P). Pruebas de las correcciones M1, M2, M3, M4, L1, L2, L7, L11 y, tras la revisión de B, B-R1, B-R1b y C-B5.
  * Base de datos desechable y datos ficticios (.invalid); nada sale de la máquina.
  *
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superusuario>@<local>/<base nueva> npx tsx scripts/verifyPr357Corrections.ts
@@ -129,6 +129,90 @@ async function main() {
   await q(`INSERT INTO platform_admins (user_id) VALUES ($1)`, [m1.userId]);
   const keptAnchored = (await keys(m1.userId)).filter((k) => k.status === "active" && k.anchored).length;
   check("C-M1f a later promotion (platform admin) keeps the anchored keys", keptAnchored === 2, `anchoredActive=${keptAnchored}`);
+
+  // ------------------------------------------------------------------ B-R1 / B-R1b (auditoría B): sessions and codes at promotion
+  const { normalizeRecoveryCode } = await import("../src/modules/auth/mfa.service.js");
+  const { createHash } = await import("node:crypto");
+  const rcHash = (c: string) => createHash("sha256").update(`etnara-mfa-recovery:${normalizeRecoveryCode(c)}`).digest("hex");
+  const verifiedSession = async (userId: string) => (await q<{ id: string }>(
+    `INSERT INTO sessions (user_id, token_hash, expires_at, mfa_verified_at) VALUES ($1, $2, now() + interval '1 day', now()) RETURNING id`,
+    [userId, randomBytes(32).toString("hex")])).rows[0].id;
+  const sessionState = async (id: string) => (await q<{ open: boolean; verified: boolean }>(
+    `SELECT revoked_at IS NULL AS open, mfa_verified_at IS NOT NULL AS verified FROM sessions WHERE id = $1`, [id])).rows[0];
+  const codesOf = async (userId: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM mfa_recovery_codes WHERE user_id = $1`, [userId])).rows[0].n;
+  const withRole = async (userId: string, code: string, opts: { revoked?: boolean } = {}) => {
+    const m = (await q<{ id: string }>(`INSERT INTO organization_memberships (user_id, organization_id, status, revoked_at) VALUES ($1, $2, 'active', $3) RETURNING id`,
+      [userId, orgId, opts.revoked ? new Date() : null])).rows[0].id;
+    const ur = (await q<{ id: string }>(`INSERT INTO user_roles (organization_membership_id, organization_id, role_id) SELECT $1, $2, id FROM roles WHERE code = $3 RETURNING id`, [m, orgId, code])).rows[0].id;
+    return { membershipId: m, userRoleId: ur };
+  };
+
+  // B-R1: an account in the pilot (not privileged) registers a key, signs in with it (verified session) and gets
+  // recovery codes; then it is promoted.
+  const br1 = await person("br1");
+  const rr1 = await withRole(br1.userId, "WORKER");
+  const kr1 = await register(br1.userId);
+  const s1 = await verifiedSession(br1.userId);
+  const code1 = `${randomBytes(5).toString("hex")}-${randomBytes(5).toString("hex")}`;
+  await q(`INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)`, [br1.userId, rcHash(code1)]);
+  await q(`INSERT INTO user_roles (organization_membership_id, organization_id, role_id) SELECT $1, $2, id FROM roles WHERE code = 'ORGANIZATION_ADMIN'`, [rr1.membershipId, orgId]);
+  const st1 = await sessionState(s1);
+  const k1 = (await keys(br1.userId))[0];
+  check("C-BR1a promotion: the unanchored key is revoked, the session it verified stays open but is no longer verified (step-up required with MFA on)",
+    kr1.ok && k1?.status === "revoked" && st1.open && !st1.verified, `key=${k1?.status}/${k1?.revoked_reason} session open=${st1.open} verified=${st1.verified}`);
+  const left1 = await codesOf(br1.userId);
+  check("C-BR1b promotion: the recovery codes issued with that key are deleted (no other factor on the account)", left1 === 0, `codes=${left1}`);
+
+  // The step-up itself: a privileged account without an anchored key or TOTP cannot lift the session with a recovery code.
+  const { stepUpVerify } = await import("../src/modules/auth/passkey.service.js");
+  await q(`INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [br1.userId, rcHash(code1)]); // slipped in by other means
+  const su1 = await stepUpVerify(br1.userId, s1, { recoveryCode: code1 }).then(() => "verified", (e) => (e as Error).name);
+  const st1b = await sessionState(s1);
+  const nonPriv = await person("np");
+  const sNp = await verifiedSession(nonPriv.userId);
+  await q(`UPDATE sessions SET mfa_verified_at = NULL WHERE id = $1`, [sNp]);
+  const codeNp = `${randomBytes(5).toString("hex")}-${randomBytes(5).toString("hex")}`;
+  await q(`INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)`, [nonPriv.userId, rcHash(codeNp)]);
+  const suNp = await stepUpVerify(nonPriv.userId, sNp, { recoveryCode: codeNp }).then(() => "verified", (e) => (e as Error).name);
+  check("C-BR1c a privileged account without an anchored key or TOTP cannot step up with a recovery code; a non-privileged one still can",
+    su1 !== "verified" && !st1b.verified && suNp === "verified", `privileged=${su1} verified=${st1b.verified} | non-privileged=${suNp}`);
+
+  // B-R1b: promotions that the first version of the trigger missed.
+  const br2 = await person("br2");
+  const r2 = await withRole(br2.userId, "WORKER");
+  await register(br2.userId);
+  const s2 = await verifiedSession(br2.userId);
+  await q(`UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE code = 'ORGANIZATION_ADMIN') WHERE id = $1`, [r2.userRoleId]);
+  const k2 = (await keys(br2.userId))[0];
+  const st2 = await sessionState(s2);
+  check("C-BR1d promotion by changing the role of an existing row (UPDATE user_roles.role_id) also revokes the key and un-verifies the session",
+    k2?.status === "revoked" && k2?.revoked_reason === "privilege_unanchored" && !st2.verified, `key=${k2?.status}/${k2?.revoked_reason} verified=${st2.verified}`);
+  const br3 = await person("br3");
+  const r3 = await withRole(br3.userId, "ORGANIZATION_ADMIN", { revoked: true });
+  const pol3 = await policy(br3.userId);
+  await register(br3.userId);
+  const s3 = await verifiedSession(br3.userId);
+  await q(`UPDATE organization_memberships SET revoked_at = NULL WHERE id = $1`, [r3.membershipId]);
+  const k3 = (await keys(br3.userId))[0];
+  const st3 = await sessionState(s3);
+  check("C-BR1e reactivating an admin membership by clearing only revoked_at also revokes the key and un-verifies the session",
+    pol3?.privileged === false && k3?.status === "revoked" && !st3.verified, `before privileged=${pol3?.privileged} key=${k3?.status}/${k3?.revoked_reason} verified=${st3.verified}`);
+  const s4 = await verifiedSession(m1.userId);
+  await q(`INSERT INTO user_roles (organization_membership_id, organization_id, role_id)
+           SELECT om.id, om.organization_id, r.id FROM organization_memberships om, roles r WHERE om.user_id = $1 AND r.code = 'SUPERVISOR' LIMIT 1`, [m1.userId]);
+  const st4 = await sessionState(s4);
+  check("C-BR1f an account whose keys are all anchored keeps its verified sessions when it gets another role", st4.open && st4.verified, `open=${st4.open} verified=${st4.verified}`);
+
+  // C-B5: a password reset revokes the recognized devices of the account.
+  const { confirmPasswordReset } = await import("../src/modules/auth/auth.service.js");
+  const { hashToken } = await import("../src/security/sessionToken.js");
+  const b5 = await person("b5");
+  await q(`INSERT INTO trusted_devices (user_id, token_hash) VALUES ($1, $2), ($1, $3)`, [b5.userId, randomBytes(32).toString("hex"), randomBytes(32).toString("hex")]);
+  const rawReset = randomBytes(32).toString("base64url");
+  await q(`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, now() + interval '30 minutes')`, [b5.userId, hashToken(rawReset)]);
+  const reset = await confirmPasswordReset(rawReset, `Lab-${randomBytes(12).toString("hex")}`).then(() => "ok", (e) => (e as Error).name);
+  const live = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM trusted_devices WHERE user_id = $1 AND revoked_at IS NULL`, [b5.userId])).rows[0].n;
+  check("C-B5 confirming a password reset revokes every recognized device of the account (they stop skipping the per-account limit)", reset === "ok" && live === 0, `reset=${reset} live devices=${live}`);
 
   // ------------------------------------------------------------------ L1: demo flag
   const ins = await asRuntime(m1.userId, `INSERT INTO organizations (name, organization_type, status, is_demo) VALUES ('x', 'HOME_CARE_AGENCY', 'active', true)`);
