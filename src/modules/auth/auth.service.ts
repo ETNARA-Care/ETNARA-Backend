@@ -205,7 +205,7 @@ export { hashPassword };
 export type PasswordResetRejectReason =
   | "TOKEN_UNKNOWN"        // no such token (mistyped or altered link)
   | "TOKEN_ALREADY_USED"   // the link was used before
-  | "TOKEN_SUPERSEDED"     // a newer link was requested (or a newer one completed the reset)
+  | "TOKEN_SUPERSEDED"     // a newer link was requested (or a newer one completed the reset) — INFERRED, see rejectReason
   | "TOKEN_EXPIRED"        // past its 30 minutes
   | "ACCOUNT_INACTIVE";    // the account is no longer active
 
@@ -316,8 +316,12 @@ async function rejectReason(trx: Parameters<Parameters<typeof withPasswordResetL
   `.execute(trx)).rows[0];
   if (!row) return "TOKEN_UNKNOWN";
   if (row.used) {
-    // Superseded: a newer link was requested BEFORE this one stopped working. A link spent by a completed reset was
-    // the newest one at that moment, so it reads as already used. Timestamps compared in SQL (microseconds).
+    // TOKEN_ALREADY_USED vs TOKEN_SUPERSEDED is an INFERENCE from timestamps, not a persisted reason: the table only
+    // stores used_at, which is set both when a link is spent and when a newer request (or a completed reset) retires
+    // it. Rule: if another link of the account was created after this one and no later than the moment this one
+    // stopped working, it was superseded; otherwise it was spent (a spent link was the newest at that moment).
+    // Timestamps are compared in SQL (microseconds). Recording the reason explicitly would need a column (migration),
+    // out of the O-3B3-1 scope.
     await sql`SELECT set_config('app.current_user_id', ${row.user_id}, true)`.execute(trx);
     const newer = await sql<{ superseded: boolean }>`
       SELECT EXISTS (

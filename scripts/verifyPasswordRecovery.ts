@@ -189,6 +189,34 @@ async function main() {
     check("P13 (O-3B3-1) a completed reset logs \"Password reset completed\" with the number of sessions closed only, at info level",
       /^info: Password reset completed \{"sessionsRevoked":1\}$/.test(completed), completed.replace(/\d+/g, "n"));
 
+    // O-3B3-1 (GPT, 16-dic): ACCOUNT_INACTIVE and PAYLOAD_FORMAT.
+    const inactive = await person("inactive", ["WORKER"]);
+    const beforeInactive = mails.filter((m) => m.to === inactive.email).length;
+    await call("POST", "/auth/password-reset/request", "", { email: inactive.email });
+    const inactiveLink = linkToken((await waitMail(inactive.email, beforeInactive + 1))[beforeInactive]?.html ?? "")!;
+    await q(`UPDATE users SET status = 'disabled' WHERE id = $1`, [inactive.userId]);
+    mark = logged.length;
+    const inactiveTry = await call("POST", "/auth/password-reset/confirm", "", { token: inactiveLink, password: `Inactiva-${randomBytes(8).toString("hex")}` });
+    reasons.inactive = await reasonOf(mark);
+    const inactiveRow = (await q<{ unused: boolean; same: boolean }>(`SELECT (SELECT used_at IS NULL FROM password_reset_tokens WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1) AS unused,
+      (SELECT password_hash = $2 FROM users WHERE id = $1) AS same`, [inactive.userId, hash])).rows[0];
+    mark = logged.length;
+    const notObject = await call("POST", "/auth/password-reset/confirm", "", [] as unknown as Json);
+    reasons.notObject = await reasonOf(mark);
+    check("P16 (O-3B3-1) an account disabled after asking: generic 400, code ACCOUNT_INACTIVE, password unchanged and nothing spent (the whole change rolls back); a body that is not an object: generic 400, code PAYLOAD_FORMAT",
+      inactiveTry.status === 400 && inactiveTry.body.error === "INVALID_OR_EXPIRED_RESET_TOKEN" && reasons.inactive === "ACCOUNT_INACTIVE" && inactiveRow.unused && inactiveRow.same
+        && notObject.status === 400 && notObject.body.error === "INVALID_PAYLOAD" && reasons.notObject === "PAYLOAD_FORMAT",
+      `inactive=${inactiveTry.status}/${reasons.inactive} unspent=${inactiveRow.unused} unchanged=${inactiveRow.same}; notObject=${notObject.status}/${reasons.notObject}`);
+    // The application ran every query above as app_runtime (DATABASE_URL); these are the grants and policies it used.
+    const grants = (await q<{ p: string }>(`SELECT string_agg(privilege_type, ',' ORDER BY privilege_type) AS p FROM information_schema.role_table_grants
+      WHERE grantee = 'app_runtime' AND table_name = 'password_reset_tokens'`)).rows[0].p;
+    const policies = (await q<{ p: string }>(`SELECT string_agg(policyname || ':' || cmd, ',' ORDER BY policyname) AS p FROM pg_policies WHERE tablename = 'password_reset_tokens'`)).rows[0].p;
+    const rls = (await q<{ on: boolean; forced: boolean }>(`SELECT relrowsecurity AS on, relforcerowsecurity AS forced FROM pg_class WHERE relname = 'password_reset_tokens'`)).rows[0];
+    check("P17 (O-3B3-1) app_runtime reads the reasons with the permissions it already had: SELECT on password_reset_tokens through the by-hash and own-account RLS policies (no new grant, RLS on); every code above came from the app running as app_runtime",
+      /SELECT/.test(grants) && !/DELETE|TRUNCATE/.test(grants) && /password_reset_tokens_hash_lookup:SELECT/.test(policies) && /password_reset_tokens_user_manage:ALL/.test(policies) && rls.on
+        && new URL(process.env.DATABASE_URL!).username === "app_runtime",
+      `grants=${grants} policies=${policies} rls=${rls.on}/${rls.forced}`);
+
     clientIp = "198.51.100.4";
     // ------------------------------------------------------------ every portal
     const portals: string[] = [];
@@ -227,6 +255,9 @@ async function main() {
     const passwords = [password, newPassword];
     const pwLeak = logged.some((l) => passwords.some((x) => l.includes(x)) || /token=|reset-password\?/.test(l));
     check("P15 no log line contains a password or a reset link", !pwLeak, `${logged.length} log lines`);
+    const ids = [admin, sup, cg, fam, disabled, floodUser, inactive].map((p) => p.userId).concat(orgId);
+    const idLeak = logged.filter((l) => ids.some((id) => l.includes(id)) || /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(l));
+    check("P18 (O-3B3-1) no log line contains an account, user or organization identifier (no UUID at all)", idLeak.length === 0, `${logged.length} log lines, ${idLeak.length} with an id`);
   } finally {
     server.close();
     await pool.end().catch(() => undefined);
