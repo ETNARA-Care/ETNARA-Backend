@@ -35,6 +35,9 @@
   del lanzamiento comercial debe pasar la prueba positiva completa de recuperación con una cuenta demo: E1b, E1c(a),
   E1d, E1e y el panel de Resend. Antes hace falta O-3B3-1: registrar el motivo de los 400 del `confirm`.
   REC-PASO2-1 sigue abierto.
+- **Parches del Auditor A pendientes (16-dic, 12:46 AST):** GPT verificó el commit a39a2ec y confirmó que **M1, M3 y
+  M5** aún no están incorporados. Se incorporan coordinados con DUET **después del dictamen de B**. Los demás hallazgos
+  de GPT siguen abiertos hasta demostrar su resolución.
 - **Pendiente:** revisión de GPT y DUET; designar aprobadores y segunda persona de recuperación; clasificar cuentas y
   organizaciones demo (las existentes no pueden pasar a demo con la regla actual: requiere un procedimiento de
   superusuario aparte); `ACTIVATION_BASE_URL` y 3B-3 a la espera de Rafa. B-004 y REC-PASO2-1 siguen abiertos.
