@@ -345,6 +345,13 @@ export async function confirmPasswordReset(rawToken: string, newPassword: string
       WHERE user_id = ${userId} AND revoked_at IS NULL
     `.execute(trx);
 
+    // Corrección C-B5 (auditorías A y B): un dispositivo reconocido antes del cambio de contraseña deja de saltarse
+    // el límite por cuenta; quien siga siendo la dueña lo vuelve a obtener al entrar con la contraseña nueva.
+    await sql`
+      UPDATE trusted_devices SET revoked_at = now()
+      WHERE user_id = ${userId} AND revoked_at IS NULL
+    `.execute(trx);
+
     await sql`
       UPDATE password_reset_tokens SET used_at = now()
       WHERE user_id = ${userId} AND used_at IS NULL

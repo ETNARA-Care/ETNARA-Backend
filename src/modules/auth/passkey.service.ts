@@ -133,6 +133,21 @@ async function keysOf(trx: Trx, userId: string, statuses: string[]): Promise<Cre
   return r.rows;
 }
 
+/**
+ * Corrección B-R1b (auditoría B): keys that may prove the second factor (login step and step-up). For a privileged
+ * account only an anchored key counts, the same rule as app_mfa_session_policy, even if a promotion did not fire the
+ * trigger that revokes the others.
+ */
+async function authKeysOf(trx: Trx, userId: string): Promise<CredRow[]> {
+  const r = await sql<CredRow>`
+    SELECT c.id, c.credential_id, c.public_key, c.sign_count::text AS sign_count, c.transports, c.backup_eligible, c.status
+    FROM webauthn_credentials c
+    WHERE c.user_id = ${userId} AND c.status = 'active'
+      AND (c.anchored OR NOT (SELECT p.privileged FROM app_mfa_session_policy(${userId}::uuid) p))
+  `.execute(trx);
+  return r.rows;
+}
+
 function descriptors(keys: CredRow[]) {
   return keys.map((k) => ({ id: k.credential_id, transports: k.transports as never }));
 }
@@ -163,7 +178,8 @@ async function verifyAssertion(trx: Trx, userId: string, response: Authenticatio
   const { rpID, origin } = config();
   const challenge = await consumeChallenge(trx, userId, purpose, response?.response?.clientDataJSON, bind);
   if (!challenge) return badChallenge();
-  const key = (await keysOf(trx, userId, statuses)).find((k) => k.credential_id === response.id);
+  const candidates = statuses.length === 1 && statuses[0] === "active" ? await authKeysOf(trx, userId) : await keysOf(trx, userId, statuses);
+  const key = candidates.find((k) => k.credential_id === response.id);
   if (!key) return badProof();
   const credential = { id: key.credential_id, publicKey: Uint8Array.from(key.public_key), counter: Number(key.sign_count), transports: key.transports as never };
   const args = { response, expectedChallenge: challenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true };
@@ -209,7 +225,7 @@ export async function loginOptions(rawToken: string): Promise<PublicKeyCredentia
   const challenge = await m.resolveChallenge(rawToken, "verify");
   return withUserContext(challenge.user_id, async (trx) => {
     if (!(await m.userStillActive(trx, challenge.user_id))) throw new MfaChallengeInvalidError();
-    const keys = await keysOf(trx, challenge.user_id, ["active"]);
+    const keys = await authKeysOf(trx, challenge.user_id);
     if (!keys.length) throw new MfaChallengeInvalidError();
     return authOptions(trx, challenge.user_id, keys, "authenticate", { mfaChallengeId: challenge.id }, MFA_CHALLENGE_TTL_MINUTES);
   });
@@ -329,10 +345,23 @@ async function verifyRegistration(trx: Trx, userId: string, response: Registrati
 export async function stepUpOptions(userId: string, sessionId: string): Promise<PublicKeyCredentialRequestOptionsJSON> {
   config();
   return withUserContext(userId, async (trx) => {
-    const keys = await keysOf(trx, userId, ["active"]);
+    const keys = await authKeysOf(trx, userId);
     if (!keys.length) throw new MfaStateError("MFA_NOT_ENABLED");
     return authOptions(trx, userId, keys, "stepup", { sessionId }, MFA_CHALLENGE_TTL_MINUTES);
   });
+}
+
+/**
+ * Corrección B-R1b: a privileged account steps up with a recovery code only if it has a second factor that counts for
+ * it (an anchored key or the TOTP app). Codes issued with a key that was never approved do not lift privileges.
+ */
+async function recoveryMayStepUp(trx: Trx, userId: string): Promise<boolean> {
+  const r = await sql<{ ok: boolean }>`
+    SELECT (NOT p.privileged OR p.has_active_key
+            OR EXISTS (SELECT 1 FROM user_mfa u WHERE u.user_id = ${userId} AND u.enabled_at IS NOT NULL)) AS ok
+    FROM app_mfa_session_policy(${userId}::uuid) p
+  `.execute(trx);
+  return r.rows[0]?.ok === true;
 }
 
 export async function stepUpVerify(userId: string, sessionId: string, proof: { response: AuthenticationResponseJSON } | { recoveryCode: string }): Promise<void> {
@@ -347,6 +376,8 @@ export async function stepUpVerify(userId: string, sessionId: string, proof: { r
       const checked = await verifyAssertion(trx, userId, proof.response, "stepup", { sessionId }, ["active"]);
       ok = checked.ok;
       if (!checked.ok) failure = checked.error;
+    } else if (!(await recoveryMayStepUp(trx, userId))) {
+      ok = false;
     } else {
       const used = await sql<{ id: string }>`
         UPDATE mfa_recovery_codes SET used_at = now()
