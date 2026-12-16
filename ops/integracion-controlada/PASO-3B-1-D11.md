@@ -172,3 +172,25 @@ SELECT count(*) AS filas, count(*) FILTER (WHERE enabled_at IS NOT NULL) AS acti
 - **Base de datos:** PITR activo; 7 respaldos; 2 de 500 conexiones; sin bloqueos.
 - **Resultado:** **3B-1 desplegado sin incidencias.** Solo falta la confirmación manual de inicio de sesión y
   recuperación de contraseña. B-004 y REC-PASO2-1 siguen abiertos.
+
+## 9. Confirmación manual y cierre (15-dic-2026)
+
+Rafa hizo las dos pruebas en producción. Los registros de Railway (solo lectura) las confirman, con todas las horas en
+UTC del 16-dic:
+
+| Hora (UTC) | Petición | Resultado |
+|---|---|---|
+| 00:32:17.419 | `POST /auth/login` | **200**, sesión directa sin reto de segundo factor (le siguen `GET /me` 200 y `GET /me/notifications` 200) |
+| 00:32:20.808 | `POST /auth/logout` | 200 |
+| 00:32:28.335 | `POST /auth/password-reset/request` | **200** |
+| 00:32:38.219 | Registro de la app | «Password reset token created» y «Password reset email accepted by provider» |
+
+- **Errores:** desde el despliegue (23:21 UTC) hasta la comprobación (00:33 UTC), **0** líneas de error o aviso del
+  contenedor nuevo y **0** respuestas 5xx. En total: 7 respuestas 200 y 1 respuesta 404 (`/robots.txt`).
+- **Rafa confirma** que recibió el correo de recuperación; no completó el cambio.
+
+**D-11 del PR #350: CERRADO. Paso 3B-1: CERRADO** (15-dic, 20:33 AST).
+
+- MFA sigue desactivado.
+- **B-004** sigue abierto hasta 3C.
+- **REC-PASO2-1** sigue abierto hasta que se superen E1a, E1b y E2 en 3B-3.
