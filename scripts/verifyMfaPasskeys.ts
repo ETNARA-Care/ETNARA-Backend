@@ -561,16 +561,24 @@ async function main() {
     setPilot([apA, apB, t1, w, w2, z].map((p) => p.userId));
 
     // ================================================================ RE: role changes and sessions
+    // RE00: with MFA_ENFORCEMENT off (production today) promoting someone changes nothing for their session.
+    enforcement(false);
+    const re0 = await person("re0", { roles: ["WORKER"] });
+    const sRe0 = (await login(re0)).body.token as string;
+    await addRoles(re0.userId, demoOrg2, ["ORGANIZATION_ADMIN"]);
+    const after0 = await call("GET", `/organizations/${demoOrg2}/workers`, undefined, { token: sRe0 });
+    check("RE00 with MFA_ENFORCEMENT off (as today), granting the agency-admin role keeps the open session working (no logout, no new step)",
+      after0.status === 200 && !(await sessionRow(sRe0)).revoked, `${after0.status}`);
     enforcement(true);
     const re1 = await person("re1", { roles: ["WORKER"] });
     const sRe1 = (await login(re1)).body.token as string;
     const before1 = await call("GET", "/me/mfa", undefined, { token: sRe1 });
     await addRoles(re1.userId, demoOrg2, ["ORGANIZATION_ADMIN"]);
-    const after1 = await call("GET", "/me/mfa", undefined, { token: sRe1 });
+    const after1 = await call("GET", `/organizations/${demoOrg2}/workers`, undefined, { token: sRe1 });
     const relog1 = await login(re1);
-    check("RE01 a caregiver with an open session receives the agency-admin role: the session is revoked; to administer it needs a second factor (next login asks to enroll a key)",
-      before1.status === 200 && after1.status === 401 && (await sessionRow(sRe1)).revoked && relog1.body.mfaRequired === true && relog1.body.mfa === "enroll",
-      `${before1.status}->${after1.status} relogin=${relog1.body.mfa}`);
+    check("RE01 (adapted: blocked, not revoked) a caregiver with an open session receives the agency-admin role with MFA_ENFORCEMENT=on: the session can no longer administer (403 MFA_STEP_UP_REQUIRED); the next login asks to enroll a key",
+      before1.status === 200 && after1.status === 403 && after1.body.error === "MFA_STEP_UP_REQUIRED" && relog1.body.mfaRequired === true && relog1.body.mfa === "enroll",
+      `${before1.status}->${after1.status} ${after1.body.error} relogin=${relog1.body.mfa}`);
     enforcement(false);
     const re2 = await person("re2", { roles: ["ORGANIZATION_ADMIN"] });
     const sRe2 = (await login(re2)).body.token as string;
@@ -582,8 +590,9 @@ async function main() {
     const re3 = await person("re3", { roles: ["WORKER"] });
     const sRe3 = (await login(re3)).body.token as string;
     await q(`INSERT INTO platform_admins (user_id) VALUES ($1)`, [re3.userId]);
-    const after3 = await call("GET", "/me/mfa", undefined, { token: sRe3 });
-    check("RE03 a platform role granted to an account with an open session: the session is revoked", after3.status === 401 && (await sessionRow(sRe3)).revoked, `${after3.status}`);
+    const after3 = await call("GET", `/organizations/${realOrg}/workers`, undefined, { token: sRe3 });
+    check("RE03 (adapted: blocked, not revoked) a platform role granted to an account with an open session: 403 MFA_STEP_UP_REQUIRED from the next request",
+      after3.status === 403 && after3.body.error === "MFA_STEP_UP_REQUIRED", `${after3.status} ${after3.body.error}`);
     const before4 = await call("GET", `/organizations/${realOrg}/workers`, undefined, { token: sT1 });
     await q(`DELETE FROM user_roles WHERE organization_membership_id IN (SELECT id FROM organization_memberships WHERE user_id = $1) AND role_id = (SELECT id FROM roles WHERE code = 'ORGANIZATION_ADMIN')`, [t1.userId]);
     const after4 = await call("GET", `/organizations/${realOrg}/workers`, undefined, { token: sT1 });

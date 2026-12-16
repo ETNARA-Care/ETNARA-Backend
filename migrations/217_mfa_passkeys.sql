@@ -497,8 +497,11 @@ BEGIN
   PERFORM public.app_mfa_log(NULL, p_actor, NULL, 'ORG_SET_REAL');
 END $$;
 
--- Revocación efectiva al cambiar la situación de una cuenta: si recibe un rol de administración, una membresía
--- en una organización real o la administración de plataforma, se cierran sus sesiones sin segundo factor.
+-- Revocación efectiva de las sesiones demo exentas en cuanto la cuenta deja de ser solo-demo (membresía en una
+-- organización real o administración de plataforma). Las sesiones sin segundo factor de una cuenta que pasa a ser
+-- privilegiada NO se cierran aquí: la base no sabe si MFA_ENFORCEMENT está activo (con MFA apagado, cerrar la sesión
+-- al ascender a alguien rompería el comportamiento actual). Las bloquea la comprobación de cada petición
+-- (403 MFA_STEP_UP_REQUIRED con MFA_ENFORCEMENT=on).
 CREATE OR REPLACE FUNCTION public.app_mfa_revoke_unverified_sessions()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE v_user uuid; v_exempt integer;
@@ -508,18 +511,15 @@ BEGIN
   ELSE
     v_user := NEW.user_id;
   END IF;
-  -- Solo cuando el cambio importa: la cuenta queda privilegiada (sus sesiones sin segundo factor se cierran) o deja
-  -- de ser solo-demo (sus sesiones exentas se cierran). Dar un rol de cuidador a una cuenta normal no cierra nada.
   IF v_user IS NOT NULL THEN
     WITH closed AS (
       UPDATE public.sessions s SET revoked_at = now()
-       WHERE s.user_id = v_user AND s.revoked_at IS NULL
-         AND ((s.mfa_verified_at IS NULL AND public.app_mfa_is_privileged(v_user))
-              OR (s.demo_exempt AND (EXISTS (SELECT 1 FROM public.platform_admins pa WHERE pa.user_id = v_user AND pa.revoked_at IS NULL)
-                                     OR EXISTS (SELECT 1 FROM public.organization_memberships om JOIN public.organizations o ON o.id = om.organization_id
-                                                WHERE om.user_id = v_user AND om.status = 'active' AND om.revoked_at IS NULL AND NOT o.is_demo))))
+       WHERE s.user_id = v_user AND s.revoked_at IS NULL AND s.demo_exempt
+         AND (EXISTS (SELECT 1 FROM public.platform_admins pa WHERE pa.user_id = v_user AND pa.revoked_at IS NULL)
+              OR EXISTS (SELECT 1 FROM public.organization_memberships om JOIN public.organizations o ON o.id = om.organization_id
+                         WHERE om.user_id = v_user AND om.status = 'active' AND om.revoked_at IS NULL AND NOT o.is_demo))
       RETURNING s.demo_exempt)
-    SELECT count(*) FILTER (WHERE demo_exempt) INTO v_exempt FROM closed;
+    SELECT count(*) INTO v_exempt FROM closed;
     IF v_exempt > 0 THEN PERFORM public.app_mfa_log(v_user, NULL, NULL, 'DEMO_EXEMPT_SESSION_ENDED'); END IF;
   END IF;
   RETURN NEW;

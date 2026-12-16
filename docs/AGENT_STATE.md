@@ -17,9 +17,12 @@
   (límites persistentes, 429 + Retry-After, dispositivos reconocidos); `demoAccountRules.ts` y `demoAccountGate.ts`
   (bloqueo de SmartMatch, turnos disponibles, contratos, facturación, invitaciones, Network y plataforma para cuentas
   solo-demo); la sesión se reevalúa en cada petición (`app_mfa_session_policy`).
-- **Pruebas:** `scripts/verifyMfaPasskeys.ts` (autenticador por software, 65 comprobaciones: PK01–PK31, AP01–AP06,
-  RE01–RE04, BS01–BS05, SR01–SR03, DM01–DM14 y DM07b); `scripts/verifyMfaPasskeysNegative.ts` (7 controles negativos);
+- **Pruebas:** `scripts/verifyMfaPasskeys.ts` (autenticador por software, 66 comprobaciones: PK01–PK31, AP01–AP06,
+  RE00–RE04, BS01–BS05, SR01–SR03, DM01–DM14 y DM07b); `scripts/verifyMfaPasskeysNegative.ts` (7 controles negativos);
   `tests/mfaPasskeys3bp.test.ts` (RE05, PK14, PK15, puerta demo). CI: pasos nuevos en PG16 y un trabajo PG18.
+- **Desviación a decidir por GPT (RE01/RE03):** al conceder un rol privilegiado, la sesión sin segundo factor no se
+  revoca: queda bloqueada (403 `MFA_STEP_UP_REQUIRED`) mientras `MFA_ENFORCEMENT=on`. Revocarla desde un trigger
+  cerraba la sesión también con MFA apagado y rompió la CI (151, comprobación 17); RE00 lo cubre ahora.
 - **Desviación a decidir por GPT:** SR01 tal como está escrito (< 200 ms para cada una de 500 respuestas simultáneas)
   no lo cumple ni un servidor vacío en el runner de 2 núcleos. Se comprueba < 200 ms (p95) para 50 simultáneas y se
   informa la cifra de 500 junto a la referencia sin base de datos.
