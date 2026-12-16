@@ -58,7 +58,17 @@ El frontend funciona con un backend con o sin Network, así que también puede i
 
 ## 3. Reversión y evidencia
 
-**Orden.** Una a la vez: `ops/216…` → `215` → `214` → `213` → `212` → `198`. Antes hay que volver a poner el código anterior. Cada guion se niega si queda aplicada una migración posterior de Network.
+**Primera opción (la más segura): revertir el código y dejar el esquema.**
+
+1. Apagar los interruptores de Network.
+2. Volver a desplegar el código de `main` anterior.
+3. Dejar las migraciones aplicadas.
+
+El S5 y el S6h demuestran que el código de `main` funciona con las 6 migraciones aplicadas, tras un despliegue parcial y tras la reversión ordinaria. No se toca la evidencia.
+
+**Reversión ordinaria del esquema (si hiciera falta).** Una a la vez: `ops/216…` → `215` → `214` → `213` → `212`. Cada guion se niega si queda aplicada una migración posterior de Network, y **conserva la evidencia y su protección**: decisiones, eventos, reportes, la cola de avisos y el historial de la organización.
+
+**La 198 con datos no es una reversión ordinaria.** Con la evidencia de 212–216 conservada, el guion de la 198 (escrito antes) no puede borrar `network_offers`: la cola de avisos de la 216 la referencia. El guion falla **entero, sin cambiar nada** (S6c). Así lo documenta la propia 212: borrar la evidencia exige autorización expresa, respaldo previo y un procedimiento aparte, que no existe todavía y no se preparó en N5E.
 
 **Antes de revertir, preservar la evidencia:**
 
@@ -123,7 +133,7 @@ Están en `scripts/n5e/simulacrosMigracion.ts`, en un clúster PostgreSQL 18 ais
 - **S3. Proceso muerto (`kill -9`) a mitad de la 214.** No queda nada a medias, el candado se libera y el reintento termina completo.
 - **S4. Dos despliegues a la vez.** El candado los ordena y el resultado es idéntico.
 - **S5. Código de `main` con las 6 aplicadas** (la ventana del `preDeploy`) **y tras un despliegue parcial** (198–213). Inicia sesión, `/me` y avisos responden; una notificación de Care se guarda y no se difiere.
-- **S6. Reversión completa con datos del escenario de L3.** Evidencia exportada con sha256; reversión en orden; esquema final idéntico a P0; cambios en datos de Care revisados uno por uno.
+- **S6. Reversión con datos del escenario de L3.** Evidencia exportada con sha256 (13 conjuntos). Reversión ordinaria 216 → 212 correcta. La 198 con confirmación se niega sin dejar nada a medias. Frente a P0 solo quedan objetos de Network; los datos de Care son idénticos y la evidencia sigue en la base. El código de `main` funciona sobre ese estado.
 - **S7. Passkeys (217).** Se aplica encima, sin dependencias de objetos; la guarda de la 216 se niega con la 217 aplicada y procede al revertirla.
 
 ## 7. Lista de acceso para cuidadoras en el piloto privado (evaluación, sin implementar)
@@ -163,6 +173,30 @@ No es asesoría legal: solo reúne lo registrado en N1 (RR3, RR5 y RR6), N5P y N
 - capacidad de Central para el volumen esperado;
 - revisión legal final.
 
-## 9. Resultados
+## 9. Resultados (16-dic-2026, datos ficticios)
 
-Se completa al cerrar N5E (apartado actualizado en el último commit de la rama).
+**CI y pruebas del backend:**
+
+- Vitest sin duplicados compilados: de 1175 a 1150 pruebas, con los 192 archivos fuente.
+- CI oficial, trabajo `validate-backend-pg18` (PostgreSQL 18, la versión de producción): completo en verde sobre `f849510`.
+- CI oficial, trabajo `validate-backend` (PostgreSQL 16): falla **solo** el verificador de la 198, y únicamente por PostgreSQL 16 (ver «Hallazgo» abajo).
+
+**Pruebas contra el backend real local** (`scripts/n5e/servidorE2E.ts` y `frontend-v23/scripts/n5e-real`):
+
+- Flujos de Network F1–F10: 10/10.
+- Regresión de Care R1–R8: 8/8. Incluye autenticación, permisos, SmartMatch, Wallet, hogares, Familia, notificaciones y MFA obligatorio (inscripción con código por correo y app, y nuevo inicio de sesión).
+- Recorrido de 12 cuentas y 90 pantallas: ninguna respuesta de 400 o más no prevista y ningún error de consola. Los 404 previstos son los del módulo de contratos apagado y de los turnos sin lugar de servicio.
+
+**Simulacros S1–S7:** 38/38. El bloque de 6 migraciones tardó 173 ms con el volumen ficticio (en producción, medir en el entorno aislado).
+
+**Indicador `job-status`:** 7/7. Matriz de autorización: 114/114.
+
+**Hallazgo: PostgreSQL 16 y el disparador diferido de la 213.**
+
+- `app_network_decision_audit_required` es un disparador de restricción diferido y no es `SECURITY DEFINER`.
+- PostgreSQL 17 cambió el rol con el que se ejecutan los disparadores diferidos: desde la 17 lo hace el rol que los encoló; en la 16, el que confirma.
+- En PostgreSQL 16, al confirmar, `app_runtime` no puede leer `network_events`, y Central recibe un 500 al cambiar ajustes, revisar reportes o actuar sobre ofertas. En 18 funciona.
+- Reproducido en local: falla en 16; con `ALTER FUNCTION … SECURITY DEFINER` en una base desechable, funciona.
+- No se cambió: exige una migración nueva (218 o superior, tras Passkeys) o retirar PostgreSQL 16 de la CI. Las dos cosas necesitan autorización.
+
+**Observaciones anteriores a Network.** Una cuenta con membresía sin rol, una familia sin relación activa o una cuidadora sin ficha de trabajadora vuelve a `/login` sin ningún mensaje.
