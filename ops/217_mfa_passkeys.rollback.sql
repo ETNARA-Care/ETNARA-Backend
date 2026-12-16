@@ -9,8 +9,13 @@ DROP TRIGGER IF EXISTS user_roles_mfa_revoke ON public.user_roles;
 DROP TRIGGER IF EXISTS platform_admins_mfa_revoke ON public.platform_admins;
 DROP TRIGGER IF EXISTS memberships_mfa_revoke ON public.organization_memberships;
 DROP TRIGGER IF EXISTS organizations_is_demo_guard ON public.organizations;
+DROP TRIGGER IF EXISTS user_roles_mfa_unanchor ON public.user_roles;
+DROP TRIGGER IF EXISTS platform_admins_mfa_unanchor ON public.platform_admins;
+DROP TRIGGER IF EXISTS memberships_mfa_unanchor ON public.organization_memberships;
+DROP INDEX IF EXISTS public.sessions_open_by_user_idx;
 
 DROP FUNCTION IF EXISTS public.app_mfa_revoke_unverified_sessions();
+DROP FUNCTION IF EXISTS public.app_webauthn_unanchor_on_privilege() CASCADE;
 DROP FUNCTION IF EXISTS public.app_auth_failure_cleanup(integer);
 DROP FUNCTION IF EXISTS public.app_auth_failure_peek(text, integer);
 DROP FUNCTION IF EXISTS public.app_auth_failure_hit(text, integer);

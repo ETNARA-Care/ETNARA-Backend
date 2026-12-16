@@ -10,16 +10,33 @@
 -- las exenciones ni la marca demo de una organización: solo a través de las funciones SECURITY DEFINER de abajo,
 -- que comprueban cada regla (sin autoaprobación, uso único, caducidades, aislamiento demo).
 
+-- Corrección M4 (auditoría A): sin esperar indefinidamente a un bloqueo. Si una sesión larga retiene organizations
+-- o sessions, la migración falla en 5 s (el despliegue no arranca y el servicio anterior sigue) en vez de dejar en
+-- cola todos los inicios de sesión detrás de un ACCESS EXCLUSIVE. SET LOCAL: solo dura esta transacción.
+SET LOCAL lock_timeout = '5s';
+
 -- ---------------------------------------------------------------------------------------------- columnas
 ALTER TABLE public.organizations ADD COLUMN IF NOT EXISTS is_demo boolean NOT NULL DEFAULT false;
 ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS mfa_verified_at timestamptz NULL;
 ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS demo_exempt boolean NOT NULL DEFAULT false;
 
 -- Una organización real nunca pasa a demo: solo de demo a real, y solo con la función de abajo.
+-- Corrección L1 (auditoría A): también al INSERTAR (app_runtime no crea organizaciones demo) y con SECURITY INVOKER
+-- para saber quién ejecuta la sentencia: dentro de app_mfa_org_set_real (SECURITY DEFINER) current_user es el
+-- propietario; una UPDATE directa de app_runtime, aunque fije la variable de sesión, se rechaza.
 CREATE OR REPLACE FUNCTION public.app_org_is_demo_guard()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.is_demo AND current_user = 'app_runtime' THEN
+      RAISE EXCEPTION 'ORG_DEMO_FLAG_FUNCTION_ONLY' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF NEW.is_demo IS DISTINCT FROM OLD.is_demo THEN
+    IF current_user = 'app_runtime' THEN
+      RAISE EXCEPTION 'ORG_DEMO_FLAG_FUNCTION_ONLY' USING ERRCODE = '42501';
+    END IF;
     IF NEW.is_demo AND NOT OLD.is_demo THEN
       RAISE EXCEPTION 'ORG_REAL_TO_DEMO_FORBIDDEN' USING ERRCODE = '42501';
     END IF;
@@ -30,7 +47,7 @@ BEGIN
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS organizations_is_demo_guard ON public.organizations;
-CREATE TRIGGER organizations_is_demo_guard BEFORE UPDATE OF is_demo ON public.organizations
+CREATE TRIGGER organizations_is_demo_guard BEFORE INSERT OR UPDATE OF is_demo ON public.organizations
   FOR EACH ROW EXECUTE FUNCTION public.app_org_is_demo_guard();
 
 -- ---------------------------------------------------------------------------------------------- tablas
@@ -62,13 +79,18 @@ CREATE TABLE IF NOT EXISTS public.webauthn_credentials (
   rejected_by_user_id    uuid NULL REFERENCES public.users(id),
   rejected_at            timestamptz NULL,
   revoked_at             timestamptz NULL,
-  revoked_reason         text NULL CHECK (revoked_reason IN ('owner', 'suspected_clone', 'admin_recovery')),
+  revoked_reason         text NULL CHECK (revoked_reason IN ('owner', 'suspected_clone', 'admin_recovery', 'privilege_unanchored')),
+  -- Corrección M1 (auditoría A): llave anclada = aprobada por otra persona (o en la ceremonia de arranque), o
+  -- añadida mientras la cuenta ya tenía una llave anclada activa. Solo las llaves ancladas cuentan como segundo
+  -- factor de una cuenta privilegiada. app_runtime no puede escribir esta columna.
+  anchored               boolean NOT NULL DEFAULT false,
   created_at             timestamptz NOT NULL DEFAULT now(),
   last_used_at           timestamptz NULL,
   CONSTRAINT webauthn_no_self_approval CHECK (approved_by_user_id IS NULL OR approved_by_user_id <> user_id),
   CONSTRAINT webauthn_no_self_rejection CHECK (rejected_by_user_id IS NULL OR rejected_by_user_id <> user_id),
   CONSTRAINT webauthn_active_needs_approval CHECK (status <> 'active' OR NOT approval_required OR approved_at IS NOT NULL),
-  CONSTRAINT webauthn_pending_has_expiry CHECK (status <> 'pending_approval' OR approval_expires_at IS NOT NULL)
+  CONSTRAINT webauthn_pending_has_expiry CHECK (status <> 'pending_approval' OR approval_expires_at IS NOT NULL),
+  CONSTRAINT webauthn_pending_not_anchored CHECK (status <> 'pending_approval' OR NOT anchored)
 );
 CREATE INDEX IF NOT EXISTS webauthn_credentials_user_idx ON public.webauthn_credentials (user_id, status);
 
@@ -104,6 +126,10 @@ END $$;
 DROP TRIGGER IF EXISTS mfa_security_events_append_only ON public.mfa_security_events;
 CREATE TRIGGER mfa_security_events_append_only BEFORE UPDATE OR DELETE ON public.mfa_security_events
   FOR EACH ROW EXECUTE FUNCTION public.app_mfa_events_append_only();
+-- Corrección L2 (auditoría A): TRUNCATE no dispara triggers de fila.
+DROP TRIGGER IF EXISTS mfa_security_events_no_truncate ON public.mfa_security_events;
+CREATE TRIGGER mfa_security_events_no_truncate BEFORE TRUNCATE ON public.mfa_security_events
+  FOR EACH STATEMENT EXECUTE FUNCTION public.app_mfa_events_append_only();
 
 -- Ceremonia de arranque: como mucho una fila, nunca se modifica ni se borra.
 CREATE TABLE IF NOT EXISTS public.mfa_bootstrap (
@@ -116,6 +142,9 @@ CREATE TABLE IF NOT EXISTS public.mfa_bootstrap (
 DROP TRIGGER IF EXISTS mfa_bootstrap_immutable ON public.mfa_bootstrap;
 CREATE TRIGGER mfa_bootstrap_immutable BEFORE UPDATE OR DELETE ON public.mfa_bootstrap
   FOR EACH ROW EXECUTE FUNCTION public.app_mfa_events_append_only();
+DROP TRIGGER IF EXISTS mfa_bootstrap_no_truncate ON public.mfa_bootstrap;
+CREATE TRIGGER mfa_bootstrap_no_truncate BEFORE TRUNCATE ON public.mfa_bootstrap
+  FOR EACH STATEMENT EXECUTE FUNCTION public.app_mfa_events_append_only();
 
 CREATE TABLE IF NOT EXISTS public.mfa_bootstrap_votes (
   actor_user_id         uuid PRIMARY KEY REFERENCES public.users(id),
@@ -226,7 +255,10 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
       OR EXISTS (SELECT 1 FROM public.organization_memberships om
                  JOIN public.user_roles ur ON ur.organization_membership_id = om.id AND ur.organization_id = om.organization_id
                  JOIN public.roles r ON r.id = ur.role_id
-                 WHERE om.user_id = p_user AND om.status = 'active' AND om.revoked_at IS NULL AND r.code = 'ORGANIZATION_ADMIN');
+                 WHERE om.user_id = p_user AND om.status = 'active' AND om.revoked_at IS NULL AND r.code = 'ORGANIZATION_ADMIN')
+      -- Corrección M2 (auditoría A): quien aprueba llaves ajenas es privilegiado para el segundo factor (su primera
+      -- llave también necesita aprobación o la ceremonia de arranque).
+      OR EXISTS (SELECT 1 FROM public.mfa_approvers ap WHERE ap.user_id = p_user AND ap.revoked_at IS NULL);
 $$;
 
 CREATE OR REPLACE FUNCTION public.app_mfa_log(p_user uuid, p_actor uuid, p_credential uuid, p_kind text)
@@ -240,9 +272,10 @@ $$;
 CREATE OR REPLACE FUNCTION public.app_mfa_session_policy(p_user uuid)
 RETURNS TABLE (privileged boolean, has_active_key boolean, has_pending_key boolean, demo_only boolean, demo_exempt_ok boolean)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE v_demo_only boolean;
+DECLARE v_demo_only boolean; v_priv boolean;
 BEGIN
   PERFORM public.app_mfa_assert_self(p_user);
+  v_priv := public.app_mfa_is_privileged(p_user);
   -- Caducidad de solicitudes pendientes, visible sin esperar a un proceso de limpieza.
   SELECT NOT EXISTS (SELECT 1 FROM public.platform_admins pa WHERE pa.user_id = p_user AND pa.revoked_at IS NULL)
      AND EXISTS (SELECT 1 FROM public.organization_memberships om WHERE om.user_id = p_user AND om.status = 'active' AND om.revoked_at IS NULL)
@@ -250,8 +283,9 @@ BEGIN
                      WHERE om.user_id = p_user AND om.status = 'active' AND om.revoked_at IS NULL AND NOT o.is_demo)
     INTO v_demo_only;
   RETURN QUERY SELECT
-    public.app_mfa_is_privileged(p_user),
-    EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_user AND c.status = 'active'),
+    v_priv,
+    -- Corrección M1: para una cuenta privilegiada solo cuenta una llave anclada.
+    EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_user AND c.status = 'active' AND (c.anchored OR NOT v_priv)),
     EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_user AND c.status = 'pending_approval' AND c.approval_expires_at > now()),
     v_demo_only,
     v_demo_only AND EXISTS (SELECT 1 FROM public.mfa_demo_exemptions e WHERE e.user_id = p_user AND e.revoked_at IS NULL AND e.expires_at > now());
@@ -265,7 +299,7 @@ CREATE OR REPLACE FUNCTION public.app_webauthn_register(p_user uuid, p_credentia
   p_transports text[], p_aaguid uuid, p_backup_eligible boolean, p_backup_state boolean, p_label text)
 RETURNS TABLE (id uuid, status text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE v_priv boolean; v_has_active boolean; v_status text; v_id uuid; v_required boolean;
+DECLARE v_priv boolean; v_has_anchor boolean; v_status text; v_id uuid; v_required boolean;
 BEGIN
   PERFORM public.app_mfa_assert_self(p_user);
   PERFORM 1 FROM public.users u WHERE u.id = p_user FOR UPDATE;
@@ -273,8 +307,9 @@ BEGIN
     RAISE EXCEPTION 'MFA_TOO_MANY_KEYS' USING ERRCODE = 'P0001';
   END IF;
   v_priv := public.app_mfa_is_privileged(p_user);
-  v_has_active := EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_user AND c.status = 'active');
-  v_required := v_priv AND NOT v_has_active;
+  -- Corrección M1: la decisión se toma con llaves ANCLADAS, no con cualquier llave activa.
+  v_has_anchor := EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_user AND c.status = 'active' AND c.anchored);
+  v_required := v_priv AND NOT v_has_anchor;
   IF v_required THEN
     IF EXISTS (SELECT 1 FROM public.password_reset_tokens t WHERE t.user_id = p_user AND t.used_at IS NOT NULL
                AND t.used_at > now() - interval '72 hours'
@@ -289,9 +324,10 @@ BEGIN
     v_status := 'active';
   END IF;
   INSERT INTO public.webauthn_credentials (user_id, credential_id, public_key, sign_count, transports, aaguid, backup_eligible, backup_state,
-    device_label, status, approval_required, approval_requested_at, approval_expires_at)
+    device_label, status, approval_required, approval_requested_at, approval_expires_at, anchored)
   VALUES (p_user, p_credential_id, p_public_key, p_sign_count, coalesce(p_transports, '{}'), p_aaguid, p_backup_eligible, p_backup_state,
-    p_label, v_status, v_required, CASE WHEN v_required THEN now() END, CASE WHEN v_required THEN now() + interval '72 hours' END)
+    p_label, v_status, v_required, CASE WHEN v_required THEN now() END, CASE WHEN v_required THEN now() + interval '72 hours' END,
+    NOT v_required AND v_has_anchor)
   RETURNING webauthn_credentials.id INTO v_id;
   PERFORM public.app_mfa_log(p_user, p_user, v_id, CASE WHEN v_required THEN 'FIRST_KEY_PENDING_APPROVAL' ELSE 'KEY_REGISTERED' END);
   RETURN QUERY SELECT v_id, v_status;
@@ -307,7 +343,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.mfa_approvers a WHERE a.user_id = p_approver AND a.revoked_at IS NULL) THEN
     RAISE EXCEPTION 'MFA_NOT_APPROVER' USING ERRCODE = '42501';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_approver AND c.status = 'active') THEN
+  IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_approver AND c.status = 'active' AND c.anchored) THEN
     RAISE EXCEPTION 'MFA_APPROVER_WITHOUT_KEY' USING ERRCODE = '42501';
   END IF;
   IF p_method NOT IN ('phone', 'video', 'in_person') THEN RAISE EXCEPTION 'MFA_APPROVAL_METHOD_INVALID' USING ERRCODE = 'P0001'; END IF;
@@ -318,7 +354,7 @@ BEGIN
     RAISE EXCEPTION 'MFA_SELF_APPROVAL' USING ERRCODE = '42501';
   END IF;
   IF p_approve THEN
-    UPDATE public.webauthn_credentials c SET status = 'active', approved_by_user_id = p_approver, approved_at = now(), approval_method = p_method
+    UPDATE public.webauthn_credentials c SET status = 'active', approved_by_user_id = p_approver, approved_at = now(), approval_method = p_method, anchored = true
      WHERE c.id = p_credential AND c.status = 'pending_approval' AND c.approval_expires_at > now();
   ELSE
     UPDATE public.webauthn_credentials c SET status = 'rejected', rejected_by_user_id = p_approver, rejected_at = now()
@@ -387,9 +423,9 @@ BEGIN
   SELECT * INTO v_other_vote FROM public.mfa_bootstrap_votes v WHERE v.actor_user_id = v_target_owner AND v.target_credential_id = v_actor_cred
      AND v.voted_at > now() - interval '72 hours';
   IF NOT FOUND THEN RETURN 'waiting_other_approver'; END IF;
-  UPDATE public.webauthn_credentials c SET status = 'active', approved_by_user_id = p_actor, approved_at = now(), approval_method = 'bootstrap'
+  UPDATE public.webauthn_credentials c SET status = 'active', approved_by_user_id = p_actor, approved_at = now(), approval_method = 'bootstrap', anchored = true
    WHERE c.id = p_target_credential;
-  UPDATE public.webauthn_credentials c SET status = 'active', approved_by_user_id = v_target_owner, approved_at = now(), approval_method = 'bootstrap'
+  UPDATE public.webauthn_credentials c SET status = 'active', approved_by_user_id = v_target_owner, approved_at = now(), approval_method = 'bootstrap', anchored = true
    WHERE c.id = v_actor_cred;
   INSERT INTO public.mfa_bootstrap (id, approver_a, approver_b) VALUES (1, p_actor, v_target_owner);
   DELETE FROM public.mfa_bootstrap_votes;
@@ -534,6 +570,43 @@ DROP TRIGGER IF EXISTS memberships_mfa_revoke ON public.organization_memberships
 CREATE TRIGGER memberships_mfa_revoke AFTER INSERT OR UPDATE OF status ON public.organization_memberships
   FOR EACH ROW WHEN (NEW.status = 'active') EXECUTE FUNCTION public.app_mfa_revoke_unverified_sessions();
 
+-- Corrección M1 (auditoría A): cuando una cuenta pasa a ser privilegiada (rol de administración, administración de
+-- plataforma o aprobador), sus llaves activas NO ancladas dejan de valer: se revocan con motivo
+-- 'privilege_unanchored'. Su siguiente llave queda pendiente de aprobación independiente, como cualquier primera
+-- llave privilegiada. Las llaves ancladas (aprobadas o añadidas con una anclada) se conservan.
+CREATE OR REPLACE FUNCTION public.app_webauthn_unanchor_on_privilege()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE v_user uuid; v_n integer;
+BEGIN
+  IF TG_TABLE_NAME = 'user_roles' THEN
+    SELECT om.user_id INTO v_user FROM public.organization_memberships om WHERE om.id = NEW.organization_membership_id;
+  ELSE
+    v_user := NEW.user_id;
+  END IF;
+  IF v_user IS NULL OR NOT public.app_mfa_is_privileged(v_user) THEN RETURN NEW; END IF;
+  UPDATE public.webauthn_credentials c SET status = 'revoked', revoked_at = now(), revoked_reason = 'privilege_unanchored'
+   WHERE c.user_id = v_user AND c.status = 'active' AND NOT c.anchored;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  IF v_n > 0 THEN PERFORM public.app_mfa_log(v_user, NULL, NULL, 'UNANCHORED_KEYS_REVOKED'); END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS user_roles_mfa_unanchor ON public.user_roles;
+CREATE TRIGGER user_roles_mfa_unanchor AFTER INSERT ON public.user_roles
+  FOR EACH ROW EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
+DROP TRIGGER IF EXISTS platform_admins_mfa_unanchor ON public.platform_admins;
+CREATE TRIGGER platform_admins_mfa_unanchor AFTER INSERT OR UPDATE OF revoked_at ON public.platform_admins
+  FOR EACH ROW WHEN (NEW.revoked_at IS NULL) EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
+DROP TRIGGER IF EXISTS memberships_mfa_unanchor ON public.organization_memberships;
+CREATE TRIGGER memberships_mfa_unanchor AFTER INSERT OR UPDATE OF status ON public.organization_memberships
+  FOR EACH ROW WHEN (NEW.status = 'active') EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
+DROP TRIGGER IF EXISTS mfa_approvers_mfa_unanchor ON public.mfa_approvers;
+CREATE TRIGGER mfa_approvers_mfa_unanchor AFTER INSERT OR UPDATE OF revoked_at ON public.mfa_approvers
+  FOR EACH ROW WHEN (NEW.revoked_at IS NULL) EXECUTE FUNCTION public.app_webauthn_unanchor_on_privilege();
+
+-- Corrección L11 (auditoría A): los triggers de arriba y la revocación de sesiones demo buscan sesiones abiertas por
+-- cuenta; sin este índice cada concesión de rol recorre la tabla sessions entera.
+CREATE INDEX IF NOT EXISTS sessions_open_by_user_idx ON public.sessions (user_id) WHERE revoked_at IS NULL;
+
 -- Contadores persistentes: una sentencia, fuera de cualquier transacción larga. Devuelve los fallos de la
 -- ventana actual y cuándo fue el último. Las filas caducan a las 24 h; si hay más de 200.000 filas vivas,
 -- se borran primero las caducadas.
@@ -563,6 +636,8 @@ CREATE OR REPLACE FUNCTION public.app_auth_failure_cleanup(p_max_rows integer)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE v_deleted integer; v_live bigint;
 BEGIN
+  -- Corrección L7 (auditoría A): un tope de 0 o negativo vaciaría todos los contadores (y con ellos los límites).
+  IF p_max_rows IS NULL OR p_max_rows < 1000 THEN RAISE EXCEPTION 'AUTH_COUNTERS_CAP_TOO_LOW' USING ERRCODE = 'P0001'; END IF;
   DELETE FROM public.auth_failure_counters a WHERE a.expires_at <= now();
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
   SELECT count(*) INTO v_live FROM public.auth_failure_counters;
@@ -584,7 +659,7 @@ REVOKE ALL ON FUNCTION public.app_mfa_assert_self(uuid), public.app_mfa_is_privi
   public.app_mfa_demo_exemption_grant(uuid, uuid, text, integer), public.app_mfa_demo_exemption_revoke(uuid, uuid),
   public.app_mfa_org_set_real(uuid, uuid), public.app_mfa_demo_session_ended(uuid, uuid), public.app_auth_failure_hit(text, integer), public.app_auth_failure_peek(text, integer),
   public.app_auth_failure_cleanup(integer), public.app_org_is_demo_guard(), public.app_mfa_events_append_only(),
-  public.app_mfa_revoke_unverified_sessions() FROM PUBLIC;
+  public.app_mfa_revoke_unverified_sessions(), public.app_webauthn_unanchor_on_privilege() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_mfa_session_policy(uuid), public.app_webauthn_register(uuid, text, bytea, bigint, text[], uuid, boolean, boolean, text),
   public.app_webauthn_decide(uuid, uuid, boolean, text), public.app_webauthn_pending_approvals(uuid),
   public.app_mfa_bootstrap_vote(uuid, uuid, text), public.app_webauthn_revoke(uuid, uuid), public.app_webauthn_mark_suspect(uuid, uuid),
