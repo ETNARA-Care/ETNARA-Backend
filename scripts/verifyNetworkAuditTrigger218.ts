@@ -80,15 +80,23 @@ async function main() {
 
   const t6 = await err(rt, ["BEGIN", "SELECT set_config('app.current_user_id',$1,true), set_config('app.is_superadmin','false',true)",
     "SELECT public.app_platform_network_set_settings_v3(42,20,3,'AJUSTE_OPERATIVO','Intento sin Central',$1::timestamptz)", "COMMIT"], [[], [uid], [t]]);
-  check("T6. Sin contexto de Central (organización o cuidadora), la acción de Central se rechaza", t6 !== "OK", t6);
+  check("T6. Sin contexto de Central (organización o cuidadora), la acción de Central se rechaza con PLATFORM_ADMIN_REQUIRED", /PLATFORM_ADMIN_REQUIRED/.test(t6), t6);
 
   const rb = join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql");
   execFileSync("psql", [adminUrl, "-v", "ON_ERROR_STOP=1", "-q", "-f", rb], { stdio: ["ignore", "ignore", "pipe"] });
   const c2 = await catalog();
+  // Control negativo: sin la 218, en PostgreSQL 16 y 17 la misma acción auditada de Central falla al confirmar (el fallo que
+  // corrige la 218); en 18 funciona. Así el verificador demuestra que detecta el problema.
+  const major = Number(version.split(".")[0]);
+  const t2 = (await q<{ t: string }>(`SELECT updated_at::text t FROM network_settings`)).rows[0].t;
+  const neg = await err(rt, ["BEGIN", "SELECT set_config('app.current_user_id',$1,true), set_config('app.is_superadmin','true',true)",
+    "SELECT public.app_platform_network_set_settings_v3(43,20,3,'AJUSTE_OPERATIVO','Ajuste de prueba ficticio',$1::timestamptz)", "COMMIT"], [[], [uid], [t2]]);
+  check(`T7a. Control negativo sin la 218 (PostgreSQL ${major}): ${major <= 17 ? "la acción de Central falla con permission denied" : "funciona (comportamiento de 18)"}`,
+    major <= 17 ? /permission denied for table network_events/.test(neg) : neg === "OK", neg);
   const sql218 = readFileSync(join(process.cwd(), "migrations", MIG), "utf8");
   await q(sql218); await q(sql218); await q(`INSERT INTO schema_migrations (filename) VALUES ($1) ON CONFLICT DO NOTHING`, [MIG]);
   const c3 = await catalog();
-  check("T7. La reversión vuelve a INVOKER (sin tocar permisos); reaplicar dos veces la 218 deja el mismo estado que T1",
+  check("T7b. La reversión vuelve a INVOKER (sin tocar permisos); reaplicar dos veces la 218 deja el mismo estado que T1",
     !c2.secdef && !c2.rt_exec && !c2.pub_exec && JSON.stringify(c3) === JSON.stringify(c1), { reversion: c2, reaplicada: c3 });
 
   await rt.end(); await db.end(); await srv.query(`DROP DATABASE ${own} WITH (FORCE)`); await srv.end();

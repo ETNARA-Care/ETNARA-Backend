@@ -22,8 +22,9 @@ DECLARE
   v_tbl_owner oid;
 BEGIN
   IF v_fn IS NULL THEN RAISE EXCEPTION '218: falta public.app_network_decision_audit_required() (requiere la 213)'; END IF;
-  IF (SELECT prosrc FROM pg_proc WHERE oid = v_fn) NOT LIKE '%NETWORK_AUDIT_REQUIRED%' THEN
-    RAISE EXCEPTION '218: la función no es la comprobación de auditoría esperada de la 213';
+  -- El cuerpo debe ser exactamente el de la 213 (ninguna migración posterior lo redefine): md5 de prosrc.
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid = v_fn) <> 'dfa6711c0a81262ed047c223165cf832' THEN
+    RAISE EXCEPTION '218: la función no es exactamente la comprobación de auditoría de la 213; no se cambia sin revisar';
   END IF;
   SELECT relowner INTO v_tbl_owner FROM pg_class WHERE oid = 'public.network_events'::regclass;
   IF (SELECT proowner FROM pg_proc WHERE oid = v_fn) <> v_tbl_owner THEN

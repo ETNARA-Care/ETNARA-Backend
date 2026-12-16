@@ -2,6 +2,8 @@
 -- Efecto: en PostgreSQL 18 (producción) nada cambia; en PostgreSQL 16 y 17 vuelve el fallo de las acciones de Central.
 -- No toca datos ni evidencia, ni objetos de MFA o Passkeys. Idempotente. Para revertir la 216 y anteriores hay que
 -- revertir antes esta (su guarda rechaza cualquier migración 217 o superior aplicada).
+-- A propósito, esta reversión NO rechaza migraciones posteriores por número: no deshace nada de lo que otra migración
+-- pueda usar (solo el modo de ejecución de un disparador) y así no se acopla a migraciones ajenas como Passkeys (217).
 --
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f ops/218_network_disparador_auditoria_pg16.rollback.sql
 BEGIN;

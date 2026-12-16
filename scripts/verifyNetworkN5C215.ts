@@ -419,6 +419,9 @@ async function main() {
   // 216 (N5P) se apoya en la 215: si está aplicada, se revierte antes (su propio verificador prueba esa reversión).
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
+  { // N5E: la 218 no depende de la 216; se reaplica para que las acciones de Central de abajo funcionen en PostgreSQL 16 y 17.
+    await q((await import("node:fs")).readFileSync(join(process.cwd(), "migrations", "218_network_disparador_auditoria_pg16.sql"), "utf8"));
+    await q(`INSERT INTO schema_migrations (filename) VALUES ('218_network_disparador_auditoria_pg16.sql') ON CONFLICT DO NOTHING`); }
   const s1 = await snap();
   const o10 = await publish(A, tA, { title: "Oferta en pausa al revertir" }); await pause(o10);
   const refuse = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");

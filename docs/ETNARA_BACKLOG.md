@@ -2,6 +2,9 @@
 
 ## In Progress
 
+### NETWORK-218 — Compatibilidad del disparador de auditoría de la 213 con PostgreSQL 16 y 17 (16-dic)
+- Migración 218 aditiva en #359 (reserva #361). Pendiente: aprobación de Rafa y respuesta de la Auditoría Maestra en #358.
+
 ### NETWORK-N5E — Integración, validación y apertura privada (L1–L7 en curso, 16-dic)
 - PR de integración #359 (backend) y #355 (frontend) en borrador contra main: NO fusionar (fusionar = desplegar).
 - Pendiente de autorización: I1 (entorno aislado), I2 (copia de esquema), I3 (dispositivos), I4 (NETWORK_JOB, respaldos, despliegue).

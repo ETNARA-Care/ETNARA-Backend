@@ -1,5 +1,15 @@
 # ETNARA Agent State
 
+## 2026-12-16 (19:23 →) — N5E · migración 218 (compatibilidad de la 213 con PostgreSQL 16 y 17), rama integracion/network-backend
+- Autorizado por Rafa (19:23): reservar 218 (#361, solo documentación; aviso en #358), migración aditiva, evaluación de menor
+  privilegio, validación en 16/17/18 con y sin Passkeys 217, CI completa, revisión independiente y procedimiento de recuperación.
+  No autorizado: retirar PostgreSQL 16, desactivar comprobaciones, revertir Passkeys, fusionar, desplegar, I1–I4.
+- 218: SECURITY DEFINER en app_network_decision_audit_required (mismo rol que en 18), sin privilegios nuevos; verificador
+  verifyNetworkAuditTrigger218 (8/8 en 16.15, 17.12 y 18.7, con control negativo). Verificadores 212–216 revierten la 218
+  antes que la 216 y la reaplican donde prueban su fase sin la 216.
+- Guía §3: recuperación por código primero, esquema conservado; nunca revertir la 217.
+- Siguiente: esperar la aprobación de Rafa (cierre técnico de N5E).
+
 ## 2026-12-16 (10:08 →) — N5E · Integración y validación de ETNARA Network (L1–L7 y G1), rama integracion/network-backend
 - Autorizado por Rafa (10:08): solo L1–L7 y G1. Sin fusión, despliegue, cambios en Railway, Cloudflare o producción,
   respaldos, interruptores ni los 2 cambios pendientes del servicio de respaldo. Ramas congeladas intactas. No I1–I4.
