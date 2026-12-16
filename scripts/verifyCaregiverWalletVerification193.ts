@@ -298,6 +298,10 @@ async function main() {
   const ok = await verify(tAdminA, A, gA, { decision: "approved", notes: "Nota privada de la agencia" });
   check("V6. Verificación aprobada: kind ORGANIZATION_DOCUMENT_REVIEW y aviso explícito de que NO es una acreditación profesional oficial",
     ok.status === 201 && ok.body.kind === "ORGANIZATION_DOCUMENT_REVIEW" && /no es una acreditación profesional oficial/i.test(ok.body.notice ?? ""), ok.body);
+  // N1 (198): app_wallet_org_credential_verified(org, credencial) es lo único que Network consulta: sí o no, sin detalles.
+  const nv = async (o: string, c: string = cred) => (await q<{ v: boolean }>(`SELECT public.app_wallet_org_credential_verified($1,$2) AS v`, [o, c])).rows[0].v;
+  check("N1a. «Verificada» (198): la misma organización con verificación vigente y aprobada → true; otra organización con concesión pero sin verificar → false",
+    (await nv(A)) === true && (await nv(B)) === false && (await nv(H)) === false, [await nv(A), await nv(B), await nv(H)]);
   const vA1 = ok.body.id as string;
   const mine = await call("GET", "/me/wallet/verifications", tAna);
   const mineItem = ((mine.body.items ?? []) as Json[]).find((x) => x.id === vA1);
@@ -330,6 +334,7 @@ async function main() {
   const vH = await verify(tAdminH, H, gH, { decision: "approved" });
   const hAfter = await evalElig(tAdminH, H, anaH);
   check("E5. Hogares: el hogar verifica su copia y Ana pasa de no elegible a elegible allí", hBefore.body.eligibilityStatus === "not_eligible" && vH.status === 201 && hAfter.body.eligibilityStatus === "eligible" && cprReq(hAfter).source === "wallet", [hBefore.body.eligibilityStatus, vH.status, hAfter.body.eligibilityStatus]);
+  check("N1b. «Verificada» (198): la verificación del hogar vale solo para el hogar; la de A sigue valiendo solo para A", (await nv(H)) === true && (await nv(A)) === true && (await nv(B)) === false);
   const pend = await call("GET", `/organizations/${B}/wallet-verifications/pending`, tAdminB);
   check("E6. B (sin la opción encendida) no puede listar pendientes (404); su concesión no cuenta", pend.status === 404, pend.status);
 
@@ -350,6 +355,7 @@ async function main() {
   const ci1 = await checkIn(s1);
   const st1 = (await q<{ status: string; rs: string }>(`SELECT s.status, a.response_status rs FROM shifts s JOIN assignments a ON a.shift_id = s.id WHERE s.id=$1`, [s1])).rows[0];
   check("R2. Revocar deja la verificación HISTÓRICA (GRANT_REVOKED) sin bloquear lo existente y marca la elegibilidad guardada como pendiente", rv.status === 204 && vRow.invalidation_reason === "GRANT_REVOKED" && !vRow.blocks_existing && weRow?.s === "pending", [vRow, weRow]);
+  check("N1c. «Verificada» (198): con la concesión revocada → false (el hogar conserva la suya)", (await nv(A)) === false && (await nv(H)) === true);
   check("R3. Aviso a la administración de A: una asignación futura dependía de esa verificación", affected.length >= 1 && affected.every((n) => n.organization_id === A) && affected.some((n) => n.user_id === adminA.id), affected.length);
   check("R4. Asignaciones NUEVAS ya no la usan: Ana no elegible y asignarla de nuevo se rechaza", eAfter.body.eligibilityStatus === "not_eligible" && a2.status >= 400 && a2.status < 500, [eAfter.body.eligibilityStatus, a2.status, a2.body.error]);
   check("R5. D1 · A: la asignación YA HECHA no se cancela y su inicio se acepta con la base guardada", ci1.status === 201 && st1.rs === "accepted" && st1.status !== "cancelled", [ci1.status, ci1.body.error, st1]);
@@ -358,6 +364,7 @@ async function main() {
   gA = await grant(cred, A);
   await download(tAdminA, A, gA);
   const vA2 = (await verify(tAdminA, A, gA, { decision: "approved" })).body.id as string;
+  const preX1 = await nv(A); // N1 (198): vigente justo antes del cambio
   const sh3 = await newShift(); await assign(sh3); await accept(sh3);
   const s4 = await newShift(); await assign(s4); await accept(s4);
   const supAnnul = await call("POST", `/organizations/${A}/wallet-verifications/${vA2}/annul`, tSupA, { reason: "FRAUD_CONFIRMED" });
@@ -367,6 +374,7 @@ async function main() {
   check("X1. Fraude confirmado: solo ORGANIZATION_ADMIN autorizada anula (supervisión 403); la asignación existente YA NO puede iniciarse",
     supAnnul.status === 403 && annul.status === 200 && annulRow.invalidation_reason === "FRAUD_CONFIRMED" && annulRow.blocks_existing && ci3.status === 409 && ci3.body.error === "WORKER_NOT_ELIGIBLE_NOT_ELIGIBLE",
     [supAnnul.status, annul.status, annulRow, ci3.status, ci3.body.error]);
+  check("N1d. «Verificada» (198): vigente → true; anulada por fraude → false", preX1 === true && (await nv(A)) === false, preX1);
   check("X2. La anulación queda auditada y la cuidadora recibe el aviso; su vista muestra ANNULLED",
     (await q(`SELECT 1 FROM audit_log WHERE action='CAREGIVER_WALLET_VERIFICATION_ANNULLED' AND entity_id=$1`, [vA2])).rowCount === 1 && (await notes(ana.id, "WALLET_VERIFICATION_ANNULLED")) === "1"
       && ((await call("GET", "/me/wallet/verifications", tAna)).body.items as Json[]).some((x) => x.id === vA2 && x.state === "ANNULLED"), vA2);
@@ -383,12 +391,14 @@ async function main() {
   gA = await grant(cred, A);
   await download(tAdminA, A, gA);
   const vA4 = (await verify(tAdminA, A, gA, { decision: "approved" })).body.id as string;
+  const preX4 = await nv(A); // N1 (198): vigente justo antes del cambio
   const s6 = await newShift(); await assign(s6); await accept(s6);
   await q(`UPDATE caregiver_wallet_org_verifications SET snap_expires_at = public.app_wallet_today() - 1 WHERE id=$1`, [vA4]);
   await q(`UPDATE caregiver_wallet_credentials SET expires_at = public.app_wallet_today() - 1 WHERE id=$1`, [cred]);
   const ci6 = await checkIn(s6);
   const v4Row = (await q<{ invalidation_reason: string }>(`SELECT invalidation_reason FROM caregiver_wallet_org_verifications WHERE id=$1`, [vA4])).rows[0];
   check("X4. Vencimiento: con la credencial vencida, ni la verificación ni la base guardada valen (inicio 409)", ci6.status === 409 && v4Row.invalidation_reason === "CREDENTIAL_CHANGED", [ci6.status, v4Row]);
+  check("N1e. «Verificada» (198): vigente → true; credencial vencida → false", preX4 === true && (await nv(A)) === false, preX4);
   await q(`UPDATE caregiver_wallet_credentials SET expires_at = '2030-01-01' WHERE id=$1`, [cred]);
 
   // ------------------------------------------------------------------------------- 8. D5, fin de relación, suspensión, sustitución
@@ -400,17 +410,21 @@ async function main() {
   const sup5 = (await q<{ invalidation_reason: string }>(`SELECT invalidation_reason FROM caregiver_wallet_org_verifications WHERE id=$1`, [vA5])).rows[0];
   check("C1. Verificar de nuevo sustituye a la anterior (SUPERSEDED): una sola abierta por concesión", e5.body.eligibilityStatus === "eligible" && vA6r.status === 201 && openCount === "1" && sup5.invalidation_reason === "SUPERSEDED", [openCount, sup5]);
   const vA6 = vA6r.body.id as string;
+  const preC2 = await nv(A); // N1 (198): vigente justo antes del cambio
   const patch = await call("PATCH", `/me/wallet/credentials/${cred}`, tAna, { issuingEntityName: "Otro Emisor Ficticio" });
   const r6 = (await q<{ invalidation_reason: string }>(`SELECT invalidation_reason FROM caregiver_wallet_org_verifications WHERE id=$1`, [vA6])).rows[0];
   const e6 = await evalElig(tAdminA, A, anaA);
   check("C2. D5: cambiar el emisor deja la verificación HISTÓRICA (CREDENTIAL_CHANGED) y deja de contar", (patch.status === 200 || patch.status === 204) && r6.invalidation_reason === "CREDENTIAL_CHANGED" && e6.body.eligibilityStatus === "not_eligible", [patch.status, r6, e6.body.eligibilityStatus]);
+  check("N1f. «Verificada» (198): vigente → true; datos de la credencial cambiados sin verificar de nuevo → false", preC2 === true && (await nv(A)) === false, preC2);
   await download(tAdminA, A, gA);
   const vA7 = (await verify(tAdminA, A, gA, { decision: "approved" })).body.id as string;
+  const preC3 = await nv(A); // N1 (198): vigente justo antes del cambio
   const upV2 = await call("POST", `/me/wallet/credentials/${cred}/files?filename=cpr-v2.pdf`, tAna, pdf("v2"), "application/pdf");
   const r7 = (await q<{ invalidation_reason: string }>(`SELECT invalidation_reason FROM caregiver_wallet_org_verifications WHERE id=$1`, [vA7])).rows[0];
   const stale = await verify(tAdminA, A, gA, { decision: "approved" });
   check("C3. D5: una versión nueva del documento deja la verificación HISTÓRICA (FILE_REPLACED) y exige abrir la nueva versión antes de verificar",
     upV2.status === 201 && r7.invalidation_reason === "FILE_REPLACED" && stale.status === 409 && stale.body.error === "WALLET_VERIFICATION_DOCUMENT_NOT_OPENED", [upV2.status, r7, stale.status]);
+  check("N1g. «Verificada» (198): vigente → true; documento reemplazado por una versión nueva sin verificar → false", preC3 === true && (await nv(A)) === false, preC3);
   await download(tAdminA, A, gA);
   const vA8 = (await verify(tAdminA, A, gA, { decision: "approved" })).body.id as string;
   await q(`UPDATE organizations SET status='suspended' WHERE id=$1`, [A]);
@@ -438,6 +452,7 @@ async function main() {
   const rej = await verify(tAdminA, A, gA, { decision: "rejected", rejectionReason: "ILLEGIBLE" });
   const eRej = await evalElig(tAdminA, A, anaA);
   check("K1. Un rechazo nunca cuenta; la cuidadora recibe el aviso con el motivo de la lista cerrada", rej.status === 201 && eRej.body.eligibilityStatus === "not_eligible" && (await notes(ana.id, "WALLET_VERIFICATION_REJECTED")) === "1", [rej.status, eRej.body.eligibilityStatus]);
+  check("N1h. «Verificada» (198): verificación rechazada → false", (await nv(A)) === false);
   const par = await Promise.all(Array.from({ length: 8 }, async () => {
     const c = await rtPool.connect();
     try { await asCtx(c, adminA.id, `SELECT public.app_wallet_org_verify($1,$2,'approved',NULL,NULL)`, [anaW, gA], A); return "OK"; } catch (e) { return (e as Error).message; } finally { c.release(); }
@@ -681,6 +696,18 @@ async function main() {
   process.stdout.write(`PERF ${JSON.stringify(perf)}\n`);
 
   // ------------------------------------------------------------------------------- 12. Higiene
+  {
+    // N1i: credencial eliminada. Se parte de una verificación vigente en A y la cuidadora elimina la credencial.
+    let g = await grant(cred, A);
+    if (!g) g = (await q<{ id: string }>(`SELECT id FROM caregiver_wallet_grants WHERE credential_id=$1 AND organization_id=$2 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`, [cred, A])).rows[0]?.id;
+    await download(tAdminA, A, g); await verify(tAdminA, A, g, { decision: "approved" });
+    const before = await nv(A);
+    const del = await call("DELETE", `/me/wallet/credentials/${cred}`, tAna);
+    const exec = await asUserErr(adminA.id, `SELECT public.app_wallet_org_credential_verified($1,$2)`, [A, cred], A);
+    check("N1i. «Verificada» (198): vigente antes → true; credencial eliminada → false (también para una credencial inexistente); app_runtime no puede llamarla",
+      before === true && [200, 204].includes(del.status) && (await nv(A)) === false && (await nv(A, randomUUID())) === false && /permission denied/.test(exec),
+      [before, del.status, exec]);
+  }
   check("H1. Ningún 500 en todo el recorrido", errors500.length === 0, errors500);
   const leak = logged.filter((l) => /wallet\/[0-9a-f-]{36}/.test(l) || l.includes(ana.email) || /X-Amz-Signature/.test(l) || l.includes("Nota privada"));
   check("H2. Los logs no contienen claves del almacenamiento, URLs firmadas, correos ni notas privadas", leak.length === 0, leak.slice(0, 3));

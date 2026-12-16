@@ -17,6 +17,35 @@
 - Hallazgos CF-H13, CF-H14, CF-H17, CF-H18, CF-H19, CF-H20 del registro maestro de seguridad. Rama claude/cf-fase0-borde-ip-limites. Todo desactivado por defecto (ORIGIN_VERIFY_MODE=off, HEALTH_DB_TOKEN sin definir).
 - Pendiente de Rafa: confirmar el valor de ALLOWED_ORIGIN en Railway; aprobar merge y despliegue. H15 (endpoint único) va en ETNARAMVP.
 
+### NETWORK-N5C — Liberación individual, pausa voluntaria y reanudación por la organización (215)
+- Rama claude/n5c-network-liberacion-pausa (sobre N5B `b2e603b`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5B (214), N5A (212/213), #339 y del Issue #349.
+- Orden de despliegue (cuando se autorice): después de 214; luego el frontend N5C (detecta `capabilities.orgPause`, `release`, `decisions` y, en Central, `orgDecisions`). El frontend N5C funciona igual con un backend sin 215.
+- **Despliegue conjunto obligatorio:** backend N5C y frontend N5C van juntos (liberar exige `confirm: true`; un backend anterior rechaza ese cuerpo y este backend rechaza el del frontend anterior). Las capacidades de la organización se calculan según la 215 esté aplicada de verdad.
+- Riesgo residual documentado: si Central reanuda una retención por reportes con una pausa voluntaria debajo sin descartar los reportes, estos siguen pendientes y, cuando la organización reanude, la oferta vuelve a quedar retenida por reportes. Recomendación operativa: descartar o confirmar los reportes en lugar de reanudar.
+- Vuelta atrás: `ops/215…rollback.sql` se niega mientras haya ofertas en pausa voluntaria, visibles o debajo de una retención (reanudarlas o cerrarlas antes). Mismo requisito que N5B: tras una apertura real, suspender antes las operaciones afectadas.
+
+### NETWORK-PRIV-HORAS / N5P — Privacidad de las horas exactas de reportes y avisos (216) · OBLIGATORIO antes de la apertura privada
+- Implementado en la rama claude/n5p-network-privacidad-horas (sobre N5C `ae96112`), PR en borrador. NO autorizado: merge ni despliegue.
+- Orden de despliegue: código N5P → migración 216 → frontend N5P (solo textos, en cualquier orden). No aplicar la 216 sin el código N5P (los avisos se diferirían sin entregarse).
+- Riesgo residual (sin anonimato absoluto): con la retención inmediata, consultar el estado de la oferta repetidamente revela cuándo se alcanzó el umbral. Ver `docs/network/PRIVACIDAD_HORAS_REPORTES.md`.
+
+### NETWORK-N5B — Avisos de identidad, paginación, motivos por categoría y cursor de auditoría (214)
+- Rama claude/n5b-network-avisos-paginacion (sobre N5A, `4261bd4`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5A (212/213), de #339 y del Issue #349.
+- Contenido: A5 (avisos de identidad por vencer a Central a 30 y 7 días y al vencer; recordatorio de 7 días a la organización; idempotentes; fecha de Puerto Rico), A6 (ofertas y reportes paginados con cursor), motivos por categoría con nota de hasta 200, nombres en motivos sin falsos positivos por palabras corrientes, auditoría con «hasta» fijo (asOf) y detección de filas tardías.
+- Orden de despliegue (cuando se autorice): después de 213 y su código de fase 2; luego el frontend N5B (detecta `capabilities.reasonCodes`, `pagedLists`, `identityExpiring`, `auditAsOf`). El frontend N5B funciona igual con un backend de N5A o de N4.
+- Vuelta atrás ordinaria: `ops/214…rollback.sql`, luego `ops/213…`, luego `ops/212…` (cada una se niega si la siguiente sigue aplicada). Conservan la evidencia, su protección, la fase 2 (al revertir solo 214) y los avisos ya enviados; reaplicar no repite avisos.
+- **Después de cualquier apertura con usuarios reales, ninguna reversión se ejecuta con Central operando:** antes hay que suspender las operaciones administrativas afectadas (moderación de reportes, acciones sobre ofertas y cambios de límites) y la tarea periódica (`NETWORK_JOB`), y volver el código a la versión anterior. Si no, la interfaz llamaría a funciones que ya no existen.
+- Reserva de migraciones: 214 = N5B (usada). **Propuesta para N5C: 215** (libre en las 349 ramas remotas a 15-dic). La 216 queda sin reservar.
+
+### NETWORK-N5A — Auditoría administrativa de ETNARA Network (212 fase 1 y 213 fase 2)
+- Rama claude/n5a-network-auditoria (sobre N1 #339), PR en borrador. NO autorizado: merge ni despliegue. Depende de #339 y del Issue #349.
+- Orden de despliegue (cuando se autorice):
+  1. N1 (198), con su respaldo;
+  2. 212 con el código de fase 1;
+  3. frontend N5A (detecta `capabilities.auditV2`);
+  4. 213 con el código de fase 2, cuando no quede ningún frontend N4 en uso y SIEMPRE antes de cualquier apertura con usuarios reales.
+- Vuelta atrás ordinaria: `ops/213…rollback.sql` y luego `ops/212…rollback.sql`. Conservan toda la evidencia y su protección; reaplicar la mantiene idéntica.
+
 ### PUSH-211 — Limpieza de Web Push bloqueada desde el 10-dic (23514)
 - Rama claude/push-limpieza-motivo, migración 211, PR en borrador. NO autorizado: merge, despliegue.
 - Pendiente tras desplegar: confirmar en registros «PUSH_CLEANUP {…}» y ausencia de «PUSH_CLEANUP failed».
