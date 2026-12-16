@@ -503,7 +503,8 @@ async function main() {
     for (let i = 0; i < 40 && mail.length === mailBefore; i++) await new Promise((r) => setTimeout(r, 50));
     const otherNow = await call("GET", "/me/mfa/passkeys", undefined, { token: other.token });
     check("PK18 removing a key with a recent verification: done (204), the account's other sessions are revoked, a notice is emailed",
-      del18.status === 204 && (await keyRow(kW3.id)).status === "revoked" && otherNow.status === 401 && mail.slice(mailBefore).some((m) => m.to === w.email), `${del18.status} other=${otherNow.status} mails=${mail.length - mailBefore}`);
+      del18.status === 204 && (await keyRow(kW3.id)).status === "revoked" && otherNow.status === 401
+        && mail.slice(mailBefore).some((m) => m.to === w.email && /Se quitó una llave de acceso/.test(m.subject)), `${del18.status} other=${otherNow.status} mails=${mail.length - mailBefore}`);
     const sT1 = (await passkeyLogin(t1, kT.t1)).token;
     await stepUp(sT1, kT.t1);
     const del19 = await call("DELETE", `/me/mfa/passkeys/${(await keyRow(kT.t1.id)).id}`, undefined, { token: sT1 });
@@ -734,6 +735,15 @@ async function main() {
     const ownerIn = await login(target, { device: tDev });
     check("PK31 an attack from 1,000 different IPs against one account does not stop the owner on a recognized device; the attackers pile up waits (429)",
       ownerIn.status === 200 && (statuses[429] ?? 0) >= 900, `owner=${ownerIn.status} ${JSON.stringify(statuses)}`);
+    // PK-DEV: recognized devices are bounded per account and purged.
+    const devcap = await person("devcap", { roles: ["WORKER"] });
+    for (let i = 0; i < 23; i++) await login(devcap);
+    const liveDevices = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM trusted_devices WHERE user_id = $1 AND revoked_at IS NULL`, [devcap.userId])).rows[0].n;
+    await q(`UPDATE trusted_devices SET revoked_at = now() - interval '2 days' WHERE user_id = $1 AND revoked_at IS NOT NULL`, [devcap.userId]);
+    await q(`SELECT app_auth_failure_cleanup(200000)`);
+    const allDevices = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM trusted_devices WHERE user_id = $1`, [devcap.userId])).rows[0].n;
+    check("PK-DEV recognized devices: at most 20 live per account; retired and expired ones are purged by the periodic cleanup",
+      liveDevices === 20 && allDevices === 20, `live=${liveDevices} total-after-cleanup=${allDevices}`);
     // PK27: avalanche of 10,000 different non-existent accounts (straight to the counter function).
     await q(`DELETE FROM auth_failure_counters`);
     await q(`SELECT app_auth_failure_hit('acct:' || encode(sha256(('ghost-' || g)::bytea), 'hex'), 900) FROM generate_series(1, 10000) g`);

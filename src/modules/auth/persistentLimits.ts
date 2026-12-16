@@ -132,6 +132,12 @@ function hashDeviceToken(token: string): string {
 export async function issueDeviceToken(trx: unknown, userId: string): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   await sql`INSERT INTO trusted_devices (user_id, token_hash) VALUES (${userId}, ${hashDeviceToken(token)})`.execute(trx as never);
+  // At most 20 recognized devices per account: older ones are retired (and purged a day later by the cleanup).
+  await sql`
+    UPDATE trusted_devices SET revoked_at = now()
+    WHERE user_id = ${userId} AND revoked_at IS NULL
+      AND id NOT IN (SELECT id FROM trusted_devices WHERE user_id = ${userId} AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 20)
+  `.execute(trx as never);
   return token;
 }
 

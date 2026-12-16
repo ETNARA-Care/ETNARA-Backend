@@ -571,6 +571,8 @@ BEGIN
     DELETE FROM public.auth_failure_counters a USING old WHERE a.key_hash = old.key_hash;
     RAISE WARNING 'AUTH_COUNTERS_CAP_REACHED';
   END IF;
+  -- Dispositivos reconocidos caducados o retirados hace más de un día: fuera (no crecen sin límite).
+  DELETE FROM public.trusted_devices d WHERE d.expires_at < now() OR d.revoked_at < now() - interval '1 day';
   RETURN v_deleted;
 END $$;
 

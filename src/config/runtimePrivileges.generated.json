@@ -612,6 +612,7 @@
     ],
     "trusted_devices": [
       "INSERT",
+      "SELECT",
       "UPDATE"
     ],
     "units": [

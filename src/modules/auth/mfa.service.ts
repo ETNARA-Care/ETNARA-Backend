@@ -311,12 +311,14 @@ async function safeSend(to: string, mail: MfaAccountEmail, idempotencyKey: strin
  * Best-effort notice after a committed change; never fails the request and never logs the address.
  * 3B-1: time limit and Idempotency-Key; one retry with the same key if the answer was ambiguous.
  */
-async function notifyMfaChange(userId: string, kind: "enabled" | "replaced" | "disabled"): Promise<void> {
+type MfaNotice = "enabled" | "replaced" | "disabled" | "passkey_added" | "passkey_added_pending" | "passkey_removed";
+async function notifyMfaChange(userId: string, kind: MfaNotice): Promise<void> {
   try {
     const email = await withUserContext(userId, (trx) => accountEmail(trx, userId));
     if (!email) return;
     const key = `mfa-notice/${createHash("sha256").update(`etnara-mfa-notice:${userId}:${kind}:${Date.now()}:${randomBytes(8).toString("hex")}`).digest("hex").slice(0, 40)}`;
-    if ((await safeSend(email, { kind }, key)) === "ambiguous") await safeSend(email, { kind }, key);
+    const body: MfaAccountEmail = kind === "passkey_added" || kind === "passkey_added_pending" ? { kind: "passkey_added", pending: kind === "passkey_added_pending" } : { kind };
+    if ((await safeSend(email, body, key)) === "ambiguous") await safeSend(email, body, key);
   } catch {
     console.warn("MFA change notice failed", { kind });
   }
@@ -542,8 +544,8 @@ async function releaseEmailReservation(userId: string, codeHash: string): Promis
  *   then "sent" or "unconfirmed", never released;
  * - 409 invalid_idempotent_request → not retried, logged as IDEMPOTENCY_MISMATCH by the transport, "unconfirmed".
  */
-async function deliverEmailCode(mail: PendingEmailCode): Promise<"sent" | "unconfirmed"> {
-  const body: MfaAccountEmail = { kind: "email_code", code: mail.code, minutes: MFA_EMAIL_CODE_TTL_MINUTES };
+async function deliverEmailCode(mail: PendingEmailCode, method: "app" | "passkey" = "app"): Promise<"sent" | "unconfirmed"> {
+  const body: MfaAccountEmail = { kind: "email_code", code: mail.code, minutes: MFA_EMAIL_CODE_TTL_MINUTES, ...(method === "passkey" ? { method } : {}) };
   const first = await safeSend(mail.to, body, mail.idempotencyKey);
   if (first === "sent") return "sent";
   if (first === "rejected") {

@@ -265,7 +265,7 @@ export async function enrollOptions(rawToken: string): Promise<{ options: Public
     await storeChallenge(trx, challenge.user_id, "register", options.challenge, { mfaChallengeId: challenge.id }, MFA_SETUP_CHALLENGE_TTL_MINUTES);
     return { options, mail, sentTo: m.maskEmail(email) };
   });
-  const emailDelivery = await m.deliverEmailCode(prepared.mail);
+  const emailDelivery = await m.deliverEmailCode(prepared.mail, "passkey");
   return { options: prepared.options, emailCodeSentTo: prepared.sentTo, emailDelivery };
 }
 
@@ -289,6 +289,7 @@ export async function enrollVerify(rawToken: string, input: { emailCode: string;
     await sql`UPDATE mfa_challenges SET consumed_at = now() WHERE id = ${challenge.id}`.execute(trx);
     return { ok: true, value: { status: registered.status, codes: registered.status === "active" ? await m.issueRecoveryCodes(trx, challenge.user_id) : undefined } };
   });
+  await m.notifyMfaChange(challenge.user_id, result.status === "active" ? "passkey_added" : "passkey_added_pending");
   if (result.status !== "active") return { status: result.status };
   const session = await createSession(challenge.user_id, meta, { mfaVerified: true });
   return { status: result.status, session: { ...session, recoveryCodes: result.codes ?? [] } };
@@ -427,7 +428,7 @@ export async function registerVerify(userId: string, sessionId: string, input: {
     const codes = registered.status === "active" && (left.rows[0]?.n ?? 0) === 0 ? await m.issueRecoveryCodes(trx, userId) : undefined;
     return { ok: true, value: { status: registered.status, recoveryCodes: codes } };
   });
-  if (result.status === "active") await m.notifyMfaChange(userId, "enabled");
+  await m.notifyMfaChange(userId, result.status === "active" ? "passkey_added" : "passkey_added_pending");
   return result;
 }
 
@@ -439,7 +440,7 @@ export async function revokeKey(userId: string, sessionId: string, mfaVerifiedAt
     await rule(() => sql`SELECT app_webauthn_revoke(${userId}::uuid, ${credentialId}::uuid)`.execute(trx));
     await sql`UPDATE sessions SET revoked_at = now() WHERE user_id = ${userId} AND id <> ${sessionId} AND revoked_at IS NULL`.execute(trx);
   });
-  await m.notifyMfaChange(userId, "disabled");
+  await m.notifyMfaChange(userId, "passkey_removed");
 }
 
 // ------------------------------------------------------------------------------------------------ approvals
