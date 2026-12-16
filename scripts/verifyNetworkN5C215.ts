@@ -416,6 +416,8 @@ async function main() {
   const snap = async () => (await q<{ d: string; o: string }>(`SELECT
       (SELECT md5(string_agg(row_to_json(x)::text, '|' ORDER BY id)) FROM network_org_decisions x) d,
       (SELECT md5(string_agg(row_to_json(x)::text, '|' ORDER BY id)) FROM network_admin_decisions x) o`)).rows[0];
+  // 216 (N5P) se apoya en la 215: si está aplicada, se revierte antes (su propio verificador prueba esa reversión).
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   const s1 = await snap();
   const o10 = await publish(A, tA, { title: "Oferta en pausa al revertir" }); await pause(o10);
   const refuse = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");

@@ -9,8 +9,10 @@
 - Riesgo residual documentado: si Central reanuda una retención por reportes con una pausa voluntaria debajo sin descartar los reportes, estos siguen pendientes y, cuando la organización reanude, la oferta vuelve a quedar retenida por reportes. Recomendación operativa: descartar o confirmar los reportes en lugar de reanudar.
 - Vuelta atrás: `ops/215…rollback.sql` se niega mientras haya ofertas en pausa voluntaria, visibles o debajo de una retención (reanudarlas o cerrarlas antes). Mismo requisito que N5B: tras una apertura real, suspender antes las operaciones afectadas.
 
-### NETWORK-PRIV-HORAS — Privacidad de las horas exactas de reportes y avisos (OBLIGATORIO antes de la apertura privada)
-- Requisito ordenado por Rafa (15-dic). Propuesta en `docs/network/PRIVACIDAD_HORAS_REPORTES.md`: aviso diferido a la organización (ventana fija), Central por día; sin modificar 198. Pendiente de decisión (D-P1…D-P3) y de reservar la 216.
+### NETWORK-PRIV-HORAS / N5P — Privacidad de las horas exactas de reportes y avisos (216) · OBLIGATORIO antes de la apertura privada
+- Implementado en la rama claude/n5p-network-privacidad-horas (sobre N5C `ae96112`), PR en borrador. NO autorizado: merge ni despliegue.
+- Orden de despliegue: código N5P → migración 216 → frontend N5P (solo textos, en cualquier orden). No aplicar la 216 sin el código N5P (los avisos se diferirían sin entregarse).
+- Riesgo residual (sin anonimato absoluto): con la retención inmediata, consultar el estado de la oferta repetidamente revela cuándo se alcanzó el umbral. Ver `docs/network/PRIVACIDAD_HORAS_REPORTES.md`.
 
 ### NETWORK-N5B — Avisos de identidad, paginación, motivos por categoría y cursor de auditoría (214)
 - Rama claude/n5b-network-avisos-paginacion (sobre N5A, `4261bd4`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5A (212/213), de #339 y del Issue #349.

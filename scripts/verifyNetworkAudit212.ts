@@ -66,6 +66,10 @@ async function main() {
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
   const db = new pg.Client({ connectionString: adminUrl }); await db.connect();
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
+  // 216 (N5P) retira a propósito las listas de reportes con hora que esta fase prueba: aquí se verifica la fase sin la 216
+  // (su propio verificador, verifyNetworkN5P216, prueba la 216 y su reversión). El código N5P funciona sin ella.
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount)
+    await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
   const u = new URL(adminUrl); u.username = "app_runtime"; u.password = runtimePassword;
@@ -477,6 +481,7 @@ async function main() {
   const snap1 = await snapshot(), rep1 = await reportsSnap();
   const { readFileSync } = await import("node:fs");
   // Orden de reversión 215 → 214 → 213 → 212: con N5B aplicada, primero su reversión (se reaplica abajo con las demás).
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '215_network_liberacion_pausa.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"));
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '214_network_avisos_paginacion.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"));
   if (PHASE === 2) await q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8"));

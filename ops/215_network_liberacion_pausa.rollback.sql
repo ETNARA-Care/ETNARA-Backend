@@ -10,6 +10,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.schema_migrations WHERE filename = '215_network_liberacion_pausa.sql') THEN
     RAISE EXCEPTION '215 rollback: 215 is not applied';
   END IF;
+  IF EXISTS (SELECT 1 FROM public.schema_migrations WHERE filename = '216_network_privacidad_horas.sql') THEN
+    RAISE EXCEPTION '215 rollback: revert 216 (ops/216_network_privacidad_horas.rollback.sql) first';
+  END IF;
   IF EXISTS (SELECT 1 FROM public.network_offers WHERE paused_reason = 'ORGANIZATION') THEN
     RAISE EXCEPTION '215 rollback: offers paused by their organization exist; resolve them first';
   END IF;

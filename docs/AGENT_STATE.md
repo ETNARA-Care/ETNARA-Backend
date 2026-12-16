@@ -1,5 +1,16 @@
 # ETNARA Agent State
 
+## 2026-12-15 (21:26 →) — N5P · privacidad de las horas exactas de reportes y avisos (rama claude/n5p-network-privacidad-horas, sobre N5C ae96112)
+- Autorizado por Rafa (21:26): N5C congelado (backend #354 `ae96112`, frontend #352 `2087776`); reservar la 216 (comprobado: libre en 350 ramas remotas) e implementar solo esta solución. Sin merge ni despliegue; no N5D ni N5E.
+- Migración 216:
+  - aviso de retención por reportes a la organización diferido a las ventanas de 07:00 y 17:00 (hora de la ventana), con cola protegida y entrega idempotente;
+  - retención inmediata sin cambios;
+  - aviso inmediato a Central, uno por oferta mientras no se lea;
+  - listas de reportes de Central (212 y 214) redefinidas con la misma firma para dar solo la fecha (orden y cursor incluidos); la de 198 retirada de app_runtime.
+- Sin cambios en 198 ni en el contrato de la API. Código: solo la llamada a la entrega en la tarea periódica (tolerante a la ausencia de la 216). Reversión: `ops/216…rollback.sql` (entrega lo pendiente una vez y restaura el texto exacto de 212 y 214); la de 215 se niega con la 216 aplicada.
+- Detalle, evaluación de inferencia, despliegue y reversión: `docs/network/PRIVACIDAD_HORAS_REPORTES.md`.
+- Pruebas: 216 17/17; 198 67/67; 212 36/36 y 214 35/35 (sin la 216); 213 11/11; 215 31/31 (con la 216); `npm test` 1080/1080; manifiesto (+1 función) y guardia de prefijos OK.
+
 ## 2026-12-15 (20:15 →) — N5C · liberación individual, pausa voluntaria y reanudación por la organización (rama claude/n5c-network-liberacion-pausa, sobre N5B b2e603b)
 - Autorizado por Rafa (20:15): solo N5C con D1–D8 y condiciones. N5B congelado (backend `b2e603b`, frontend `919adc4`). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. No N5D ni N5E. No se interviene en la Auditoría Maestra; Issue #349 sigue siendo dependencia de despliegue.
 - Migración 215 (libre en las ramas remotas a 15-dic), commit `68a7a49` (+ diseño `a452947`):

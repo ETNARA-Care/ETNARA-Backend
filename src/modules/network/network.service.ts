@@ -392,11 +392,20 @@ export async function runNetworkTick(): Promise<Record<string, number>> {
   if (!NETWORK_N5B) return out;
   // 214 (A5): avisos de identidad por vencer, idempotentes. Si 198 se saltó (sin SHIFT_BOARD), este también.
   // Sin la 214 (código desplegado antes que la migración, o 214 revertida) se omite sin fallar.
+  let merged = out;
   try {
     const a = await sql<{ out: Record<string, number> }>`SELECT public.app_network_identity_expiry_tick() AS out`.execute(db);
-    return { ...out, ...(a.rows[0]?.out ?? {}) };
+    merged = { ...out, ...(a.rows[0]?.out ?? {}) };
   } catch (err) {
-    if ((err as { code?: string })?.code === "42883") return out;
+    if ((err as { code?: string })?.code !== "42883") throw err;
+  }
+  // 216 (N5P): avisos de retención por reportes diferidos a las ventanas de 07:00 y 17:00. Su propia transacción;
+  // sin la 216 (código antes que la migración, o 216 revertida) se omite sin fallar.
+  try {
+    const d = await sql<{ n: number }>`SELECT public.app_network_deferred_notices_tick() AS n`.execute(db);
+    return { ...merged, deferredNoticesDelivered: Number(d.rows[0]?.n ?? 0) };
+  } catch (err) {
+    if ((err as { code?: string })?.code === "42883") return merged;
     throw err;
   }
 }
