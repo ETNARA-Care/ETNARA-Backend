@@ -212,6 +212,7 @@ No es asesoría legal: solo reúne lo registrado en N1 (RR3, RR5 y RR6), N5P y N
 - Al final comprueba el resultado.
 - No modifica la 213 ni ninguna migración congelada, y no toca objetos de MFA ni Passkeys.
 - Reversión: `ops/218_network_disparador_auditoria_pg16.rollback.sql`.
+- La comprobación previa exige el cuerpo **exacto** de la 213 (md5). Si en algún entorno difiriera, aunque fuera por los finales de línea, el `preDeploy` se detendría en la 218 sin cambiar nada. Es intencionado: falla de forma segura.
 
 **Evaluación de menor privilegio:**
 
@@ -222,7 +223,7 @@ No es asesoría legal: solo reúne lo registrado en N1 (RR3, RR5 y RR6), N5P y N
 | Un rol propio, sin inicio de sesión, dueño de la función | Un rol nuevo de clúster | Con RLS forzada y políticas solo para `app_runtime`, ese rol no vería filas y la regla fallaría siempre; harían falta políticas nuevas | Descartada |
 | Disparador no diferido | — | Rompe la regla: la decisión se inserta después del evento en la misma transacción | Descartada |
 
-**Propietario y RLS.** El propietario es `postgres`, un superusuario y el mismo dueño de `network_events`; la migración se niega si no coinciden. Como superusuario, sus lecturas no pasan por la RLS, **exactamente igual que hoy en PostgreSQL 18**: allí el disparador ya se ejecuta como `postgres`, porque lo encola una función `SECURITY DEFINER` de `postgres`. Tampoco cambia quién controla la fila `NEW`: solo funciones `SECURITY DEFINER` de `postgres` pueden insertar en `network_events`. Passkeys (217) usa el mismo patrón en su disparador. Si una migración futura redefiniera la función con `CREATE OR REPLACE` sin `SECURITY DEFINER`, volvería a INVOKER; el verificador lo detecta en la CI con PostgreSQL 16 (T1, T3).
+**Propietario y RLS.** El propietario de la función es el rol de migraciones: `postgres`, superusuario, en todas las pruebas; en producción, quien sea dueño de `network_events`. La migración se niega si la función y `network_events` no tienen el mismo dueño (no comprueba que sea superusuario). Como superusuario, sus lecturas no pasan por la RLS, **exactamente igual que hoy en PostgreSQL 18**: allí el disparador ya se ejecuta como `postgres`, porque lo encola una función `SECURITY DEFINER` de `postgres`. Tampoco cambia quién controla la fila `NEW`: solo funciones `SECURITY DEFINER` de `postgres` pueden insertar en `network_events`. Passkeys (217) usa el mismo patrón en su disparador. Si una migración futura redefiniera la función con `CREATE OR REPLACE` sin `SECURITY DEFINER`, volvería a INVOKER; el verificador lo detecta en la CI con PostgreSQL 16 (T1, T3).
 
 **Por qué no hay escalamiento (verificador `scripts/verifyNetworkAuditTrigger218.ts`, 7/7 en PostgreSQL 16, 17 y 18):**
 
