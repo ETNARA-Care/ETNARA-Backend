@@ -9,7 +9,8 @@
   - listas de reportes de Central (212 y 214) redefinidas con la misma firma para dar solo la fecha (orden y cursor incluidos); la de 198 retirada de app_runtime.
 - Sin cambios en 198 ni en el contrato de la API. Código: solo la llamada a la entrega en la tarea periódica (tolerante a la ausencia de la 216). Reversión: `ops/216…rollback.sql` (entrega lo pendiente una vez y restaura el texto exacto de 212 y 214); la de 215 se niega con la 216 aplicada.
 - Detalle, evaluación de inferencia, despliegue y reversión: `docs/network/PRIVACIDAD_HORAS_REPORTES.md`.
-- Pruebas: 216 17/17; 198 67/67; 212 36/36 y 214 35/35 (sin la 216); 213 11/11; 215 31/31 (con la 216); `npm test` 1080/1080; manifiesto (+1 función) y guardia de prefijos OK.
+- Revisión independiente: APROBADO CON OBSERVACIONES; corregido: la entrega va primero y por separado (también con Network apagado), aviso en el registro si la tarea está apagada y hay vencidos, condición previa NETWORK_JOB=on, sin interruptor para saltarse el diferimiento, el reporte que retiene avisa siempre a Central, cursores antiguos repiten sin saltar, orden con índice por fecha, prueba de las únicas vías que crean una retención por reportes, documento completado.
+- Pruebas: 216 18/18; 198 67/67; 212 36/36 y 214 35/35 (sin la 216); 213 11/11; 215 31/31 (con la 216); `npm test` 1080/1080; arranque con app_runtime 8/8; manifiesto y guardia de prefijos OK.
 
 ## 2026-12-15 (20:15 →) — N5C · liberación individual, pausa voluntaria y reanudación por la organización (rama claude/n5c-network-liberacion-pausa, sobre N5B b2e603b)
 - Autorizado por Rafa (20:15): solo N5C con D1–D8 y condiciones. N5B congelado (backend `b2e603b`, frontend `919adc4`). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. No N5D ni N5E. No se interviene en la Auditoría Maestra; Issue #349 sigue siendo dependencia de despliegue.

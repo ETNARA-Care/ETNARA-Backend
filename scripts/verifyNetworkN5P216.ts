@@ -210,8 +210,8 @@ async function main() {
   const c2 = await centralPending(o1), c2b = await centralPending(o1, central2.id);
   await q(`UPDATE notifications SET read_at = now() WHERE notification_type = 'NETWORK_REPORT_PENDING' AND related_entity_id = $1 AND user_id = $2`, [o1, central.id]);
   await report(o1, 5);
-  check("P3. Central: el aviso inmediato no se repite por cada reporte de la misma oferta mientras no lo lea (cada persona de Central); tras leerlo, el siguiente llega",
-    c2 === 1 && c2b === 1 && (await centralPending(o1)) === 2 && (await centralPending(o1, central2.id)) === 1, { c2, c2b, after: await centralPending(o1) });
+  check("P3. Central: el aviso inmediato no se repite por cada reporte de la misma oferta mientras no lo lea, salvo el que retiene la oferta (siempre avisa); tras leerlo, el siguiente llega",
+    c1 === 1 && c2 === 2 && c2b === 2 && (await centralPending(o1)) === 3 && (await centralPending(o1, central2.id)) === 2, { c1, c2, c2b, after: await centralPending(o1) });
 
   // --- P4 · lo que la organización puede ver --------------------------------------------------------------------------
   const ov = (await call("GET", `${ORGB}/offers/${o1}`, tA)).body.offer as Json;
@@ -340,6 +340,14 @@ async function main() {
   check("P12b. Reaplicar la 216: nada se entrega dos veces y la lista vuelve a ser por fecha",
     redo === 0 && deliveredAfter === deliveredBefore && listAgain.length > 0 && listAgain.every((x) => new Date(x.createdAt).getUTCHours() === 16 && new Date(x.createdAt).getUTCMinutes() === 0),
     { redo, deliveredBefore, deliveredAfter });
+
+  // --- P13 · quién puede crear una retención por reportes (si aparece otra vía, esta prueba obliga a revisarla) ---------
+  const holders = (await q<{ p: string }>(`SELECT DISTINCT proname p FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+      AND prosrc ~ $1 ORDER BY 1`, ["paused_reason\\s*=\\s*'REPORTS'\\s*,"])).rows.map((r) => r.p);
+  const overdueRt = (await rt.query<{ n: number }>(`SELECT app_network_deferred_notices_overdue() n`)).rows[0].n;
+  const idx = (await q(`SELECT 1 FROM pg_indexes WHERE indexname = 'network_offer_reports_central_day_idx'`)).rowCount;
+  check("P13. Solo tres vías crean una retención por reportes y las tres registran OFFER_PAUSED_REPORTS antes de avisar (198 cg_report, disparador de 215, reanudación de 215 sin aviso); índice por fecha; la app puede consultar cuántos avisos vencieron",
+    dump(holders) === dump(["app_network_cg_report", "app_network_org_resume_v2", "app_network_reports_over_org_pause"]) && overdueRt === 0 && idx === 1, { holders, overdueRt, idx });
 
   check("Z1. Ningún 500", errors500.length === 0, errors500.slice(0, 10));
   server.close(); await pool.end(); await rt.end(); await db.end();

@@ -33,6 +33,8 @@ END $$;
 DROP TRIGGER IF EXISTS notifications_network_report_privacy ON public.notifications;
 DROP FUNCTION IF EXISTS public.app_network_defer_report_notice();
 DROP FUNCTION IF EXISTS public.app_network_deferred_notices_tick();
+DROP FUNCTION IF EXISTS public.app_network_deferred_notices_overdue();
+DROP INDEX IF EXISTS public.network_offer_reports_central_day_idx;
 DROP FUNCTION IF EXISTS public.app_network_deferred_notices_deliver_at(timestamptz);
 DROP FUNCTION IF EXISTS public.app_network_notice_window(timestamptz);
 -- Listas de reportes de Central: texto EXACTO de 212 (v2) y 214 (página), con la hora real (estado de N5C).

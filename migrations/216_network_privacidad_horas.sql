@@ -106,7 +106,10 @@ BEGIN
       RETURN NULL;
     END IF;
   ELSIF NEW.notification_type = 'NETWORK_REPORT_PENDING' THEN
-    IF EXISTS (SELECT 1 FROM public.notifications n WHERE n.user_id = NEW.user_id AND n.notification_type = 'NETWORK_REPORT_PENDING'
+    -- El reporte que retiene la oferta avisa siempre: Central sabe al momento que la organización ya está afectada.
+    IF NOT EXISTS (SELECT 1 FROM public.network_events e WHERE e.offer_id = NEW.related_entity_id AND e.event = 'OFFER_PAUSED_REPORTS'
+                      AND e.occurred_at = now())
+       AND EXISTS (SELECT 1 FROM public.notifications n WHERE n.user_id = NEW.user_id AND n.notification_type = 'NETWORK_REPORT_PENDING'
                   AND n.related_entity_id = NEW.related_entity_id AND n.read_at IS NULL) THEN
       RETURN NULL;
     END IF;
@@ -142,6 +145,12 @@ RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, publ
   SELECT public.app_network_deferred_notices_deliver_at(now())
 $$;
 
+-- Avisos vencidos sin entregar (para el registro de arranque cuando la tarea periódica está apagada). Solo un número.
+CREATE OR REPLACE FUNCTION public.app_network_deferred_notices_overdue()
+RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT count(*)::integer FROM public.network_deferred_org_notices d WHERE d.delivered_at IS NULL AND d.deliver_at <= now()
+$$;
+
 -- 5. Reportes para Central solo por fecha (redefinición de 212 y 214, misma firma) ---------------------------------------
 -- created_at deja de ser la hora real: es el MEDIODÍA (12:00 de Puerto Rico) de la fecha del reporte. Orden por (fecha, id):
 -- dentro del mismo día el orden es por id (aleatorio), así ni el orden ni el cursor (que el código arma con created_at)
@@ -170,7 +179,7 @@ BEGIN
     JOIN public.organizations org ON org.id = r.organization_id
     LEFT JOIN public.users u ON u.id = r.reviewed_by_user_id
    WHERE (p_status IS NULL OR r.status = p_status) AND (p_offer IS NULL OR r.offer_id = p_offer)
-   ORDER BY public.app_network_report_noon(r.created_at) DESC, r.id DESC LIMIT 200;
+   ORDER BY ((r.created_at AT TIME ZONE 'America/Puerto_Rico')::date) DESC, r.id DESC LIMIT 200;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.app_platform_network_reports_page(p_status text, p_offer uuid, p_org uuid, p_cursor_ts timestamptz, p_cursor_id uuid,
@@ -182,7 +191,11 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS
 #variable_conflict use_column
 DECLARE
   v_limit integer := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 101);
-  v_cursor timestamptz := CASE WHEN p_cursor_ts IS NULL THEN NULL ELSE public.app_network_report_noon(p_cursor_ts) END;
+  v_day date := (p_cursor_ts AT TIME ZONE 'America/Puerto_Rico')::date;
+  -- Un cursor emitido antes de la 216 (con la hora real, no el mediodía) vuelve a empezar ese día: puede repetir filas de
+  -- ese día, nunca saltarlas.
+  v_id uuid := CASE WHEN p_cursor_ts IS NOT NULL AND p_cursor_ts <> public.app_network_report_noon(p_cursor_ts)
+                    THEN 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid ELSE p_cursor_id END;
 BEGIN
   PERFORM public.app_network_require_central();
   IF (p_cursor_ts IS NULL) <> (p_cursor_id IS NULL) THEN RAISE EXCEPTION 'INVALID_PAYLOAD' USING ERRCODE = '22023'; END IF;
@@ -195,10 +208,14 @@ BEGIN
     JOIN public.organizations org ON org.id = r.organization_id
     LEFT JOIN public.users u ON u.id = r.reviewed_by_user_id
    WHERE (p_status IS NULL OR r.status = p_status) AND (p_offer IS NULL OR r.offer_id = p_offer) AND (p_org IS NULL OR r.organization_id = p_org)
-     AND (v_cursor IS NULL OR (public.app_network_report_noon(r.created_at), r.id) < (v_cursor, p_cursor_id))
-   ORDER BY public.app_network_report_noon(r.created_at) DESC, r.id DESC
+     AND (p_cursor_ts IS NULL OR (((r.created_at AT TIME ZONE 'America/Puerto_Rico')::date), r.id) < (v_day, v_id))
+   ORDER BY ((r.created_at AT TIME ZONE 'America/Puerto_Rico')::date) DESC, r.id DESC
    LIMIT v_limit;
 END $$;
+
+-- Orden por (fecha de Puerto Rico, id) con índice (la expresión es inmutable; el de 214 por hora deja de servir aquí).
+CREATE INDEX IF NOT EXISTS network_offer_reports_central_day_idx
+  ON public.network_offer_reports (((created_at AT TIME ZONE 'America/Puerto_Rico')::date) DESC, id DESC);
 
 -- 6. Permisos -------------------------------------------------------------------------------------------------------------
 DO $$
@@ -210,7 +227,7 @@ BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM app_runtime', f);
   END LOOP;
-  FOREACH f IN ARRAY ARRAY['public.app_network_deferred_notices_tick()',
+  FOREACH f IN ARRAY ARRAY['public.app_network_deferred_notices_tick()', 'public.app_network_deferred_notices_overdue()',
       'public.app_platform_network_reports_v2(text, uuid)', 'public.app_platform_network_reports_page(text, uuid, uuid, timestamptz, uuid, integer)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO app_runtime', f);
