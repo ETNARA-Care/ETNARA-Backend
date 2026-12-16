@@ -175,6 +175,12 @@ async function has215(trx: Parameters<Parameters<typeof withUserContext>[1]>[0],
 // ----------------------------------------------------------------------------------------------- 215 · N5C
 /** 215 aplicada con este código: pausa voluntaria, liberación individual e historial de decisiones de la organización. */
 export const NETWORK_N5C = true;
+/** ¿Está aplicada la 215? Las capacidades de la organización lo consultan para no ofrecer acciones sin su función
+ *  (código desplegado antes que la migración, o 215 revertida sin volver el código). Consulta barata, sin caché. */
+export async function n5cApplied(): Promise<boolean> {
+  if (!NETWORK_N5C) return false;
+  return (await sql<{ ok: boolean }>`SELECT to_regprocedure('public.app_network_org_pause(uuid,text,text)') IS NOT NULL AS ok`.execute(db)).rows[0].ok;
+}
 export function pauseOffer(userId: string, organizationId: string, offerId: string, code: string, note: string | null) {
   return inOrg(userId, organizationId, async (trx) => (await sql<{ r: string }>`
     SELECT public.app_network_org_pause(${offerId}::uuid, ${code}, ${note}) AS r`.execute(trx)).rows[0].r);

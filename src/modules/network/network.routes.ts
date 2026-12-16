@@ -151,10 +151,10 @@ router.get(`${ORG}/identity`, requireAuth, enabled, route("network-org-identity"
   res.json(await svc.orgIdentity(req.auth!.userId, p[0]));
 }));
 // 215 (N5C): lo que admite el backend para el portal de la organización.
-const orgCapabilities = () => ({ orgPause: svc.NETWORK_N5C, release: svc.NETWORK_N5C, decisions: svc.NETWORK_N5C });
+const orgCapabilities = async () => { const on = await svc.n5cApplied(); return { orgPause: on, release: on, decisions: on }; };
 router.get(`${ORG}/offers`, requireAuth, enabled, route("network-org-offers", async (req, res) => {
   const p = ids(req, "organizationId"); if (!p) return bad(res, "INVALID_ID");
-  res.json({ items: await svc.orgOffers(req.auth!.userId, p[0]), capabilities: orgCapabilities() });
+  res.json({ items: await svc.orgOffers(req.auth!.userId, p[0]), capabilities: await orgCapabilities() });
 }));
 router.post(`${ORG}/offers`, requireAuth, enabled, route("network-org-offer-create", async (req, res) => {
   const p = ids(req, "organizationId"); if (!p) return bad(res, "INVALID_ID");
@@ -163,7 +163,7 @@ router.post(`${ORG}/offers`, requireAuth, enabled, route("network-org-offer-crea
 }));
 router.get(`${ORG}/offers/:offerId`, requireAuth, enabled, route("network-org-offer", async (req, res) => {
   const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
-  res.json({ offer: await svc.orgOffer(req.auth!.userId, p[0], p[1]), capabilities: orgCapabilities() });
+  res.json({ offer: await svc.orgOffer(req.auth!.userId, p[0], p[1]), capabilities: await orgCapabilities() });
 }));
 router.put(`${ORG}/offers/:offerId`, requireAuth, enabled, route("network-org-offer-update", async (req, res) => {
   const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");

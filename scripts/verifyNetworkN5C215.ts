@@ -437,18 +437,19 @@ async function main() {
   const resumeOld = await call("POST", `${ORGB}/offers/${o10}/pause`, tA, { reasonCode: "REVISION_INTERNA" });
   // Sin la 215, lo que ya existía sigue funcionando con este código: la lista de la cuidadora y la reanudación de 198.
   const cgListOld = await call("GET", "/me/network/applications", tCg[1]);
+  const capsOld = (await call("GET", `${ORGB}/offers`, tA)).body.capabilities;
   const oOld = await publish(A, tA, { title: "Oferta sin 215 pausada por identidad" });
   await call("POST", `/platform/organizations/${A}/network-identity/revoke`, tC, { reason: "Revocación de prueba sin la 215" });
   await call("POST", `/platform/organizations/${A}/network-identity`, tC, { evidence });
   const resOld = await resume(oOld);
   await resume(o10);   // la revocación de prueba también pausó esta (IDENTITY); 198 la reanuda
-  check("C8a. Reversión de la 215: se niega con ofertas en pausa voluntaria (y la 214 se niega antes que la 215); después quita lo nuevo, restaura la restricción y el texto exacto de 212 y 214, y conserva el historial protegido",
+  check("C8a. Reversión de la 215: se niega con ofertas en pausa voluntaria (y la 214 se niega antes que la 215); después quita lo nuevo (y el portal deja de ofrecer pausar, liberar e historial), restaura la restricción y el texto exacto de 212 y 214, y conserva el historial protegido",
     refuse.includes("offers paused by their organization") && refuseUnder.includes("voluntary pause underneath") && refuse214.includes("revert 215")
-      && cgListOld.status === 200 && resOld.status === 200 && resOld.body.status === "PUBLISHED" && gone === "0" && !con2.includes("ORGANIZATION")
+      && cgListOld.status === 200 && capsOld?.orgPause === false && capsOld?.release === false && capsOld?.decisions === false && resOld.status === 200 && resOld.body.status === "PUBLISHED" && gone === "0" && !con2.includes("ORGANIZATION")
       && (await pros("public.app_platform_network_offer_action_v2(uuid,text,text)")) === bodyOf(m212, "CREATE OR REPLACE FUNCTION public.app_platform_network_offer_action_v2(")
       && (await pros("public.app_network_audit_rows(uuid,uuid,text[],timestamptz)")) === bodyOf(m214, "CREATE OR REPLACE FUNCTION public.app_network_audit_rows(")
       && s2.d === s1b.d && s2.o === s1b.o && prot.includes("NETWORK_AUDIT_APPEND_ONLY") && resumeOld.status >= 500,
-    [refuse, refuseUnder, refuse214, gone, con2, prot, resumeOld.status, cgListOld.status, resOld.body]);
+    [refuse, refuseUnder, refuse214, gone, con2, prot, resumeOld.status, cgListOld.status, capsOld, resOld.body]);
   errors500.splice(0);   // la ruta nueva sin su función tras revertir es esperable (el código se vuelve a N5B junto con la reversión)
   { const m = new pg.Client({ connectionString: adminUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }

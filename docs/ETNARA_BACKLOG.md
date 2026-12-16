@@ -5,7 +5,9 @@
 ### NETWORK-N5C — Liberación individual, pausa voluntaria y reanudación por la organización (215)
 - Rama claude/n5c-network-liberacion-pausa (sobre N5B `b2e603b`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5B (214), N5A (212/213), #339 y del Issue #349.
 - Orden de despliegue (cuando se autorice): después de 214; luego el frontend N5C (detecta `capabilities.orgPause`, `release`, `decisions` y, en Central, `orgDecisions`). El frontend N5C funciona igual con un backend sin 215.
-- Vuelta atrás: `ops/215…rollback.sql` se niega mientras haya ofertas en pausa voluntaria (reanudarlas o cerrarlas antes). Mismo requisito que N5B: tras una apertura real, suspender antes las operaciones afectadas.
+- **Despliegue conjunto obligatorio:** backend N5C y frontend N5C van juntos (liberar exige `confirm: true`; un backend anterior rechaza ese cuerpo y este backend rechaza el del frontend anterior). Las capacidades de la organización se calculan según la 215 esté aplicada de verdad.
+- Riesgo residual documentado: si Central reanuda una retención por reportes con una pausa voluntaria debajo sin descartar los reportes, estos siguen pendientes y, cuando la organización reanude, la oferta vuelve a quedar retenida por reportes. Recomendación operativa: descartar o confirmar los reportes en lugar de reanudar.
+- Vuelta atrás: `ops/215…rollback.sql` se niega mientras haya ofertas en pausa voluntaria, visibles o debajo de una retención (reanudarlas o cerrarlas antes). Mismo requisito que N5B: tras una apertura real, suspender antes las operaciones afectadas.
 
 ### NETWORK-PRIV-HORAS — Privacidad de las horas exactas de reportes y avisos (OBLIGATORIO antes de la apertura privada)
 - Requisito ordenado por Rafa (15-dic). Propuesta en `docs/network/PRIVACIDAD_HORAS_REPORTES.md`: aviso diferido a la organización (ventana fija), Central por día; sin modificar 198. Pendiente de decisión (D-P1…D-P3) y de reservar la 216.
