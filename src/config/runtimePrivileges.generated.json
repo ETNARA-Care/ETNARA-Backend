@@ -746,6 +746,8 @@
     "app_network_cg_respond",
     "app_network_cg_revoke_consent",
     "app_network_cg_withdraw",
+    "app_network_deferred_notices_overdue",
+    "app_network_deferred_notices_tick",
     "app_network_identity_expiry_tick",
     "app_network_offer_logo",
     "app_network_org_application_credentials",

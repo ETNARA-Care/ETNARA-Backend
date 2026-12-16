@@ -1,56 +1,102 @@
-# Privacidad de las horas exactas de reportes y avisos — requisito obligatorio antes de la apertura privada
+# Privacidad de las horas exactas de reportes y avisos (N5P · migración 216)
 
-**Estado:** REQUISITO REGISTRADO + PROPUESTA (sin implementar). Ordenado por Rafa el 15-dic-2026 al aprobar N5C:
-«Registrar la privacidad de las horas exactas de reportes y notificaciones como requisito obligatorio antes de la apertura
-privada. Preparar una solución separada sin modificar N1.»
+**Estado:** IMPLEMENTADO en rama aislada (`claude/n5p-network-privacidad-horas`, sobre N5C). Requisito obligatorio antes de la
+apertura privada. Sin fusionar ni desplegar. Autorizado por Rafa el 15-dic-2026 (21:26).
 
-No se modifica la migración 198 (N1) ni ninguna migración congelada. La solución propuesta iría en una migración nueva
-(**216**, a reservar solo si Rafa la aprueba) que redefine funciones, como ya hicieron 212–215. Nada de esto es parte de N5C.
+## Qué se protege y qué no se promete
 
-## Qué se protege
+Se trata de que una organización no pueda deducir **quién** reportó una oferta a partir de **cuándo** ocurrió algo.
 
-Que nadie fuera de ETNARA Central pueda deducir **quién reportó** una oferta por **cuándo** ocurrió algo. El riesgo real es la
-organización: si sabe la hora exacta en que su oferta quedó retenida por reportes, puede cruzarla con la actividad de las
-cuidadoras (quién solicitó, retiró o rechazó justo antes) y señalar a quien reportó.
+**No hay anonimato absoluto.** La retención sigue siendo inmediata, por decisión de Rafa (se retrasa el aviso, no la
+protección). Por eso quedan vías indirectas, descritas abajo, que reducen el riesgo pero no lo eliminan. Lo que sí garantiza
+la 216 es que ningún dato **enviado** por ETNARA a la organización lleva la hora del reporte, y que Central solo lo ve por fecha.
 
-## Inventario verificado (código en `b2e603b`/`68a7a49`)
+## Decisiones aplicadas (Rafa, 15-dic 21:26)
 
-| # | Dónde queda la hora exacta | Quién la ve | Estado |
+| # | Decisión | Implementación |
+|---|---|---|
+| 1 | Avisos a la organización en dos ventanas: 07:00 y 17:00 de Puerto Rico | Cola `network_deferred_org_notices` y `app_network_notice_window` (siguiente ventana estrictamente posterior; Puerto Rico no usa horario de verano). El aviso entregado lleva la **hora de la ventana**, no la del reporte ni la de la entrega. |
+| 2 | Las retenciones automáticas siguen siendo inmediatas, con las condiciones de siempre | 198 y 215 sin cambios. |
+| 3 | Se retrasa el aviso, no la protección | Un disparador sobre `notifications` intercepta solo el aviso `NETWORK_OFFERS_PAUSED` creado en la misma transacción que una retención por reportes. |
+| 4 | Central puede intervenir de inmediato | Su aviso `NETWORK_REPORT_PENDING` sigue llegando al momento. Ahora es uno por oferta y persona mientras no lo lea, para que no fije la hora de cada reporte. El reporte que **retiene** la oferta avisa siempre, para que Central sepa de inmediato que la organización ya está afectada. |
+| 5 | Central ve los reportes solo por fecha | Las listas de 212 y 214 se redefinen con la **misma firma**: `created_at` es el mediodía de Puerto Rico de la fecha, el orden es (fecha, id) y el cursor va por fecha. La de 198, sin uso, deja de estar disponible para `app_runtime`. |
+
+**Evidencia original:** `network_offer_reports.created_at`, `network_events.occurred_at` y `network_deferred_org_notices.created_at`
+se conservan intactos. Solo tienen acceso el propietario de la base y las auditorías internas; `app_runtime` no puede leerlos
+(comprobado en P0 y P11).
+
+## Evaluación de inferencia temporal
+
+| Vía | Quién | Antes | Con la 216 |
 |---|---|---|---|
-| H1 | `notifications.created_at` del aviso `NETWORK_OFFERS_PAUSED` que 198 crea a las administradoras de la organización en el mismo instante del reporte que alcanza el umbral (`app_network_report_offer`, 198 l. ~1062) | **Organización** | **Abierto** — es la fuga principal |
-| H2 | El cambio de estado de la oferta a `PAUSED/REPORTS` (la organización puede consultar su oferta repetidamente y ver cuándo cambió) | Organización | Inherente: acotable, no eliminable sin retrasar la retención |
-| H3 | `network_offer_reports.created_at` en la lista de reportes de Central | Central | Aceptable (Central decide sobre reportes); se propone mostrarla por día igualmente |
-| H4 | `notifications.created_at` de `NETWORK_REPORT_PENDING` a Central | Central | Igual que H3 |
-| H5 | Auditoría: `OFFER_PAUSED_REPORTS` | Central | **Cerrado en N5B (214)**: solo día |
-| H6 | Auditoría: `OFFER_REPORTED` | — | **Cerrado**: 212/214 lo excluyen de la auditoría; el evento no guarda quién reportó |
-| H7 | N5C (215): la conversión de una pausa voluntaria a `REPORTS` también avisa a la organización al instante | Organización | **Abierto**, mismo caso que H1 (215 reutiliza `app_network_notify_admins`) |
+| Aviso a la organización por retención por reportes (198 y disparador de 215) | Organización | Hora exacta | **Cerrada.** Llega a las 07:00 o a las 17:00, con esa hora; varias retenciones de la misma oferta antes de una ventana dan un solo aviso. Solo indica que la retención ocurrió desde la ventana anterior (como máximo 10 h de día y 14 h de noche). |
+| Respuestas de la API de la organización (ficha y lista de ofertas) | Organización | Sin hora de retención (verificado) | Igual: ni `pausedAt`, ni `updatedAt`, ni contadores de reportes (P4). |
+| **Estado de la oferta** (consultar la ficha una y otra vez) | Organización | Hora exacta, con la precisión de cada consulta | **Riesgo residual inherente a la retención inmediata.** No se oculta el estado: ocultarlo retrasaría la protección o haría fallar acciones de forma engañosa. |
+| Lista pública de ofertas (desaparece al retenerse) | Cualquiera (p. ej. una cuenta de cuidadora que colabore con la organización) | Igual que el estado | Residual, igual que el estado. |
+| Reanudar (198 o 215) rechazado por reportes pendientes | Organización | Indica que hay reportes pendientes | Residual. Solo informa que se alcanzó el umbral (≥ 2 personas distintas por defecto), lo mismo que el estado. |
+| Contadores (`pendingReports`) | Solo Central | Central | Central (moderación). |
+| Lista de reportes de Central (198, 212 y 214) | Central | Hora exacta, orden por hora y cursor con microsegundos | **Cerrada.** Solo fecha; dentro del día el orden es por id; el cursor lleva la fecha (P5). Un cursor emitido antes de la 216 vuelve a empezar ese día: puede repetir filas de ese día, nunca saltarlas (P5b). |
+| Ficha de oferta de Central | Central | Sin horas de reportes | Igual (P6). |
+| Auditoría de Central | Central | `OFFER_PAUSED_REPORTS` solo con el día (214); `OFFER_REPORTED` excluido | Igual (P6). |
+| Aviso inmediato a Central (`NETWORK_REPORT_PENDING`) | Central | Uno por reporte, con hora | **Reducido.** Uno por oferta mientras no se lea, más el del reporte que retiene la oferta: su llegada fija esas horas. Es inherente a la decisión 4 (intervenir de inmediato). |
+| **Acciones inmediatas de Central** (retener o cerrar la oferta poco después de un reporte) | Organización | Aviso inmediato | **Residual por la decisión 4.** El aviso de una acción de Central (`NETWORK_OFFERS_PAUSED` por Central, `NETWORK_OFFER_CLOSED_BY_CENTRAL`) llega al momento y no lleva la hora del reporte, pero si Central actúa a los pocos minutos, su hora se acerca a la del reporte. Recomendación operativa: cuando no haya urgencia, decidir sobre los reportes en bloques (por ejemplo, en las mismas ventanas). |
+| Reversión de la 216 poco después de un reporte | Organización | — | **Residual.** La reversión entrega en el acto los avisos pendientes; si ocurre poco después de un reporte, su hora se acerca a la de ese reporte. Recomendación: revertir justo después de una ventana. |
+| Cursores de auditoría | Central | Cerrado en N5B (asOf, solo el día) | Igual. |
 
-## Propuesta (para decisión de Rafa)
+Con la retención inmediata, la vía principal que queda es **consultar el estado repetidamente**. El umbral exige varias
+personas distintas y la organización no sabe cuántas ni cuáles reportaron. Aun así, si muy pocas cuidadoras tuvieron contacto
+con la oferta justo antes del cambio, la organización podría sospechar de ellas. Por decisión 2 no se aplica la mitigación de
+«pocas solicitantes».
 
-**P1 · Aviso diferido a la organización (cierra H1 y H7).** 216 redefine `app_network_report_offer` (y el disparador de 215)
-para que **no** inserte el aviso a la organización en el momento; en su lugar deja una fila en una tabla de avisos diferidos
-(`network_deferred_org_notices`, RLS forzada, sin permisos) y una tarea idempotente la entrega en una ventana fija diaria
-(propuesta: 07:00 hora de Puerto Rico), con `created_at` = la ventana, no el reporte. La retención de la oferta **sigue
-siendo inmediata** (seguridad primero). Sin servicios nuevos en Railway: la tarea se engancha al programador que ya ejecuta
-los avisos de vencimiento de identidad (214).
+## Entrega de los avisos diferidos
 
-**P2 · Estado sin hora fina (acota H2).** La organización ya no recibe `pausedAt` (verificado: las vistas de organización no lo
-devuelven). Se documenta como riesgo residual que, consultando su oferta a menudo, puede ver el cambio; con umbral ≥ 2
-reportes distintos y P1, el cruce deja de señalar a una persona concreta salvo con muy pocas solicitantes. Mitigación
-adicional opcional: no retener por reportes ofertas con menos de N solicitantes vivas hasta revisión de Central (decisión comercial).
+- **Tarea:** la periódica de Network (`NETWORK_JOB`, cada 5 minutos) llama a `app_network_deferred_notices_tick()`, que solo
+  entrega lo vencido.
+- **Sin pérdidas ni duplicados:**
+  - cada fila se bloquea (`FOR UPDATE SKIP LOCKED`), se entrega a la administración activa en ese momento y se marca, todo en una
+    sola transacción;
+  - si el proceso se interrumpe o la transacción se deshace, la fila queda pendiente;
+  - si dos procesos corren a la vez, la entrega ocurre una sola vez;
+  - repetir la tarea no duplica nada (P7);
+  - la cola no se puede borrar, vaciar ni alterar; solo admite marcar una fila como entregada una vez (P11).
+- **Independiente del resto de la tarea:** la entrega va primero, en su propia transacción, y también con Network apagado. Un
+  fallo de la tarea de 198 o de 214 no la bloquea.
+- **Con la tarea apagada** (`NETWORK_JOB` distinto de `on`), los avisos se quedan en la cola y se entregan cuando vuelva a correr,
+  con la hora de su ventana. Antes de la 216 el aviso no dependía de la tarea. Por eso, al arrancar con la tarea apagada, el
+  servidor registra `NETWORK_DEFERRED_NOTICES_OVERDUE {count}` si hay avisos vencidos (solo el número).
+- **Organización sin administración activa en la ventana:** el aviso se marca entregado a 0 personas. Es el mismo
+  comportamiento de 198 cuando no hay a quién avisar.
 
-**P3 · Central por día (H3, H4).** Las rutas de Central muestran la fecha del reporte por día (mismo criterio de 214). Opcional:
-Central confía en ETNARA, pero reduce lo que se expone si una cuenta de Central se ve comprometida.
+## Despliegue compatible (cuando se autorice)
 
-## Decisiones que requiere
+El contrato de la API no cambia: las listas mantienen la misma firma y las mismas columnas. El código de N5P funciona con o sin
+la 216 (la tarea omite la entrega si la función no existe), y el de N5C funciona con la 216.
 
-- D-P1: ¿ventana diaria única (07:00) o dos (07:00 y 17:00)?
-- D-P2: ¿se aplica la mitigación de «pocas solicitantes»?
-- D-P3: ¿se aplica P3 en Central?
-- Reservar el prefijo 216 para esto (solo si se aprueba).
+0. **Condición previa obligatoria:** confirmar que `NETWORK_JOB=on` en el entorno de destino. Sin la tarea, los avisos a las
+   organizaciones no se entregarían. No se ha leído ni cambiado ningún interruptor ni variable.
+1. Desplegar el backend N5P (código). Hasta aplicar la 216, el registro `DB_RUNTIME_READINESS` indicará que falta
+   `app_network_deferred_notices_tick`; no afecta al servicio.
+2. Aplicar la migración 216.
+3. Desplegar el frontend N5P (solo textos). Puede ir antes o después: funciona con cualquiera de los dos backends.
 
-## Criterio de cierre (antes de la apertura privada)
+**No aplicar la 216 con el código de N5C sin el de N5P:** los avisos se diferirían pero nadie los entregaría hasta desplegar N5P.
 
-Verificador con PostgreSQL 18 y datos ficticios: tras el reporte que alcanza el umbral, ninguna fila de `notifications` de la
-organización tiene `created_at` entre el reporte y la ventana; la entrega es única aunque la tarea corra dos veces; la retención
-es inmediata; Central sigue recibiendo su aviso.
+## Reversión
+
+`ops/216_network_privacidad_horas.rollback.sql` (se niega si hay migraciones posteriores aplicadas; la de 215 se niega mientras la 216 esté aplicada):
+
+1. Entrega en el acto los avisos pendientes, una sola vez y con la hora de la reversión (no la del reporte; si la reversión ocurre poco después de un reporte, ver el riesgo residual «Reversión de la 216» en la tabla). Si la
+   reversión falla, todo se deshace y siguen pendientes.
+2. Quita el disparador, las funciones de entrega y las demás funciones nuevas, y el índice por fecha. Restaura el **texto exacto** de las listas de 212 y 214 (con
+   hora) y devuelve a `app_runtime` la de 198.
+3. Conserva la cola (evidencia) con su protección.
+
+No hace falta volver antes el código. Después de una apertura con usuarios reales, suspender antes la moderación de reportes.
+Reaplicar la 216 no repite ninguna entrega (P12b).
+
+## Pruebas
+
+`scripts/verifyNetworkN5P216.ts` (PostgreSQL 18, datos ficticios, base desechable): 18/18. La prueba P13 enumera las únicas
+vías que crean una retención por reportes (198 `cg_report`, el disparador de 215 y la reanudación de 215): si aparece otra, falla
+y obliga a revisar que registre `OFFER_PAUSED_REPORTS` antes de avisar. Las de 212 y 214 se ejecutan sin la
+216, porque prueban las listas con hora de su fase; la de 215, con la 216 aplicada.

@@ -60,6 +60,10 @@ async function main() {
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
   const db = new pg.Client({ connectionString: adminUrl }); await db.connect();
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
+  // 216 (N5P) retira a propósito las listas de reportes con hora que esta fase prueba: aquí se verifica la fase sin la 216
+  // (su propio verificador, verifyNetworkN5P216, prueba la 216 y su reversión). El código N5P funciona sin ella.
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount)
+    await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
   const u = new URL(adminUrl); u.username = "app_runtime"; u.password = runtimePassword;
@@ -529,6 +533,7 @@ async function main() {
       FROM network_identity_expiry_alerts WHERE verification_id = ANY($2::uuid[])`, [[C, D, E], [vC, vD, vE]])).rows[0];
   const r1 = await replayed();
   // Con N5C (215) aplicada, primero su reversión (orden 215 → 214); se reaplica abajo con las demás.
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '215_network_liberacion_pausa.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"));
   const refuse213 = await err(() => q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8")));
   await q("ROLLBACK"); // el archivo abre BEGIN; tras el rechazo la transacción queda abortada

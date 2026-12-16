@@ -400,3 +400,24 @@ export async function runNetworkTick(): Promise<Record<string, number>> {
     throw err;
   }
 }
+/**
+ * 216 (N5P): entrega los avisos de retención por reportes diferidos a las ventanas de 07:00 y 17:00. Independiente del resto
+ * de la tarea (un fallo de 198 o 214 no la bloquea) y aunque Network esté apagado. Sin la 216 devuelve null sin fallar.
+ */
+export async function deliverDeferredNotices(): Promise<number | null> {
+  try {
+    return Number((await sql<{ n: number }>`SELECT public.app_network_deferred_notices_tick() AS n`.execute(db)).rows[0]?.n ?? 0);
+  } catch (err) {
+    if ((err as { code?: string })?.code === "42883") return null;
+    throw err;
+  }
+}
+/** 216: cuántos avisos diferidos ya vencieron sin entregarse (null sin la 216). Solo un número. */
+export async function overdueDeferredNotices(): Promise<number | null> {
+  try {
+    return Number((await sql<{ n: number }>`SELECT public.app_network_deferred_notices_overdue() AS n`.execute(db)).rows[0]?.n ?? 0);
+  } catch (err) {
+    if ((err as { code?: string })?.code === "42883") return null;
+    throw err;
+  }
+}
