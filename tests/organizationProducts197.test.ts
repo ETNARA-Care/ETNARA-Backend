@@ -45,7 +45,8 @@ describe("197: inventario de rutas para una organización sin Care", () => {
     ]);
     // 198: TODAS las rutas registradas bajo /network quedan abiertas a Network sin Care (y ninguna más).
     const allNetwork = org.filter((r) => r.split(" ")[1].startsWith("/organizations/:organizationId/network/"));
-    expect(allNetwork.length).toBe(13);
+    // 215 (N5C): + pausar, liberar e historial de decisiones (también sin Care).
+    expect(allNetwork.length).toBe(16);
     expect(network.sort()).toEqual(allNetwork.sort());
     for (const r of org) expect(organizationIdFromPath(concrete(r.split(" ")[1]))).toBe(ID);
   });

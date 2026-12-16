@@ -476,7 +476,8 @@ async function main() {
   const reportsSnap = async () => (await q<{ h: string }>(`SELECT md5(string_agg(id::text || coalesce(review_reason,'') || coalesce(review_batch_of::text,''), '|' ORDER BY id)) h FROM network_offer_reports`)).rows[0].h;
   const snap1 = await snapshot(), rep1 = await reportsSnap();
   const { readFileSync } = await import("node:fs");
-  // Orden de reversión 214 → 213 → 212: con N5B aplicada, primero su reversión (se reaplica abajo con las demás).
+  // Orden de reversión 215 → 214 → 213 → 212: con N5B aplicada, primero su reversión (se reaplica abajo con las demás).
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '215_network_liberacion_pausa.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"));
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '214_network_avisos_paginacion.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"));
   if (PHASE === 2) await q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8"));
   await q(readFileSync(join(process.cwd(), "ops", "212_network_admin_audit.rollback.sql"), "utf8"));

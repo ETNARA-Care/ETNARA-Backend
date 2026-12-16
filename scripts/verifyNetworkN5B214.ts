@@ -528,6 +528,8 @@ async function main() {
       (SELECT count(*) FROM notifications WHERE organization_id = ANY($1::uuid[]) AND notification_type LIKE 'NETWORK_IDENTITY_%')::text n
       FROM network_identity_expiry_alerts WHERE verification_id = ANY($2::uuid[])`, [[C, D, E], [vC, vD, vE]])).rows[0];
   const r1 = await replayed();
+  // Con N5C (215) aplicada, primero su reversión (orden 215 → 214); se reaplica abajo con las demás.
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '215_network_liberacion_pausa.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"));
   const refuse213 = await err(() => q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8")));
   await q("ROLLBACK"); // el archivo abre BEGIN; tras el rechazo la transacción queda abortada
   await q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"));

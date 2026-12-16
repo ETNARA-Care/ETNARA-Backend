@@ -150,9 +150,11 @@ router.get(`${ORG}/identity`, requireAuth, enabled, route("network-org-identity"
   const p = ids(req, "organizationId"); if (!p) return bad(res, "INVALID_ID");
   res.json(await svc.orgIdentity(req.auth!.userId, p[0]));
 }));
+// 215 (N5C): lo que admite el backend para el portal de la organización.
+const orgCapabilities = () => ({ orgPause: svc.NETWORK_N5C, release: svc.NETWORK_N5C, decisions: svc.NETWORK_N5C });
 router.get(`${ORG}/offers`, requireAuth, enabled, route("network-org-offers", async (req, res) => {
   const p = ids(req, "organizationId"); if (!p) return bad(res, "INVALID_ID");
-  res.json({ items: await svc.orgOffers(req.auth!.userId, p[0]) });
+  res.json({ items: await svc.orgOffers(req.auth!.userId, p[0]), capabilities: orgCapabilities() });
 }));
 router.post(`${ORG}/offers`, requireAuth, enabled, route("network-org-offer-create", async (req, res) => {
   const p = ids(req, "organizationId"); if (!p) return bad(res, "INVALID_ID");
@@ -161,7 +163,7 @@ router.post(`${ORG}/offers`, requireAuth, enabled, route("network-org-offer-crea
 }));
 router.get(`${ORG}/offers/:offerId`, requireAuth, enabled, route("network-org-offer", async (req, res) => {
   const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
-  res.json({ offer: await svc.orgOffer(req.auth!.userId, p[0], p[1]) });
+  res.json({ offer: await svc.orgOffer(req.auth!.userId, p[0], p[1]), capabilities: orgCapabilities() });
 }));
 router.put(`${ORG}/offers/:offerId`, requireAuth, enabled, route("network-org-offer-update", async (req, res) => {
   const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
@@ -176,8 +178,28 @@ router.post(`${ORG}/offers/:offerId/publish`, requireAuth, enabled, route("netwo
 }));
 router.post(`${ORG}/offers/:offerId/resume`, requireAuth, enabled, route("network-org-offer-resume", async (req, res) => {
   const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
-  await svc.resumeOffer(req.auth!.userId, p[0], p[1]);
-  res.json({ status: "PUBLISHED" });
+  const r = await svc.resumeOffer(req.auth!.userId, p[0], p[1]);
+  // 215: si entretanto alcanzó el umbral de reportes, queda retenida por reportes (no se publica).
+  res.json(r === "PAUSED_REPORTS" ? { status: "PAUSED", pausedReason: "REPORTS" } : { status: "PUBLISHED" });
+}));
+// 215 (N5C): pausa voluntaria (solo una oferta publicada y sin selecciones vigentes), liberación e historial.
+const orgReasonSchema = z.object({ reasonCode: z.string().regex(/^[A-Z_]{3,40}$/), reasonNote: z.string().max(1000).optional() }).strict();
+const orgNote = (n: string | undefined) => (n === undefined || n.trim() === "" ? null : n.trim());
+router.post(`${ORG}/offers/:offerId/pause`, requireAuth, enabled, route("network-org-offer-pause", async (req, res) => {
+  const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
+  const b = orgReasonSchema.safeParse(req.body); if (!b.success) return bad(res);
+  const note = orgNote(b.data.reasonNote); if (note !== null && note.length > 300) return bad(res, "REASON_REQUIRED");
+  res.json({ status: await svc.pauseOffer(req.auth!.userId, p[0], p[1], b.data.reasonCode, note), pausedReason: "ORGANIZATION" });
+}));
+router.post(`${ORG}/applications/:applicationId/release`, requireAuth, enabled, route("network-org-release", async (req, res) => {
+  const p = ids(req, "organizationId", "applicationId"); if (!p) return bad(res, "INVALID_ID");
+  const b = orgReasonSchema.safeParse(req.body); if (!b.success) return bad(res);
+  const note = orgNote(b.data.reasonNote); if (note !== null && note.length > 300) return bad(res, "REASON_REQUIRED");
+  res.json({ status: await svc.releaseApplication(req.auth!.userId, p[0], p[1], b.data.reasonCode, note) });
+}));
+router.get(`${ORG}/offers/:offerId/decisions`, requireAuth, enabled, route("network-org-decisions", async (req, res) => {
+  const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
+  res.json({ items: await svc.orgDecisions(req.auth!.userId, p[0], p[1]) });
 }));
 router.post(`${ORG}/offers/:offerId/close`, requireAuth, enabled, route("network-org-offer-close", async (req, res) => {
   const p = ids(req, "organizationId", "offerId"); if (!p) return bad(res, "INVALID_ID");
@@ -215,7 +237,9 @@ const settingsSchema = z.object({
 // 212 (N5A): capacidades para que cada frontend use solo lo que el backend admite (compatibilidad en ambos sentidos).
 const capabilities = () => ({ auditV2: true, offerById: true, reasonRequired: svc.NETWORK_AUDIT_PHASE === 2,
   // 214 (N5B): motivos por categoría, listas paginadas, identidades por vencer y auditoría con «hasta» fijo.
-  reasonCodes: svc.NETWORK_N5B, pagedLists: svc.NETWORK_N5B, identityExpiring: svc.NETWORK_N5B, auditAsOf: svc.NETWORK_N5B });
+  reasonCodes: svc.NETWORK_N5B, pagedLists: svc.NETWORK_N5B, identityExpiring: svc.NETWORK_N5B, auditAsOf: svc.NETWORK_N5B,
+  // 215 (N5C): decisiones de las organizaciones en la auditoría (fuente ORGANIZATION).
+  orgDecisions: svc.NETWORK_N5C });
 // Categoría de motivo (214) y nota opcional; la base decide qué categorías admite cada decisión y exige nota en OTRO.
 const reasonCode = z.string().regex(/^[A-Z_]{3,40}$/);
 const reasonNote = z.string().max(1000);
@@ -319,13 +343,13 @@ router.post("/platform/network/flags/:reportId/review", requireAuth, route("netw
 }));
 // A3: auditoría unificada con cursor opaco (instante con microsegundos, fuente y clave).
 const auditQuery = z.object({
-  organizationId: uuid.optional(), offerId: uuid.optional(), sources: z.string().regex(/^(DECISION|EVENT|IDENTITY|PRODUCT)(,(DECISION|EVENT|IDENTITY|PRODUCT)){0,3}$/).optional(),
+  organizationId: uuid.optional(), offerId: uuid.optional(), sources: z.string().regex(/^(DECISION|EVENT|IDENTITY|PRODUCT|ORGANIZATION)(,(DECISION|EVENT|IDENTITY|PRODUCT|ORGANIZATION)){0,4}$/).optional(),
   from: isoDate.optional(), to: isoDate.optional(), cursor: z.string().max(200).optional(), limit: z.coerce.number().int().min(1).max(100).optional(),
 }).strict();
 const usTs = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
 // 214: el cursor lleva también asOf (el «hasta» fijado por la primera página). Uno de N5A (sin asOf) se rechaza: la
 // interfaz vuelve a la primera página.
-const cursorSchema = z.object({ ts: usTs, src: z.number().int().min(1).max(4), key: z.string().regex(/^[0-9A-Za-z:-]{1,40}$/), asOf: usTs }).strict();
+const cursorSchema = z.object({ ts: usTs, src: z.number().int().min(1).max(5), key: z.string().regex(/^[0-9A-Za-z:-]{1,40}$/), asOf: usTs }).strict();
 router.get("/platform/network/audit", requireAuth, route("network-central-audit", async (req, res) => {
   const q = auditQuery.safeParse(req.query); if (!q.success) return bad(res);
   let cursor: svc.AuditCursorV2 | null = null;
