@@ -203,6 +203,22 @@ async function main() {
   const st4 = await sessionState(s4);
   check("C-BR1f an account whose keys are all anchored keeps its verified sessions when it gets another role", st4.open && st4.verified, `open=${st4.open} verified=${st4.verified}`);
 
+  // V-1 (verificación B v2, T2): the key is revoked by its owner BEFORE the promotion, so the promotion revokes nothing.
+  const v1 = await person("v1");
+  const rv1 = await withRole(v1.userId, "WORKER");
+  const kv1 = await register(v1.userId);
+  const sv1 = await verifiedSession(v1.userId);
+  const codeV1 = `${randomBytes(5).toString("hex")}-${randomBytes(5).toString("hex")}`;
+  await q(`INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, $2)`, [v1.userId, rcHash(codeV1)]);
+  const selfRevoke = await asRuntime(v1.userId, `SELECT app_webauthn_revoke($1, $2)`, [v1.userId, kv1.rows[0]?.id]);
+  await q(`INSERT INTO user_roles (organization_membership_id, organization_id, role_id) SELECT $1, $2, id FROM roles WHERE code = 'ORGANIZATION_ADMIN'`, [rv1.membershipId, orgId]);
+  const stv1 = await sessionState(sv1);
+  const kv1after = (await keys(v1.userId))[0];
+  const codesV1 = await codesOf(v1.userId);
+  check("C-BR1g key revoked by its owner before the promotion: the session it verified is no longer verified and its codes are gone",
+    selfRevoke.ok && kv1after?.status === "revoked" && kv1after?.revoked_reason !== "privilege_unanchored" && stv1.open && !stv1.verified && codesV1 === 0,
+    `revoke=${selfRevoke.ok ? "ok" : selfRevoke.message} key=${kv1after?.status}/${kv1after?.revoked_reason} session open=${stv1.open} verified=${stv1.verified} codes=${codesV1}`);
+
   // C-B5: a password reset revokes the recognized devices of the account.
   const { confirmPasswordReset } = await import("../src/modules/auth/auth.service.js");
   const { hashToken } = await import("../src/security/sessionToken.js");

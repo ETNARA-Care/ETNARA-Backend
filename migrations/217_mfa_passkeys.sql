@@ -576,7 +576,7 @@ CREATE TRIGGER memberships_mfa_revoke AFTER INSERT OR UPDATE OF status ON public
 -- llave privilegiada. Las llaves ancladas (aprobadas o añadidas con una anclada) se conservan.
 CREATE OR REPLACE FUNCTION public.app_webauthn_unanchor_on_privilege()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE v_user uuid; v_n integer;
+DECLARE v_user uuid; v_n integer; v_anchored boolean;
 BEGIN
   IF TG_TABLE_NAME = 'user_roles' THEN
     SELECT om.user_id INTO v_user FROM public.organization_memberships om WHERE om.id = NEW.organization_membership_id;
@@ -587,17 +587,19 @@ BEGIN
   UPDATE public.webauthn_credentials c SET status = 'revoked', revoked_at = now(), revoked_reason = 'privilege_unanchored'
    WHERE c.user_id = v_user AND c.status = 'active' AND NOT c.anchored;
   GET DIAGNOSTICS v_n = ROW_COUNT;
-  IF v_n > 0 THEN
-    PERFORM public.app_mfa_log(v_user, NULL, NULL, 'UNANCHORED_KEYS_REVOKED');
-    -- Corrección B-R1 (auditoría B, 16-dic): una sesión verificada con esa llave ya no cuenta como verificada; con
-    -- MFA_ENFORCEMENT=on, cada petición pide de nuevo el segundo factor (403 MFA_STEP_UP_REQUIRED) con una llave
-    -- anclada. No se cierra la sesión, por el mismo motivo que arriba: con MFA apagado no cambia nada.
+  IF v_n > 0 THEN PERFORM public.app_mfa_log(v_user, NULL, NULL, 'UNANCHORED_KEYS_REVOKED'); END IF;
+  SELECT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = v_user AND c.status = 'active' AND c.anchored) INTO v_anchored;
+  -- Corrección B-R1 (auditoría B, 16-dic) y V-1 (verificación B v2): al ascender, una sesión verificada antes deja de
+  -- contar como verificada si pudo verificarse con una llave no anclada: cuando se acaba de revocar una (v_n > 0) o
+  -- cuando la cuenta no tiene ninguna llave anclada activa (p. ej., el atacante revocó él mismo su llave antes del
+  -- ascenso). Con MFA_ENFORCEMENT=on, cada petición pide de nuevo el segundo factor (403 MFA_STEP_UP_REQUIRED) con
+  -- una llave anclada. No se cierra la sesión, por el mismo motivo que arriba: con MFA apagado no cambia nada.
+  IF v_n > 0 OR NOT v_anchored THEN
     UPDATE public.sessions s SET mfa_verified_at = NULL
      WHERE s.user_id = v_user AND s.revoked_at IS NULL AND s.mfa_verified_at IS NOT NULL;
-    -- Los códigos de recuperación emitidos con esa llave también daban el refuerzo (stepUpVerify): fuera, salvo
-    -- que la cuenta tenga otro segundo factor (una llave anclada activa o la app TOTP), a la que pertenecen.
-    IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = v_user AND c.status = 'active' AND c.anchored)
-       AND NOT EXISTS (SELECT 1 FROM public.user_mfa u WHERE u.user_id = v_user AND u.enabled_at IS NOT NULL) THEN
+    -- Los códigos de recuperación emitidos con una llave no anclada también daban el refuerzo (stepUpVerify): fuera,
+    -- salvo que la cuenta tenga otro segundo factor (una llave anclada activa o la app TOTP), a la que pertenecen.
+    IF NOT v_anchored AND NOT EXISTS (SELECT 1 FROM public.user_mfa u WHERE u.user_id = v_user AND u.enabled_at IS NOT NULL) THEN
       DELETE FROM public.mfa_recovery_codes rc WHERE rc.user_id = v_user;
     END IF;
   END IF;
