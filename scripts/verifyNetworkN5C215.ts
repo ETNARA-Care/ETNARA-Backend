@@ -417,6 +417,7 @@ async function main() {
       (SELECT md5(string_agg(row_to_json(x)::text, '|' ORDER BY id)) FROM network_org_decisions x) d,
       (SELECT md5(string_agg(row_to_json(x)::text, '|' ORDER BY id)) FROM network_admin_decisions x) o`)).rows[0];
   // 216 (N5P) se apoya en la 215: si está aplicada, se revierte antes (su propio verificador prueba esa reversión).
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   const s1 = await snap();
   const o10 = await publish(A, tA, { title: "Oferta en pausa al revertir" }); await pause(o10);

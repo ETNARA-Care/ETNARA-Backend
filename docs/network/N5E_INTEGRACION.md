@@ -11,7 +11,7 @@ Lo que N5E **no** hace:
 - aplicar o descartar los 2 cambios pendientes del servicio de respaldo;
 - tocar las ramas congeladas.
 
-Este documento es la guía para el despliegue y la reversión **cuando se autoricen**. Las cifras de los apartados 6 y 7 se obtuvieron en local, con datos ficticios.
+Este documento es la guía para el despliegue y la reversión **cuando se autoricen**. Las cifras de los apartados 6, 9 y 10 se obtuvieron en local, con datos ficticios.
 
 ## 1. Ramas y PR
 
@@ -39,6 +39,8 @@ Con un solo despliegue, el `preDeploy` (`npm run bootstrap:staging`) aplica 198,
 
 Los simulacros S1–S5 (apartado 6) muestran que el código de `main` funciona con cualquiera de esos estados.
 
+**Migraciones del bloque:** 198, 212, 213, 214, 215, 216 y **218** (compatibilidad de la 213 con PostgreSQL 16 y 17; apartado 9).
+
 **Condiciones previas.** Todas requieren autorización expresa de Rafa y ninguna la ejecuta N5E:
 
 1. Respuesta escrita de la Auditoría Maestra en el Issue #349 (respaldos) y en el #358 (coordinación).
@@ -56,43 +58,60 @@ Los simulacros S1–S5 (apartado 6) muestran que el código de `main` funciona c
 
 El frontend funciona con un backend con o sin Network, así que también puede ir antes. Se recomienda después para revisar el backend con calma.
 
-## 3. Reversión y evidencia
+## 3. Procedimiento de recuperación
 
-**Primera opción (la más segura): revertir el código y dejar el esquema.**
+Orden de preferencia, de la opción más segura a la más invasiva. Cada paso en producción requiere autorización expresa de Rafa.
 
-1. Apagar los interruptores de Network.
-2. Volver a desplegar el código de `main` anterior.
-3. Dejar las migraciones aplicadas.
+### 3.1 Primero: revertir el código y conservar el esquema
 
-El S5 y el S6h demuestran que el código de `main` funciona con las 6 migraciones aplicadas, tras un despliegue parcial y tras la reversión ordinaria. No se toca la evidencia.
+1. Apagar los interruptores de Network (`SHIFT_BOARD`; si hace falta, el producto `NETWORK` de las organizaciones).
+2. Volver a desplegar el código de `main` anterior: reversión del PR en GitHub y despliegue normal.
+3. **Dejar todas las migraciones aplicadas** (198, 212–216, 218), con la evidencia dentro de la base.
 
-**Reversión ordinaria del esquema (si hiciera falta).** Una a la vez: `ops/216…` → `215` → `214` → `213` → `212`. Cada guion se niega si queda aplicada una migración posterior de Network, y **conserva la evidencia y su protección**: decisiones, eventos, reportes, la cola de avisos y el historial de la organización.
+Funciona en todos los estados ensayados:
 
-**La 198 ya no se puede revertir una vez aplicada la 216, haya datos o no.** El guion de la 198 (escrito antes) no puede borrar `network_offers` mientras exista la cola de avisos de la 216, que conserva su reversión y que tiene una FK hacia esa tabla. El guion falla **entero, sin cambiar nada** (S6c), incluso con la confirmación `etnara.rollback_198_confirm`; su comentario («con la confirmación se borra todo») ya no describe la realidad. Así lo prevé la propia 212: borrar la evidencia exige autorización expresa, respaldo previo y un procedimiento aparte, que no existe todavía y no se preparó en N5E.
+| Estado de la base | Simulacro |
+| --- | --- |
+| Las 7 de Network aplicadas | S5 |
+| Despliegue parcial (198–213) | S5b |
+| Tras la reversión ordinaria del esquema | S6h |
+| Con Passkeys (217) aplicada | S7e |
 
-**Antes de revertir, preservar la evidencia:**
+No toca la evidencia ni Passkeys. **Es la única recuperación permitida si la 217 ya está en producción.**
+
+### 3.2 Solo si es necesario y seguro: reversión ordinaria del esquema
+
+Requisitos: la 217 y cualquier migración posterior a la 216 **no** deben estar aplicadas (salvo la 218, que es de Network). El código anterior ya debe estar desplegado.
+
+Una a la vez: `ops/218…` → `216…` → `215` → `214` → `213` → `212`.
+
+- La 218 solo devuelve la comprobación de auditoría a INVOKER. En PostgreSQL 18 no cambia nada.
+- Cada guion de 212–216 se niega si queda aplicada una migración posterior, y **conserva la evidencia y su protección**: decisiones, eventos, reportes, la cola de avisos y el historial de la organización.
+- La reversión de la 216 entrega en el acto los avisos pendientes, una sola vez (S6b2). Hacerla justo después de una ventana (07:00 o 17:00).
+
+**Antes de revertir, preservar la evidencia fuera de la base:**
 
 - exportar a CSV cada tabla de Network, sus avisos (`notifications` `NETWORK_%`) y el documento legal `NETWORK_APPLICATIONS`;
 - guardar un manifiesto con el sha256 de cada archivo, con permisos 600 y acceso restringido;
+- conservar el respaldo de volumen;
 - no borrar nunca el texto original de los reportes.
 
-La exportación es la copia de la evidencia fuera de la base. Dentro de la base, la evidencia permanece: las reversiones 216 → 212 la conservan, y la 198 ya no puede borrarla (S6c). El respaldo de volumen se conserva.
+### 3.3 No disponible: borrar Network (la 198)
 
-**Reversión de la 216.** Entrega en el acto los avisos pendientes. Hacerla justo después de una ventana (07:00 o 17:00).
+La 198 ya no se puede revertir una vez aplicada la 216, haya datos o no. Su guion (escrito antes) no puede borrar `network_offers` mientras exista la cola de avisos de la 216, que la referencia por FK. Falla **entero, sin cambiar nada** (S6c), incluso con `etnara.rollback_198_confirm`; su comentario («con la confirmación se borra todo») ya no describe la realidad.
 
-**Dependencias reales con Passkeys (217) y Connect (300–302)** (S7):
+Borrar la evidencia exige autorización expresa, respaldo previo y un procedimiento aparte, como prevé la 212. Ese procedimiento no existe y no se preparó.
 
-- Passkeys se aplica sin errores encima de Network.
-- Ningún objeto de Passkeys depende de objetos de Network.
-- La única relación es la guarda **por número** de la reversión de la 216, que se niega si hay una migración 217 o superior.
-- Con la 217 aplicada, revertir Network exige revertir antes la 217 con su propio guion. El orden de ese caso está ensayado.
+### 3.4 Passkeys (217) y otras correcciones de seguridad
 
-**Estrategia que no retrasa Passkeys ni debilita guardas:**
-
+- **Nunca** se revierte la 217 ni se eliminan credenciales de autenticación para facilitar una reversión de Network (decisión de Rafa, 16-dic, 19:23). Su guion borra las llaves inscritas y el registro de seguridad.
 - Passkeys y cualquier corrección de seguridad pueden ir **antes** que Network.
-- Con la 217 en producción, la **única** reversión de Network permitida es la del código (apagar los interruptores y volver a desplegar `main`), dejando el esquema. El S5 y el S6h demuestran que funciona.
-- **Prohibido en producción:** revertir la 217 para poder revertir Network. Su guion (`ops/217_mfa_passkeys.rollback.sql`) borra las llaves inscritas y el registro de seguridad, y solo vale antes de que se usen. Volver a aplicarla recrea tablas vacías y se pierden llaves y auditoría. El S7d solo demuestra el orden de las guardas en una base desechable.
-- Si hiciera falta revertir el esquema de Network con la 217 aplicada, la única vía es que las guardas de Network comprueben solo migraciones de Network. Exige autorización adicional y revisión; **no se cambió**. Se consultó a la Auditoría Maestra en el #358.
+- **Dependencias** (S7):
+  - la 217 se aplica sin errores encima de Network;
+  - ningún objeto de Passkeys depende de Network;
+  - la 218 queda en vigor tanto si la 217 va antes como después (S7c y S7f).
+- **La única relación entre ambas** es la guarda por número de la reversión de la 216 (217 o superior). Con la 217 aplicada, solo vale 3.1.
+- Cambiar esas guardas para que comprueben solo migraciones de Network exigiría autorización adicional y revisión. **No se cambió.** Consulta pendiente en el #358.
 
 ## 4. Indicador interno de NETWORK_JOB
 
@@ -174,7 +193,45 @@ No es asesoría legal: solo reúne lo registrado en N1 (RR3, RR5 y RR6), N5P y N
 - capacidad de Central para el volumen esperado;
 - revisión legal final.
 
-## 9. Resultados (16-dic-2026, datos ficticios)
+## 9. Migración 218: disparador de auditoría de la 213 compatible con PostgreSQL 16, 17 y 18
+
+**Problema.**
+
+- `network_events_decision_audit_required` (213) es un disparador de restricción **diferido**.
+- Hasta PostgreSQL 17, los disparadores diferidos se ejecutan con el rol que **confirma** la transacción (`app_runtime`), que no puede leer `network_events`. Toda acción de Central falla con un 500.
+- Desde PostgreSQL 18 ([notas de la versión](https://www.postgresql.org/docs/release/18/)), se ejecutan con el rol que **encoló** el disparador. Ese rol es `postgres`, porque el evento lo inserta una función `SECURITY DEFINER` suya.
+- Reproducido el 16-dic con la misma prueba mínima: falla en 16.15 y 17.12; funciona en 18.7.
+
+**Corrección (`migrations/218_network_disparador_auditoria_pg16.sql`, aditiva).**
+
+- La función del disparador pasa a `SECURITY DEFINER`, con `search_path = pg_catalog, public` y sin `EXECUTE` para `PUBLIC` ni `app_runtime`.
+- Antes de cambiar nada, la migración comprueba que:
+  - la función es la de la 213;
+  - su propietario es el de `network_events`;
+  - el disparador sigue diferido.
+- Al final comprueba el resultado.
+- No modifica la 213 ni ninguna migración congelada, y no toca objetos de MFA ni Passkeys.
+- Reversión: `ops/218_network_disparador_auditoria_pg16.rollback.sql`.
+
+**Evaluación de menor privilegio:**
+
+| Opción | Privilegio que añade | Problema | Decisión |
+| --- | --- | --- | --- |
+| `SECURITY DEFINER` en la función del disparador | Ninguno nuevo: la función se ejecuta en 16 y 17 con el mismo rol con el que ya se ejecuta hoy en 18 | — | **Elegida** |
+| `GRANT SELECT` de las dos tablas a `app_runtime` | Lectura directa de eventos y decisiones de Network para toda la aplicación | Amplía el acceso; las políticas RLS dependerían solo del contexto | Descartada |
+| Un rol propio, sin inicio de sesión, dueño de la función | Un rol nuevo de clúster | Con RLS forzada y políticas solo para `app_runtime`, ese rol no vería filas y la regla fallaría siempre; harían falta políticas nuevas | Descartada |
+| Disparador no diferido | — | Rompe la regla: la decisión se inserta después del evento en la misma transacción | Descartada |
+
+**Por qué no hay escalamiento (verificador `scripts/verifyNetworkAuditTrigger218.ts`, 7/7 en PostgreSQL 16, 17 y 18):**
+
+- **No invocable:** nadie puede llamar a la función fuera de un disparador. `app_runtime` no tiene `EXECUTE` y el propio propietario recibe error si la llama directamente.
+- **No expone datos:** su cuerpo solo cuenta filas por claves del evento recién insertado, y solo devuelve `NULL` o lanza `NETWORK_AUDIT_REQUIRED`.
+- **Permisos intactos:** `app_runtime` sigue sin privilegios sobre `network_events` y `network_admin_decisions`; la RLS de ambas sigue forzada, con su política.
+- **La regla se mantiene:** un evento de Central sin su decisión con motivo se sigue rechazando al confirmar.
+- **Aislamiento:** sin contexto de Central, la acción de Central se rechaza.
+- **Reversión e idempotencia:** la reversión vuelve a INVOKER y reaplicar la 218 deja el mismo estado.
+
+## 10. Resultados (16-dic-2026, datos ficticios; la 218 en el apartado 9)
 
 **CI y pruebas del backend:**
 

@@ -15,8 +15,9 @@
  *   S6  Reversión con datos de Network (N5E_DATOS: plantilla con el escenario de L3): evidencia exportada antes (CSV con
  *       sha256, permisos 600); reversión ordinaria 216 → 212 (conserva la evidencia); la 198 con confirmación no puede
  *       borrar Network mientras exista esa evidencia y se deshace entera; datos de Care idénticos; código de main funciona.
- *   S7  Dependencias reales con Passkeys (217, rama 3B-P): ¿se aplica sobre Network? ¿hay dependencias de objetos? La
- *       reversión de la 216 se niega con la 217 aplicada; revertida la 217 (su guion), la de la 216 procede.
+ *   S7  Passkeys (217, rama 3B-P, fijada): se aplica sobre Network; sin dependencias de objetos; la 218 sigue en vigor tanto
+ *       si la 217 va después como antes; con la 217 aplicada la reversión del esquema de Network se niega y la recuperación
+ *       es la del código (humo de main). Nunca se revierte la 217 (decisión de Rafa, 16-dic 19:23).
  *
  *   SIM_SERVER_URL=postgres://postgres@localhost:5434/postgres ETNARA_DISPOSABLE_DB=true \
  *   N5E_MAIN_WORKTREE=/tmp/wt-main N5E_DATOS=etnara_n5e_datos npx tsx scripts/n5e/simulacrosMigracion.ts
@@ -34,8 +35,8 @@ if (!/^postgres(ql)?:\/\/[^@]*@(localhost|127\.0\.0\.1)(:\d+)?\//.test(SERVER)) 
 const ROOT = join(import.meta.dirname, "..", "..");
 const MIG = join(ROOT, "migrations");
 const NETWORK = ["198_network_job_offers.sql", "212_network_admin_audit.sql", "213_network_admin_audit_required.sql", "214_network_avisos_paginacion.sql",
-  "215_network_liberacion_pausa.sql", "216_network_privacidad_horas.sql"];
-const ROLLBACKS = ["216_network_privacidad_horas", "215_network_liberacion_pausa", "214_network_avisos_paginacion", "213_network_admin_audit_required",
+  "215_network_liberacion_pausa.sql", "216_network_privacidad_horas.sql", "218_network_disparador_auditoria_pg16.sql"];
+const ROLLBACKS = ["218_network_disparador_auditoria_pg16", "216_network_privacidad_horas", "215_network_liberacion_pausa", "214_network_avisos_paginacion", "213_network_admin_audit_required",
   "212_network_admin_audit", "198_network_job_offers"].map((f) => join(ROOT, "ops", `${f}.rollback.sql`));
 const WORK = "/tmp/n5e-simulacros";
 const PASSKEYS_SHA = process.env.N5E_PASSKEYS_SHA ?? "d02ce85"; // cabeza revisada de #357 (3B-P), fijada para que el simulacro sea reproducible
@@ -56,6 +57,7 @@ const migrateDir = (name: string, files: string[], edit?: (file: string, sql: st
   return d;
 };
 const ALL = readdirSync(MIG).filter((f) => /^\d{3}_.*\.sql$/.test(f)).sort();
+// La 217 (Passkeys) no está en esta rama; los casos con ella aplicada (antes o después de Network) están en S7.
 const BASE = ALL.filter((f) => !NETWORK.includes(f));
 const dirBase = migrateDir("base", BASE), dirFull = migrateDir("completa", ALL);
 const upTo = (k: number) => migrateDir(`hasta_${NETWORK[k].slice(0, 3)}`, [...BASE, ...NETWORK.slice(0, k + 1)]);
@@ -118,7 +120,7 @@ const SFULL = REF[NETWORK.length - 1];
   const t0 = Date.now(); await quiet(() => applyPendingMigrations(c, dirFull)); const ms = Date.now() - t0;
   const a = await applied(c); const s = await snapshot(c); const f = await fingerprint(c, COLS);
   await quiet(() => applyPendingMigrations(c, dirFull)); const s2 = await snapshot(c);
-  check("S1. Bloque: las 6 migraciones de Network en un solo despliegue, esquema esperado, idempotente", a.length === 6 && JSON.stringify(s) === JSON.stringify(SFULL) && JSON.stringify(s2) === JSON.stringify(s), { ms, aplicadas: a.length });
+  check("S1. Bloque: las 7 migraciones de Network (198, 212–216, 218) en un solo despliegue, esquema esperado, idempotente", a.length === NETWORK.length && JSON.stringify(s) === JSON.stringify(SFULL) && JSON.stringify(s2) === JSON.stringify(s), { ms, aplicadas: a.length });
   check("S1b. Los datos de Care (todas las tablas y columnas previas) quedan idénticos", changed(F0, f).length === 0, changed(F0, f));
   writeFileSync(join(WORK, "s1_duracion_ms.txt"), String(ms));
   await c.end(); }
@@ -135,7 +137,7 @@ for (let k = 0; k < NETWORK.length; k++) {
     { err: err.slice(0, 80), aplicadas: a, ...diff(expectedSnap, s) });
   check(`S2.${X.slice(0, 3)}b Datos de Care intactos tras el fallo`, changed(F0, f).length === 0, changed(F0, f));
   await quiet(() => applyPendingMigrations(c, dirFull));
-  check(`S2.${X.slice(0, 3)}c Reintento con los archivos correctos: completo e idéntico a S1`, JSON.stringify(await snapshot(c)) === JSON.stringify(SFULL) && (await applied(c)).length === 6);
+  check(`S2.${X.slice(0, 3)}c Reintento con los archivos correctos: completo e idéntico a S1`, JSON.stringify(await snapshot(c)) === JSON.stringify(SFULL) && (await applied(c)).length === NETWORK.length);
   await c.end();
 }
 
@@ -159,9 +161,9 @@ for (let k = 0; k < NETWORK.length; k++) {
   const out: string[] = []; const codes = await Promise.all([0, 1].map(() => new Promise<number>((res) => { const ch = runChild(db, dirFull); let o = "";
     ch.stdout.on("data", (d) => { o += d; }); ch.stderr.on("data", (d) => { o += d; }); ch.once("exit", (code) => { out.push(o); res(code ?? -1); }); })));
   const c = await connect(db); const s = await snapshot(c);
-  const skips = out.map((o) => (o.match(/SKIP \(ya registrada\): (198|21[2-6])_/g) ?? []).length);
-  check("S4. Dos despliegues a la vez: ambos terminan bien, el candado los ordena (uno aplica, el otro omite las 6) y el resultado es idéntico a S1",
-    codes.every((x) => x === 0) && JSON.stringify(s) === JSON.stringify(SFULL) && (await applied(c)).length === 6 && skips.includes(6) && skips.includes(0), { codes, skips });
+  const skips = out.map((o) => (o.match(/SKIP \(ya registrada\): (198|21[2-6]|218)_/g) ?? []).length);
+  check("S4. Dos despliegues a la vez: ambos terminan bien, el candado los ordena (uno aplica, el otro omite las 7) y el resultado es idéntico a S1",
+    codes.every((x) => x === 0) && JSON.stringify(s) === JSON.stringify(SFULL) && (await applied(c)).length === NETWORK.length && skips.includes(NETWORK.length) && skips.includes(0), { codes, skips });
   await c.end(); }
 
 // ---- S5 ----------------------------------------------------------------------------------------------------------
@@ -195,7 +197,7 @@ await rt.end(); srv.close(); await pool.end(); await a.end(); process.exit(0);
     return JSON.parse(o.split("\n").find((l) => l.startsWith("HUMO "))!.slice(5)); } catch (e) { return { error: String((e as { stderr?: string }).stderr ?? e).slice(-300) }; } };
   humoRunRef = humoRun;
   const full = humoRun("n5e_sim_s1");
-  check("S5. Código de main con las 6 migraciones ya aplicadas (ventana del preDeploy): inicia sesión, /me y avisos 200; una notificación de Care se guarda y no se difiere",
+  check("S5. Código de main con las 7 migraciones ya aplicadas (ventana del preDeploy): inicia sesión, /me y avisos 200; una notificación de Care se guarda y no se difiere",
     full.login === 200 && full.me === 200 && full.avisos === 200 && full.insercion === "OK" && full.diferidos === 0, full);
   // Estado real tras un preDeploy que falla en la 214: 198, 212 y 213 aplicadas (cada archivo en su transacción), el resto no.
   await createDb("n5e_sim_s5_parcial", P0);
@@ -204,7 +206,7 @@ await rt.end(); srv.close(); await pool.end(); await a.end(); process.exit(0);
   const partial = humoRun("n5e_sim_s5_parcial");
   { const rbp = (f: string) => { try { execFileSync("psql", [urlOf("n5e_sim_s5_parcial"), "-v", "ON_ERROR_STOP=1", "-q", "-f", f], { stdio: ["ignore", "pipe", "pipe"] }); return "OK"; }
       catch (e) { return String((e as { stderr?: Buffer }).stderr ?? "").split("\n").find((l) => l.includes("ERROR")) ?? "error"; } };
-    const r = [rbp(ROLLBACKS[3]), rbp(ROLLBACKS[4])];
+    const r = [rbp(ROLLBACKS[4]), rbp(ROLLBACKS[5])];
     const c5 = await connect("n5e_sim_s5_parcial"); const sp = await snapshot(c5); const ap = await applied(c5); await c5.end();
     const dp = [...REF[0].filter((k) => !sp.includes(k)), ...sp.filter((k) => !REF[0].includes(k))];
     check("S5c. Desde el estado parcial (198–213, sin datos) la reversión 213 → 212 funciona: queda la 198 y, de más, solo objetos de Network (la evidencia que la 212 conserva)",
@@ -216,6 +218,7 @@ await rt.end(); srv.close(); await pool.end(); await a.end(); process.exit(0);
 const DATOS = process.env.N5E_DATOS;
 if (DATOS) {
   const db = "n5e_sim_s6"; await createDb(db, DATOS); const c = await connect(db);
+  await quiet(() => applyPendingMigrations(c, dirFull)); // la plantilla de L3 puede no tener aún la 218: se aplica como en un despliegue
   const cols = await columnsOf(c);
   const netTables = (await c.query<{ t: string }>(`SELECT tablename t FROM pg_tables WHERE schemaname='public' AND (tablename LIKE 'network\\_%' OR tablename = 'organization_identity_verifications') ORDER BY 1`)).rows.map((r) => r.t);
   const careCols = new Map([...cols].filter(([t]) => COLS.has(t)));
@@ -245,13 +248,13 @@ if (DATOS) {
       RETURNING id, organization_id AS org`)).rows[0];
   const notesBefore = Number((await c.query(`SELECT count(*)::int n FROM notifications WHERE organization_id = $1 AND notification_type = 'NETWORK_OFFERS_PAUSED'`, [pend.org])).rows[0].n);
   const careBefore = await fingerprint(c, careCols);
-  const steps = ROLLBACKS.slice(0, 5).map((f) => `${f.split("/").pop()!.slice(0, 3)}:${runRb(f)}`);
-  check("S6b. Reversión ordinaria con datos, en orden 216 → 215 → 214 → 213 → 212: cada guion termina", steps.every((x) => x.endsWith(":OK")), steps);
+  const steps = ROLLBACKS.slice(0, 6).map((f) => `${f.split("/").pop()!.slice(0, 3)}:${runRb(f)}`);
+  check("S6b. Reversión ordinaria con datos, en orden 218 → 216 → 215 → 214 → 213 → 212: cada guion termina", steps.every((x) => x.endsWith(":OK")), steps);
   const notesAfter = Number((await c.query(`SELECT count(*)::int n FROM notifications WHERE organization_id = $1 AND notification_type = 'NETWORK_OFFERS_PAUSED'`, [pend.org])).rows[0].n);
   const pendRow = (await c.query(`SELECT delivered_count FROM network_deferred_org_notices WHERE id = $1`, [pend.id])).rows[0];
   check("S6b2. La reversión de la 216 entrega el aviso pendiente una sola vez (y conserva la fila como evidencia)", notesAfter === notesBefore + 1 && pendRow?.delivered_count === 1, { notesBefore, notesAfter, pendRow });
   const mid = await snapshot(c);
-  const rb198 = runRb(ROLLBACKS[5], "SET etnara.rollback_198_confirm = 'BORRAR_NETWORK_198';\n");
+  const rb198 = runRb(ROLLBACKS[6], "SET etnara.rollback_198_confirm = 'BORRAR_NETWORK_198';\n");
   const after = await snapshot(c);
   check("S6c. La 198 con confirmación NO puede borrar Network mientras exista la evidencia conservada (FK de la cola de avisos de la 216) y se deshace entera: el esquema no cambia",
     rb198.includes("cannot drop table network_offers") && JSON.stringify(after) === JSON.stringify(mid), rb198);
@@ -283,7 +286,7 @@ if (DATOS) {
 { const db = "n5e_sim_s7"; await createDb(db, "n5e_sim_s1"); const c = await connect(db);
   const show = (ref: string, path: string) => execFileSync("git", ["show", `${ref}:${path}`], { cwd: ROOT, encoding: "utf8" });
   const d217 = join(WORK, "con_217"); cpSync(dirFull, d217, { recursive: true });
-  let m217 = "", r217 = "";
+  let m217 = ""; let r217 = ""; void r217;
   try { writeFileSync(join(d217, "217_mfa_passkeys.sql"), show(PASSKEYS_SHA, "migrations/217_mfa_passkeys.sql")); r217 = show(PASSKEYS_SHA, "ops/217_mfa_passkeys.rollback.sql"); }
   catch (e) { m217 = String(e).slice(0, 200); }
   let applyErr = ""; if (!m217) { try { await quiet(() => applyPendingMigrations(c, d217)); } catch (e) { applyErr = (e as Error).message; } }
@@ -295,11 +298,22 @@ if (DATOS) {
   const tryRb = (file: string, text: string) => { const tmp = join(WORK, file); writeFileSync(tmp, text);
     try { execFileSync("psql", [urlOf(db), "-v", "ON_ERROR_STOP=1", "-q", "-f", tmp], { stdio: ["ignore", "pipe", "pipe"] }); return "OK"; }
     catch (e) { return String((e as { stderr?: Buffer }).stderr ?? "").split("\n").find((l) => l.includes("ERROR")) ?? "error"; } };
-  const rb216a = tryRb("rb216a.sql", readFileSync(ROLLBACKS[0], "utf8"));
-  check("S7c. Con la 217 aplicada, la reversión de la 216 se niega (guarda por número)", rb216a.includes("revert later migrations first"), rb216a);
-  const rb217 = r217 ? tryRb("rb217.sql", r217) : "sin guion";
-  const rb216b = tryRb("rb216b.sql", readFileSync(ROLLBACKS[0], "utf8"));
-  check("S7d. Revertida la 217 con su propio guion, la reversión de la 216 procede", rb217 === "OK" && rb216b === "OK", { rb217, rb216b });
+  const defOf = async (cc: pg.Client) => (await cc.query<{ d: boolean }>(`SELECT prosecdef d FROM pg_proc WHERE oid = 'public.app_network_decision_audit_required()'::regprocedure`)).rows[0]?.d;
+  check("S7c. Network primero y Passkeys después (la 217 se aplica tras la 218): la 218 sigue en vigor (SECURITY DEFINER)", await defOf(c) === true);
+  const rb216 = tryRb("rb216a.sql", readFileSync(ROLLBACKS[1], "utf8"));
+  check("S7d. Con la 217 aplicada, la reversión del esquema de Network se niega (guarda por número): la recuperación es la del código", rb216.includes("revert later migrations first"), rb216);
+  if (humoRunRef) { const h = humoRunRef(db);
+    check("S7e. Código de main sobre Network + 218 + Passkeys 217: inicia sesión, /me y avisos 200; una notificación de Care se guarda (reversión del código sin tocar Passkeys)",
+      h.login === 200 && h.me === 200 && h.avisos === 200 && h.insercion === "OK", h); }
+  // Passkeys primero: P0 + 217, y después el bloque de Network con la 218.
+  const db2 = "n5e_sim_s7b"; await createDb(db2, P0); const c2 = await connect(db2);
+  const onlyPk = migrateDir("solo_217", [...BASE]); writeFileSync(join(onlyPk, "217_mfa_passkeys.sql"), show(PASSKEYS_SHA, "migrations/217_mfa_passkeys.sql"));
+  let e1 = "", e2 = ""; try { await quiet(() => applyPendingMigrations(c2, onlyPk)); } catch (e) { e1 = (e as Error).message; }
+  try { await quiet(() => applyPendingMigrations(c2, d217)); } catch (e) { e2 = (e as Error).message; }
+  const a2 = await applied(c2);
+  check("S7f. Passkeys primero y Network después (la 218 se aplica con la 217 ya aplicada): sin errores, las 7 de Network aplicadas y la 218 en vigor",
+    !e1 && !e2 && a2.length === NETWORK.length && await defOf(c2) === true, { e1: e1.slice(0, 120), e2: e2.slice(0, 120), aplicadas: a2.length });
+  await c2.end();
   await c.end(); }
 
 if (WT) rmSync(join(WT, "scripts", "_n5e_humo_codigo_anterior.ts"), { force: true });

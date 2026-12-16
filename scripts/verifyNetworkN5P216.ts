@@ -313,6 +313,7 @@ async function main() {
   const refuse215 = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");
   const pendingBefore = Number((await q<{ n: string }>(`SELECT count(*) n FROM network_deferred_org_notices WHERE delivered_at IS NULL`)).rows[0].n);
   const orgBefore = await orgPaused(o3);
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   const pendingAfter = Number((await q<{ n: string }>(`SELECT count(*) n FROM network_deferred_org_notices WHERE delivered_at IS NULL`)).rows[0].n);
   const gone = (await q<{ n: string }>(`SELECT count(*) n FROM pg_proc WHERE proname IN ('app_network_defer_report_notice','app_network_deferred_notices_tick','app_network_deferred_notices_deliver_at','app_network_report_noon','app_network_notice_window')`)).rows[0].n;
