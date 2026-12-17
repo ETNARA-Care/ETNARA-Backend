@@ -2,6 +2,26 @@
 
 ## In Progress
 
+### NETWORK-LINEA-BASE-17DIC — Línea base congelada, riesgos residuales y discrepancia documental (solo registro)
+- Congelado por Rafa el 17-dic-2026, 09:13. No modificar estos commits.
+  - Backend #359 `89d073b`.
+  - Wallet #362 `55a8cb7`.
+  - Frontend #355 `ca49174`.
+  - Reserva 218 #361 `57ea2bd`.
+- Etapa de desarrollo e integración local de Network concluida. Siguiente paso, solo como propuesta: I1, entorno aislado de validación privada. No se crea nada sin autorización expresa.
+- Pendiente de la Auditoría Maestra: #349 y #358. Conservar el respaldo `cbf3105c`, que vence el 12-ene-2027.
+- Riesgos residuales de la 218:
+  - La comprobación previa exige el cuerpo exacto de la 213 (md5). Si difiere, el `preDeploy` se detiene sin cambiar nada.
+  - La función queda con SECURITY DEFINER y el propietario de `network_events`, que es el mismo comportamiento de PostgreSQL 18.
+  - Un futuro `CREATE OR REPLACE` de la función la devolvería a INVOKER. El verificador de la 218 en la CI de PostgreSQL 16 lo detecta.
+  - PostgreSQL 17 se validó solo en local.
+- Riesgos residuales de los verificadores de Wallet 191–193 (solo pruebas):
+  - X4 y X5 retienen la lectura de S3, no al cliente. El caso de cliente detenido lo ejerce solo X10, el lector lento.
+  - La señal de que moto está listo depende del texto «Running on» de Werkzeug. Si cambiara, el verificador falla de forma visible.
+  - Si se pierde la salida del proceso, una ejecución correcta no muestra sus líneas. El código de salida sigue siendo fiable.
+  - Un SIGKILL, por ejemplo por falta de memoria, no permite limpiar.
+- Discrepancia documental, sin corregir porque el commit está congelado: `docs/network/N5E_INTEGRACION.md` §4 dice que `scripts/verifyNetworkJobStatusN5E.ts` da 7/7, pero el verificador tiene 8 comprobaciones (J1, J2, J3, J4a, J4b, J5, J6, Z1) y da 8/8. Corregir en el próximo cambio autorizado sobre la rama de integración.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
