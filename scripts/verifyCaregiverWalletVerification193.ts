@@ -13,13 +13,13 @@
  *
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db> npx tsx scripts/verifyCaregiverWalletVerification193.ts
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import pg from "pg";
+import { closeHttpServer, endPoolFully, startLocalS3, stopChildProcess, TestCleanup } from "./lib/closeTestResources.js";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
@@ -37,6 +37,8 @@ for (const k of ["log", "warn", "error", "info"] as const) {
   console[k] = (...args: unknown[]) => { logged.push(args.map((a) => { try { return typeof a === "string" ? a : JSON.stringify(a); } catch { return String(a); } }).join(" ")); if (k === "error") orig(...args); };
 }
 const realFetch = globalThis.fetch;
+/** Cada recurso se registra al crearse y se cierra también si una prueba falla (scripts/lib/closeTestResources.ts). */
+const cleanup = new TestCleanup();
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url.startsWith("https://api.resend.com/")) return new Response(JSON.stringify({ id: randomUUID() }), { status: 200, headers: { "content-type": "application/json" } });
@@ -54,13 +56,11 @@ function pdf(tag: string): Buffer {
 async function main() {
   // ------------------------------------------------------------ S3 local (moto)
   const s3Port = Number(process.env.WALLET_TEST_S3_PORT ?? 4573);
-  const moto: ChildProcess = spawn(process.env.PHOTO_TEST_PYTHON ?? "python3", ["-m", "moto.server", "-H", "127.0.0.1", "-p", String(s3Port)], { stdio: ["ignore", "pipe", "pipe"] });
-  const endpoint = `http://127.0.0.1:${s3Port}`;
-  let up = false;
-  for (let i = 0; i < 360; i++) { try { await realFetch(endpoint); up = true; break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
-  if (!up) { process.stdout.write("Local S3 (moto) did not start\n"); moto.kill(); process.exit(1); }
+  const { child: moto, endpoint } = await startLocalS3(s3Port);
+  cleanup.add("procesos", "S3 local (moto)", () => stopChildProcess(moto));
   const bucket = `etnara-w193-${randomBytes(4).toString("hex")}`;
   const s3 = new S3Client({ endpoint, region: "us-east-1", forcePathStyle: true, credentials: { accessKeyId: "test", secretAccessKey: "test" } });
+  cleanup.add("conexiones", "cliente S3 de la prueba", async () => { s3.destroy(); });
   await s3.send(new CreateBucketCommand({ Bucket: bucket }));
   Object.assign(process.env, {
     STORAGE_ENDPOINT: endpoint, STORAGE_REGION: "us-east-1", STORAGE_BUCKET: bucket,
@@ -70,18 +70,24 @@ async function main() {
   // ------------------------------------------------------------ base propia
   const own = `etnara_w193_${randomBytes(4).toString("hex")}`;
   const srv = new pg.Client({ connectionString: serverUrl }); await srv.connect();
+  let ownDbCreated = false;
+  cleanup.add("bases", "base ficticia", async () => { if (ownDbCreated) await srv.query(`DROP DATABASE IF EXISTS ${own} WITH (FORCE)`); await srv.end(); });
   await srv.query(`CREATE DATABASE ${own}`);
+  ownDbCreated = true;
   const ownUrl = new URL(serverUrl!); ownUrl.pathname = `/${own}`; const adminUrl = ownUrl.toString();
   { const m = new pg.Client({ connectionString: adminUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
   const db = new pg.Client({ connectionString: adminUrl }); await db.connect();
+  cleanup.add("conexiones", "cliente de administración", () => db.end());
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
   const u = new URL(adminUrl); u.username = "app_runtime"; u.password = runtimePassword;
   process.env.DATABASE_URL = u.toString();
   const rt = new pg.Client({ connectionString: u.toString() }); await rt.connect();
+  cleanup.add("conexiones", "cliente app_runtime", () => rt.end());
   const rtPool = new pg.Pool({ connectionString: u.toString(), max: 20 });
+  cleanup.add("conexiones", "pool app_runtime", () => endPoolFully(rtPool));
   const asCtx = async <T extends pg.QueryResultRow = pg.QueryResultRow>(client: pg.Client | pg.PoolClient, userId: string, s: string, p: unknown[] = [], orgId = "", superadmin = false) => {
     await client.query("BEGIN");
     try {
@@ -98,7 +104,9 @@ async function main() {
   const { hashPassword } = await import("../src/security/password.js");
   const { createApp } = await import("../src/app.js");
   const { pool } = await import("../src/config/db.js");
+  cleanup.add("conexiones", "pool de la app", () => endPoolFully(pool).catch(() => undefined));
   const server = createApp().listen(0);
+  cleanup.add("conexiones", "servidor HTTP", () => closeHttpServer(server));
   await new Promise((r) => server.once("listening", r));
   const base0 = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const password = randomBytes(18).toString("hex");
@@ -713,12 +721,15 @@ async function main() {
   check("H2. Los logs no contienen claves del almacenamiento, URLs firmadas, correos ni notas privadas", leak.length === 0, leak.slice(0, 3));
 
   // ------------------------------------------------------------------------------- resultado
-  server.close(); await pool.end().catch(() => undefined); await rtPool.end(); await rt.end(); await db.end();
-  await srv.query(`DROP DATABASE IF EXISTS ${own} WITH (FORCE)`); await srv.end(); moto.kill();
+  await cleanup.run();
   const failed = results.filter((r) => !r.pass);
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"}  ${r.check}${r.pass ? "" : `\n      ${r.detail.slice(0, 600)}`}\n`);
   process.stdout.write(`\n193 caregiver wallet verification: ${results.length - failed.length}/${results.length} passed\n`);
   process.exit(failed.length ? 1 : 0);
 }
 
-main().catch((e) => { process.stdout.write(`FATAL ${(e as Error).stack}\n`); process.exit(1); });
+main().catch(async (e) => {
+  process.stdout.write(`FATAL ${(e as Error).stack}\n`);
+  await cleanup.run().catch((c) => process.stdout.write(`${(c as Error).message}\n`));
+  process.exit(1);
+});
