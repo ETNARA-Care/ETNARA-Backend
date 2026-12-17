@@ -17,7 +17,7 @@
   (límites persistentes, 429 + Retry-After, dispositivos reconocidos); `demoAccountRules.ts` y `demoAccountGate.ts`
   (bloqueo de SmartMatch, turnos disponibles, contratos, facturación, invitaciones, Network y plataforma para cuentas
   solo-demo); la sesión se reevalúa en cada petición (`app_mfa_session_policy`).
-- **Pruebas:** `scripts/verifyMfaPasskeys.ts` (autenticador por software, 67 comprobaciones: PK01–PK31, PK-DEV, AP01–AP06,
+- **Pruebas:** `scripts/verifyMfaPasskeys.ts` (autenticador por software, 67 comprobaciones (más 26 de verifyPr357Corrections): PK01–PK31, PK-DEV, AP01–AP06,
   RE00–RE04, BS01–BS05, SR01–SR03, DM01–DM14 y DM07b); `scripts/verifyMfaPasskeysNegative.ts` (7 controles negativos);
   `tests/mfaPasskeys3bp.test.ts` (RE05, PK14, PK15, puerta demo). CI: pasos nuevos en PG16 y un trabajo PG18.
 - **Desviación a decidir por GPT (RE01/RE03):** al conceder un rol privilegiado, la sesión sin segundo factor no se
@@ -35,9 +35,13 @@
   del lanzamiento comercial debe pasar la prueba positiva completa de recuperación con una cuenta demo: E1b, E1c(a),
   E1d, E1e y el panel de Resend. Antes hace falta O-3B3-1: registrar el motivo de los 400 del `confirm`.
   REC-PASO2-1 sigue abierto.
-- **Parches del Auditor A pendientes (16-dic, 12:46 AST):** GPT verificó el commit a39a2ec y confirmó que **M1, M3 y
-  M5** aún no están incorporados. Se incorporan coordinados con DUET **después del dictamen de B**. Los demás hallazgos
-  de GPT siguen abiertos hasta demostrar su resolución.
+- **Entrega final de DUET incorporada (17-dic):** parches 0001–0007 de los auditores A y B. Corrigen M1–M5, B-R1,
+  B-R1b, B-R2, C-B5 y V-1. Se fusionó `main` (PR #360) sin conflictos.
+  - Resultados (PG16): 26/26, 67/67, 7/7, 18/18, 4/4 y 1177/1177.
+  - Las 8 condiciones están en `docs/3BP-CONDICIONES-ACTIVACION.md`, entre ellas TOTP apagado y TOTP activos en 0
+    antes de activar.
+  - Nueva variable `AUTH_PERSISTENT_LIMITS`, apagada por defecto.
+  - Los demás hallazgos de GPT siguen abiertos hasta demostrar su resolución.
 - **Pendiente:** revisión de GPT y DUET; designar aprobadores y segunda persona de recuperación; clasificar cuentas y
   organizaciones demo (las existentes no pueden pasar a demo con la regla actual: requiere un procedimiento de
   superusuario aparte); `ACTIVATION_BASE_URL` y 3B-3 a la espera de Rafa. B-004 y REC-PASO2-1 siguen abiertos.
