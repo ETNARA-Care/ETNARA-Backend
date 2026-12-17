@@ -78,12 +78,18 @@ export async function startLocalS3(port: number, python = process.env.PHOTO_TEST
   child.stderr?.on("data", (d) => out.push(String(d)));
   const endpoint = `http://127.0.0.1:${port}`;
   const log = () => out.join("").slice(-800);
-  for (let i = 0; i < 360; i++) {
+  // Listo solo cuando el PROPIO proceso anuncia que escucha en ese puerto y además responde: si otro proceso ocupara
+  // el puerto entre la comprobación y el arranque, moto no podría enlazarlo, saldría y se detecta aquí.
+  const ownReadyLine = `Running on ${endpoint}`;
+  for (let i = 0; ; i++) {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(`S3 local (moto) salió antes de estar listo: ${log()}`);
-    try { await nativeFetch(endpoint); break; } catch { await new Promise((r) => setTimeout(r, 250)); }
-    if (i === 359) { await stopChildProcess(child); throw new Error(`S3 local (moto) no arrancó: ${log()}`); }
+    if (out.join("").includes(ownReadyLine)) {
+      try { await nativeFetch(endpoint); break; } catch { /* aún no acepta conexiones */ }
+    }
+    if (i >= 360) { await stopChildProcess(child); throw new Error(`S3 local (moto) no arrancó: ${log()}`); }
+    await new Promise((r) => setTimeout(r, 250));
   }
-  if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Responde otro proceso en el puerto ${port}: el moto arrancado ya salió. ${log()}`);
+  if (child.exitCode !== null || child.signalCode !== null) throw new Error(`S3 local (moto) salió tras arrancar en el puerto ${port}: ${log()}`);
   return { child, endpoint, log };
 }
 
@@ -139,15 +145,37 @@ const PHASES: Phase[] = ["conexiones", "procesos", "bases"];
 /**
  * Registro de limpieza: cada recurso se registra al crearse. `run()` cierra por fases (conexiones → procesos →
  * bases ficticias), en orden inverso de creación dentro de cada fase, con plazo por paso. Se ejecuta una sola vez,
- * tanto al terminar bien como cuando una prueba lanza; si algún cierre falla, `run()` lo informa y lanza.
+ * tanto al terminar bien como cuando una prueba lanza o hay un error no capturado; si algún cierre falla, `run()` lo
+ * informa y lanza.
  */
 export class TestCleanup {
   private readonly steps: { phase: Phase; name: string; fn: () => Promise<void> }[] = [];
-  private ran = false;
+  private running: Promise<void> | null = null;
+  private failing = false;
   add(phase: Phase, name: string, fn: () => Promise<void>): void { this.steps.push({ phase, name, fn }); }
-  async run(stepTimeoutMs = 60_000): Promise<void> {
-    if (this.ran) return;
-    this.ran = true;
+  /** Una sola limpieza: las llamadas posteriores esperan la misma (no la cortan ni la repiten). */
+  run(stepTimeoutMs = 60_000): Promise<void> {
+    this.running ??= this.runSteps(stepTimeoutMs);
+    return this.running;
+  }
+  /**
+   * Camino de fallo: informa el error, completa la limpieza y sale con código 1. Si llegan más errores mientras tanto
+   * (p. ej., promesas en curso que se rechazan al cerrar el servidor), se informan y esperan la misma limpieza.
+   */
+  async failAndExit(error: unknown): Promise<never> {
+    process.stdout.write(`FATAL ${(error as Error)?.stack ?? String(error)}\n`);
+    if (this.failing) { await this.run().catch(() => undefined); return new Promise<never>(() => undefined); }
+    this.failing = true;
+    await this.run().catch((c) => process.stdout.write(`${(c as Error).message}\n`));
+    process.exit(1);
+  }
+  /** Lleva errores no capturados y señales de interrupción al mismo camino de fallo, para no dejar recursos huérfanos. */
+  installProcessHandlers(): void {
+    process.on("unhandledRejection", (e) => { void this.failAndExit(e); });
+    process.on("uncaughtException", (e) => { void this.failAndExit(e); });
+    for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { void this.failAndExit(new Error(`Interrumpido por ${sig}`)); });
+  }
+  private async runSteps(stepTimeoutMs: number): Promise<void> {
     const errors: string[] = [];
     for (const phase of PHASES) {
       for (const s of this.steps.filter((x) => x.phase === phase).reverse()) {

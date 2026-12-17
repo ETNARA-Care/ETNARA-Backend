@@ -46,6 +46,7 @@ const mails: Array<{ to: string; subject: string; html: string }> = [];
 const realFetch = globalThis.fetch;
 /** Cada recurso se registra al crearse y se cierra también si una prueba falla (scripts/lib/closeTestResources.ts). */
 const cleanup = new TestCleanup();
+cleanup.installProcessHandlers();
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url.startsWith("https://api.resend.com/")) {
@@ -519,8 +520,4 @@ async function main() {
   if (passed !== results.length) process.exit(1);
 }
 
-main().catch(async (e) => {
-  process.stdout.write(String((e as Error)?.stack ?? e) + "\n");
-  await cleanup.run().catch((c) => process.stdout.write(`${(c as Error).message}\n`));
-  process.exit(1);
-});
+main().catch((e) => cleanup.failAndExit(e));
