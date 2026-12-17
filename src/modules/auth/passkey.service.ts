@@ -14,7 +14,7 @@ import { decodeClientDataJSON } from "@simplewebauthn/server/helpers";
 import { env } from "../../config/env.js";
 import { withUserContext } from "../../context/tenantContext.js";
 import { verifyPassword } from "../../security/password.js";
-import { createSession, type LoginResult, type SessionMeta } from "./session.js";
+import { createSession, type LoginResult, type MfaMethod, type SessionMeta } from "./session.js";
 import {
   MFA_CHALLENGE_TTL_MINUTES,
   MFA_SETUP_CHALLENGE_TTL_MINUTES,
@@ -79,6 +79,20 @@ async function rule<T>(work: () => Promise<T>): Promise<T> {
 
 export function requireRecentStepUp(mfaVerifiedAt: Date | null | undefined): void {
   if (!mfaVerifiedAt || Date.now() - mfaVerifiedAt.getTime() > STEP_UP_WINDOW_MINUTES * 60 * 1000) throw new MfaStepUpRequiredError();
+}
+
+/** What the session proved and when (sessions.mfa_verified_at / mfa_verified_method). */
+export interface StepUpProof { at: Date | null | undefined; method: MfaMethod | null | undefined }
+
+/**
+ * Hallazgo B (GPT, 17-dic): approver operations (list and decide key approvals, demo exemptions, demo→real) need the
+ * approver's second factor in THIS session: a passkey verification in the last 10 minutes. A recovery code or a TOTP
+ * code is not enough. For a privileged account (every approver is one) a passkey verification is only possible with
+ * an anchored key (authKeysOf), and the database checks again that the approver holds an anchored active key.
+ */
+export function requireApproverStepUp(proof: StepUpProof): void {
+  requireRecentStepUp(proof.at);
+  if (proof.method !== "passkey") throw new MfaStepUpRequiredError();
 }
 
 // ------------------------------------------------------------------------------------------------ challenges
@@ -251,7 +265,7 @@ export async function loginVerify(rawToken: string, response: AuthenticationResp
     const left = await sql<{ n: number }>`SELECT count(*)::int AS n FROM mfa_recovery_codes WHERE user_id = ${challenge.user_id}`.execute(trx);
     return { ok: true, value: (left.rows[0]?.n ?? 0) === 0 ? await m.issueRecoveryCodes(trx, challenge.user_id) : undefined };
   });
-  const session = await createSession(challenge.user_id, meta, { mfaVerified: true });
+  const session = await createSession(challenge.user_id, meta, { mfaVerified: "passkey" });
   return codes ? { ...session, recoveryCodes: codes } : session;
 }
 
@@ -307,7 +321,7 @@ export async function enrollVerify(rawToken: string, input: { emailCode: string;
   });
   await m.notifyMfaChange(challenge.user_id, result.status === "active" ? "passkey_added" : "passkey_added_pending");
   if (result.status !== "active") return { status: result.status };
-  const session = await createSession(challenge.user_id, meta, { mfaVerified: true });
+  const session = await createSession(challenge.user_id, meta, { mfaVerified: "passkey" });
   return { status: result.status, session: { ...session, recoveryCodes: result.codes ?? [] } };
 }
 
@@ -390,7 +404,10 @@ export async function stepUpVerify(userId: string, sessionId: string, proof: { r
       return { ok: false, error: failure };
     }
     await m.recordSuccess(trx, userId, null);
-    await sql`UPDATE sessions SET mfa_verified_at = now() WHERE id = ${sessionId} AND user_id = ${userId} AND revoked_at IS NULL`.execute(trx);
+    await sql`
+      UPDATE sessions SET mfa_verified_at = now(), mfa_verified_method = ${"response" in proof ? "passkey" : "recovery_code"}
+      WHERE id = ${sessionId} AND user_id = ${userId} AND revoked_at IS NULL
+    `.execute(trx);
     return { ok: true, value: true };
   });
 }
@@ -477,24 +494,29 @@ export async function revokeKey(userId: string, sessionId: string, mfaVerifiedAt
 // ------------------------------------------------------------------------------------------------ approvals
 // The database rules run first (a non-approver always gets 403), then the recent step-up; when it is missing the
 // error rolls the transaction back, so nothing changes.
-export async function pendingApprovals(approverId: string, mfaVerifiedAt: Date | null) {
+export async function pendingApprovals(approverId: string, proof: StepUpProof) {
   return withUserContext(approverId, async (trx) => {
     const r = await rule(() => sql<{ credential_id: string; user_id: string; device_label: string; requested_at: string; expires_at: string }>`
       SELECT * FROM app_webauthn_pending_approvals(${approverId}::uuid)
     `.execute(trx));
-    requireRecentStepUp(mfaVerifiedAt);
+    requireApproverStepUp(proof);
     return r.rows.map((p) => ({ credentialId: p.credential_id, userId: p.user_id, label: p.device_label, requestedAt: new Date(p.requested_at).toISOString(), expiresAt: new Date(p.expires_at).toISOString() }));
   });
 }
 
-export async function decideApproval(approverId: string, mfaVerifiedAt: Date | null, credentialId: string, approve: boolean, method: string): Promise<string> {
-  return withUserContext(approverId, async (trx) => {
+export async function decideApproval(approverId: string, proof: StepUpProof, credentialId: string, approve: boolean, method: string): Promise<string> {
+  const outcome = await withUserContext(approverId, async (trx) => {
     const r = await rule(() => sql<{ app_webauthn_decide: string }>`
       SELECT app_webauthn_decide(${approverId}::uuid, ${credentialId}::uuid, ${approve}, ${method})
     `.execute(trx));
-    requireRecentStepUp(mfaVerifiedAt);
-    return r.rows[0].app_webauthn_decide;
+    const status = r.rows[0].app_webauthn_decide;
+    // Hallazgo C: a refused self-approval changed nothing but its audit row; commit it, then answer 403.
+    if (status === "self_approval_refused") return status;
+    requireApproverStepUp(proof);
+    return status;
   });
+  if (outcome === "self_approval_refused") throw new MfaRuleError("MFA_SELF_APPROVAL");
+  return outcome;
 }
 
 // ------------------------------------------------------------------------------------------------ bootstrap (A7)
@@ -523,6 +545,8 @@ export async function bootstrapVote(userId: string, sessionId: string, input: { 
       const r = await rule(() => sql<{ app_mfa_bootstrap_vote: string }>`
         SELECT app_mfa_bootstrap_vote(${userId}::uuid, ${input.targetCredentialId}::uuid, ${input.method})
       `.execute(trx));
+      // Hallazgo C: a refused self-vote stores nothing but its audit row, which this failed outcome still commits.
+      if (r.rows[0].app_mfa_bootstrap_vote === "self_approval_refused") return { ok: false, error: new MfaRuleError("MFA_SELF_APPROVAL") };
       return { ok: true, value: r.rows[0].app_mfa_bootstrap_vote };
     } catch (error) {
       return { ok: false, error: error as Error };
@@ -531,26 +555,26 @@ export async function bootstrapVote(userId: string, sessionId: string, input: { 
 }
 
 // ------------------------------------------------------------------------------------------------ demo (A12)
-export async function grantDemoExemption(actorId: string, mfaVerifiedAt: Date | null, userId: string, reason: string, days: number): Promise<string> {
+export async function grantDemoExemption(actorId: string, proof: StepUpProof, userId: string, reason: string, days: number): Promise<string> {
   return withUserContext(actorId, async (trx) => {
     const r = await rule(() => sql<{ app_mfa_demo_exemption_grant: string }>`
       SELECT app_mfa_demo_exemption_grant(${actorId}::uuid, ${userId}::uuid, ${reason}, ${days})
     `.execute(trx));
-    requireRecentStepUp(mfaVerifiedAt);
+    requireApproverStepUp(proof);
     return new Date(r.rows[0].app_mfa_demo_exemption_grant).toISOString();
   });
 }
 
-export async function revokeDemoExemption(actorId: string, mfaVerifiedAt: Date | null, userId: string): Promise<void> {
+export async function revokeDemoExemption(actorId: string, proof: StepUpProof, userId: string): Promise<void> {
   await withUserContext(actorId, async (trx) => {
     await rule(() => sql`SELECT app_mfa_demo_exemption_revoke(${actorId}::uuid, ${userId}::uuid)`.execute(trx));
-    requireRecentStepUp(mfaVerifiedAt);
+    requireApproverStepUp(proof);
   });
 }
 
-export async function setOrganizationReal(actorId: string, mfaVerifiedAt: Date | null, organizationId: string): Promise<void> {
+export async function setOrganizationReal(actorId: string, proof: StepUpProof, organizationId: string): Promise<void> {
   await withUserContext(actorId, async (trx) => {
     await rule(() => sql`SELECT app_mfa_org_set_real(${actorId}::uuid, ${organizationId}::uuid)`.execute(trx));
-    requireRecentStepUp(mfaVerifiedAt);
+    requireApproverStepUp(proof);
   });
 }

@@ -46,6 +46,7 @@ DROP TABLE IF EXISTS public.mfa_approvers;
 DROP FUNCTION IF EXISTS public.app_mfa_events_append_only();
 DROP FUNCTION IF EXISTS public.app_org_is_demo_guard();
 
+ALTER TABLE public.sessions DROP COLUMN IF EXISTS mfa_verified_method;
 ALTER TABLE public.sessions DROP COLUMN IF EXISTS demo_exempt;
 ALTER TABLE public.sessions DROP COLUMN IF EXISTS mfa_verified_at;
 ALTER TABLE public.organizations DROP COLUMN IF EXISTS is_demo;

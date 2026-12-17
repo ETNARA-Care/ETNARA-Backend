@@ -1,4 +1,5 @@
 import { mfaPolicy } from "./mfa.service.js";
+import type { MfaMethod } from "./session.js";
 import { env } from "../../config/env.js";
 import { deviceRecognized, loginDelaySeconds, LoginDelayError, recordLoginFailure, resetRequestAllowed } from "./persistentLimits.js";
 export { LoginDelayError };
@@ -157,6 +158,7 @@ interface SessionRow {
   expires_at: string;
   revoked_at: string | null;
   mfa_verified_at: string | null;
+  mfa_verified_method: MfaMethod | null;
   demo_exempt: boolean;
 }
 
@@ -165,6 +167,8 @@ export interface ValidatedSession {
   sessionId: string;
   /** 3B-P: when the session passed a second factor (null = never). */
   mfaVerifiedAt: Date | null;
+  /** Hallazgo B: the factor that verified the session (passkey, recovery_code, totp), or null. */
+  mfaVerifiedMethod: MfaMethod | null;
   /** 3B-P (A12): every active membership of the account is in a demo organization. */
   demoOnly: boolean;
   /** 3B-P (RE02): privileged account, enforcement on, session without a second factor. */
@@ -176,7 +180,7 @@ export async function validateSessionToken(rawToken: string): Promise<ValidatedS
 
   const session = await withTokenLookupContext(tokenHash, async (trx) => {
     const result = await sql<SessionRow>`
-      SELECT id, user_id, expires_at, revoked_at, mfa_verified_at, demo_exempt
+      SELECT id, user_id, expires_at, revoked_at, mfa_verified_at, mfa_verified_method, demo_exempt
       FROM sessions
       WHERE token_hash = ${tokenHash}
       LIMIT 1
@@ -225,6 +229,7 @@ export async function validateSessionToken(rawToken: string): Promise<ValidatedS
   return {
     userId: session.user_id, sessionId: session.id,
     mfaVerifiedAt: session.mfa_verified_at ? new Date(session.mfa_verified_at) : null,
+    mfaVerifiedMethod: session.mfa_verified_at ? (session.mfa_verified_method ?? null) : null,
     demoOnly: state.demo_only,
     stepUpRequired,
   };

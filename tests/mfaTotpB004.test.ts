@@ -127,7 +127,7 @@ describe("login and routes (source checks)", () => {
     const sessions = mfa.match(/createSession\([^)]*\)/g) ?? [];
     expect(sessions.length).toBe(3);
     // 3B-P: the sessions the second factor opens are marked as verified (sessions.mfa_verified_at).
-    for (const c of sessions) expect(c).toMatch(/createSession\(challenge\.user_id, meta, \{ mfaVerified: true \}/);
+    for (const c of sessions) expect(c).toMatch(/createSession\(challenge\.user_id, meta, \{ mfaVerified: ("totp"|"code" in proof \? "totp" : "recovery_code") \}/);
   });
 
   it("lost phone: replacing the app needs the login challenge, a recovery code, the emailed code and the new app; other routes refuse it", () => {

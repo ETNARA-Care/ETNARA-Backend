@@ -19,6 +19,13 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE public.organizations ADD COLUMN IF NOT EXISTS is_demo boolean NOT NULL DEFAULT false;
 ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS mfa_verified_at timestamptz NULL;
 ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS demo_exempt boolean NOT NULL DEFAULT false;
+-- Hallazgo B (GPT, 17-dic): con qué factor se verificó la sesión. Las operaciones de aprobador (aprobar llaves,
+-- exenciones demo, pasar una organización a real) exigen una verificación reciente CON LLAVE (anclada: para una cuenta
+-- privilegiada solo valen esas); un código de recuperación o TOTP no bastan.
+ALTER TABLE public.sessions ADD COLUMN IF NOT EXISTS mfa_verified_method text NULL;
+ALTER TABLE public.sessions DROP CONSTRAINT IF EXISTS sessions_mfa_verified_method_check;
+ALTER TABLE public.sessions ADD CONSTRAINT sessions_mfa_verified_method_check
+  CHECK (mfa_verified_method IS NULL OR mfa_verified_method IN ('passkey', 'recovery_code', 'totp'));
 
 -- Una organización real nunca pasa a demo: solo de demo a real, y solo con la función de abajo.
 -- Corrección L1 (auditoría A): también al INSERTAR (app_runtime no crea organizaciones demo) y con SECURITY INVOKER
@@ -351,7 +358,9 @@ BEGIN
   IF v_owner IS NULL THEN RAISE EXCEPTION 'MFA_APPROVAL_NOT_FOUND' USING ERRCODE = 'P0001'; END IF;
   IF v_owner = p_approver THEN
     PERFORM public.app_mfa_log(v_owner, p_approver, p_credential, 'SELF_APPROVAL_REFUSED');
-    RAISE EXCEPTION 'MFA_SELF_APPROVAL' USING ERRCODE = '42501';
+    -- Hallazgo C (GPT, 17-dic): RAISE desharía también esta fila de auditoría. La función termina sin aprobar nada
+    -- y devuelve el rechazo; la aplicación responde 403 MFA_SELF_APPROVAL después de confirmar la transacción.
+    RETURN 'self_approval_refused';
   END IF;
   IF p_approve THEN
     UPDATE public.webauthn_credentials c SET status = 'active', approved_by_user_id = p_approver, approved_at = now(), approval_method = p_method, anchored = true
@@ -374,6 +383,11 @@ BEGIN
   PERFORM public.app_mfa_assert_self(p_approver);
   IF NOT EXISTS (SELECT 1 FROM public.mfa_approvers a WHERE a.user_id = p_approver AND a.revoked_at IS NULL) THEN
     RAISE EXCEPTION 'MFA_NOT_APPROVER' USING ERRCODE = '42501';
+  END IF;
+  -- Hallazgo B (GPT): el aprobador necesita su propia llave anclada activa (además, la aplicación exige haberla
+  -- usado en los últimos 10 minutos).
+  IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_approver AND c.status = 'active' AND c.anchored) THEN
+    RAISE EXCEPTION 'MFA_APPROVER_WITHOUT_KEY' USING ERRCODE = '42501';
   END IF;
   RETURN QUERY SELECT c.id, c.user_id, c.device_label, c.approval_requested_at, c.approval_expires_at
     FROM public.webauthn_credentials c
@@ -411,7 +425,7 @@ BEGIN
   IF v_target_owner IS NULL THEN RAISE EXCEPTION 'MFA_APPROVAL_NOT_PENDING' USING ERRCODE = 'P0001'; END IF;
   IF v_target_owner = p_actor THEN
     PERFORM public.app_mfa_log(p_actor, p_actor, p_target_credential, 'SELF_APPROVAL_REFUSED');
-    RAISE EXCEPTION 'MFA_SELF_APPROVAL' USING ERRCODE = '42501';
+    RETURN 'self_approval_refused'; -- Hallazgo C: sin voto; la fila de auditoría se conserva.
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.mfa_approvers a WHERE a.user_id = v_target_owner AND a.revoked_at IS NULL) THEN
     RAISE EXCEPTION 'MFA_BOOTSTRAP_TARGET_NOT_APPROVER' USING ERRCODE = '42501';
@@ -471,6 +485,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.mfa_approvers a WHERE a.user_id = p_actor AND a.revoked_at IS NULL) THEN
     RAISE EXCEPTION 'MFA_NOT_APPROVER' USING ERRCODE = '42501';
   END IF;
+  -- Hallazgo B (GPT): el aprobador necesita su propia llave anclada activa (además, la aplicación exige haberla
+  -- usado en los últimos 10 minutos).
+  IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_actor AND c.status = 'active' AND c.anchored) THEN
+    RAISE EXCEPTION 'MFA_APPROVER_WITHOUT_KEY' USING ERRCODE = '42501';
+  END IF;
   IF p_actor = p_user THEN RAISE EXCEPTION 'MFA_SELF_EXEMPTION' USING ERRCODE = '42501'; END IF;
   IF p_days IS NULL OR p_days < 1 OR p_days > 90 THEN RAISE EXCEPTION 'MFA_EXEMPTION_DAYS_INVALID' USING ERRCODE = 'P0001'; END IF;
   IF EXISTS (SELECT 1 FROM public.platform_admins pa WHERE pa.user_id = p_user AND pa.revoked_at IS NULL)
@@ -494,6 +513,11 @@ BEGIN
   PERFORM public.app_mfa_assert_self(p_actor);
   IF NOT EXISTS (SELECT 1 FROM public.mfa_approvers a WHERE a.user_id = p_actor AND a.revoked_at IS NULL) THEN
     RAISE EXCEPTION 'MFA_NOT_APPROVER' USING ERRCODE = '42501';
+  END IF;
+  -- Hallazgo B (GPT): el aprobador necesita su propia llave anclada activa (además, la aplicación exige haberla
+  -- usado en los últimos 10 minutos).
+  IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_actor AND c.status = 'active' AND c.anchored) THEN
+    RAISE EXCEPTION 'MFA_APPROVER_WITHOUT_KEY' USING ERRCODE = '42501';
   END IF;
   UPDATE public.mfa_demo_exemptions e SET revoked_at = now(), revoked_by_user_id = p_actor WHERE e.user_id = p_user AND e.revoked_at IS NULL;
   -- Revocación efectiva: las sesiones exentas de la cuenta se cierran ya.
@@ -519,6 +543,11 @@ BEGIN
   PERFORM public.app_mfa_assert_self(p_actor);
   IF NOT EXISTS (SELECT 1 FROM public.mfa_approvers a WHERE a.user_id = p_actor AND a.revoked_at IS NULL) THEN
     RAISE EXCEPTION 'MFA_NOT_APPROVER' USING ERRCODE = '42501';
+  END IF;
+  -- Hallazgo B (GPT): el aprobador necesita su propia llave anclada activa (además, la aplicación exige haberla
+  -- usado en los últimos 10 minutos).
+  IF NOT EXISTS (SELECT 1 FROM public.webauthn_credentials c WHERE c.user_id = p_actor AND c.status = 'active' AND c.anchored) THEN
+    RAISE EXCEPTION 'MFA_APPROVER_WITHOUT_KEY' USING ERRCODE = '42501';
   END IF;
   PERFORM set_config('app.mfa_org_set_real', p_org::text, true);
   UPDATE public.organizations o SET is_demo = false WHERE o.id = p_org AND o.is_demo;
@@ -595,7 +624,7 @@ BEGIN
   -- ascenso). Con MFA_ENFORCEMENT=on, cada petición pide de nuevo el segundo factor (403 MFA_STEP_UP_REQUIRED) con
   -- una llave anclada. No se cierra la sesión, por el mismo motivo que arriba: con MFA apagado no cambia nada.
   IF v_n > 0 OR NOT v_anchored THEN
-    UPDATE public.sessions s SET mfa_verified_at = NULL
+    UPDATE public.sessions s SET mfa_verified_at = NULL, mfa_verified_method = NULL
      WHERE s.user_id = v_user AND s.revoked_at IS NULL AND s.mfa_verified_at IS NOT NULL;
     -- Los códigos de recuperación emitidos con una llave no anclada también daban el refuerzo (stepUpVerify): fuera,
     -- salvo que la cuenta tenga otro segundo factor (una llave anclada activa o la app TOTP), a la que pertenecen.

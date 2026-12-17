@@ -81,7 +81,125 @@ administración de plataforma o la condición de aprobador:
 
 Hay que avisarlo en el procedimiento de cambios de rol y en la pantalla de llaves.
 
-## 4. Lo que sigue abierto
+## 4. Hallazgos de GPT sobre `8635033` (17-dic-2026)
+
+### A · TOTP (condicionado, sin cambios de código)
+
+Sigue **condicionado** a dos cosas antes de cualquier activación:
+
+- `MFA_TOTP_ENABLED` apagado;
+- **cero cuentas con TOTP activo** (condiciones 2 y 8).
+
+### B · El aprobador debe haber cumplido su segundo factor (reproducido y corregido)
+
+- **Dónde estaba:**
+  - `src/modules/auth/passkey.service.ts`, funciones `pendingApprovals`, `decideApproval`, `grantDemoExemption`,
+    `revokeDemoExemption` y `setOrganizationReal`. Solo comprobaban `requireRecentStepUp(mfaVerifiedAt)`, es decir,
+    *que* la sesión se hubiera verificado en los últimos 10 minutos, **no con qué**.
+  - `migrations/217_mfa_passkeys.sql`, funciones `app_webauthn_pending_approvals`, `app_mfa_demo_exemption_grant`,
+    `app_mfa_demo_exemption_revoke` y `app_mfa_org_set_real`. Solo exigían el **rol** de aprobador. La única que pedía
+    llave era `app_webauthn_decide`.
+- **Reproducción**, `scripts/verifyPr357GptFindings.ts` sobre `8635033`:
+  - **B1:** un aprobador verificó su sesión con un **código de recuperación** y aprobó una llave ajena (200).
+  - **B2:** un aprobador **sin llave anclada** (TOTP dado de alta y verificación con código de recuperación) concedió
+    una exención demo (201) y pasó una organización a real (204), también por SQL como `app_runtime`.
+- **Corrección:**
+  - **Factor guardado:** nueva columna `sessions.mfa_verified_method` (`passkey`, `recovery_code` o `totp`), que
+    escriben todas las vías que verifican: `createSession`, `stepUpVerify` y el disparador de ascenso, que la borra.
+  - **Exigencia en la aplicación:** `requireApproverStepUp` pide una **verificación con llave** en los últimos
+    10 minutos. Para una cuenta privilegiada solo valen las llaves ancladas (`authKeysOf`).
+  - **Exigencia en la base:** las cuatro funciones de aprobador exigen además una llave anclada activa
+    (`MFA_APPROVER_WITHOUT_KEY`), igual que `app_webauthn_decide`.
+
+### C · La auditoría de una autoaprobación rechazada se conserva (reproducido y corregido)
+
+- **Dónde estaba:** `migrations/217_mfa_passkeys.sql`, en `app_webauthn_decide` (bloque `IF v_owner = p_approver`) y en
+  `app_mfa_bootstrap_vote` (bloque `IF v_target_owner = p_actor`). Escribían `SELF_APPROVAL_REFUSED` y después hacían
+  `RAISE`, y el `RAISE` deshacía también esa fila de auditoría.
+- **Reproducción** sobre `8635033`:
+  - **C1:** dos intentos de autoaprobación (API y SQL) dejaron 0 filas.
+  - **C2:** el autovoto de arranque dejó 0 filas.
+- **Corrección:**
+  - Las dos funciones registran el intento y **terminan sin aprobar ni votar** (`RETURN 'self_approval_refused'`).
+    La fila se confirma con la transacción.
+  - La aplicación responde `403 MFA_SELF_APPROVAL` **después** de confirmarla (`decideApproval`, `bootstrapVote`).
+  - Por SQL directo, la función devuelve ese valor y no cambia nada más.
+
+### Evidencia antes y después (PostgreSQL 16, base nueva en cada caso)
+
+| Comprobación | `8635033` (antes) | Corrección (después) |
+|---|---|---|
+| C2 autovoto de arranque: rechazado y auditado | FAIL (auditoría 0) | PASS (1) |
+| B1 código de recuperación no autoriza aprobar ni listar | FAIL (aprobó: 200) | PASS (401 `MFA_STEP_UP_REQUIRED`) |
+| B2 aprobador sin llave anclada: ni exención ni paso a real | FAIL (201, 204 y SQL ok) | PASS (403 `MFA_APPROVER_WITHOUT_KEY`) |
+| B3 control positivo: con llave anclada sí aprueba y concede | FAIL (en cascada de B1) | PASS (200, 201) |
+| C1 autoaprobación rechazada y auditada (API + SQL) | FAIL (auditoría 0→0) | PASS (0→2) |
+| **Total** | **0/5** | **5/5** |
+
+Para reproducirlo:
+
+```
+git checkout <commit>
+cp <corrección>/scripts/verifyPr357GptFindings.ts scripts/
+# base nueva + bootstrap
+ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=... npx tsx scripts/verifyPr357GptFindings.ts
+```
+
+### D · Qué pasa con las sesiones abiertas cuando una cuenta asciende (lo que hace el código; sin cambios funcionales)
+
+**Ascenso** quiere decir aquí:
+
+- `user_roles` insertado, o con `role_id`/`organization_membership_id` cambiado;
+- membresía insertada, o reactivada (`status='active'` y `revoked_at` nulo);
+- fila de `platform_admins` insertada o reactivada;
+- fila de `mfa_approvers` insertada o reactivada.
+
+Los disparadores actúan con cualquier rol de base de datos, también con un superusuario.
+
+1. **Sesiones demo exentas** (`app_mfa_revoke_unverified_sessions`): se **cierran** (`revoked_at`) si, tras el
+   cambio, la cuenta es administradora de plataforma o tiene una membresía activa en una organización **real**. Queda
+   el evento `DEMO_EXEMPT_SESSION_ENDED`. **Las demás sesiones no se cierran.**
+2. **Llaves y verificación** (`app_webauthn_unanchor_on_privilege`). Solo actúa si la cuenta **es privilegiada después
+   del cambio** (rol `ORGANIZATION_ADMIN`, administración de plataforma o aprobador). Si no lo es, no hace nada.
+   - **Llaves:** se revocan sus llaves activas **no ancladas** (`privilege_unanchored`, evento
+     `UNANCHORED_KEYS_REVOKED`).
+   - **Invalidación de la verificación:** si se revocó alguna llave, **o** si la cuenta no tiene ninguna llave anclada
+     activa, todas sus sesiones abiertas pasan a `mfa_verified_at = NULL` y `mfa_verified_method = NULL`. **Las
+     sesiones siguen abiertas**: el token no cambia y la caducidad tampoco.
+   - Si la cuenta conserva una llave anclada y no se revocó ninguna, sus sesiones **siguen verificadas**.
+   - **Códigos de recuperación:** se **borran** si la cuenta no tiene llave anclada ni TOTP activo
+     (`user_mfa.enabled_at`).
+3. **Siguiente petición** (`validateSessionToken`, en cada petición):
+   - Una sesión demo exenta cuya exención ya no vale (caducada, revocada o la cuenta ya no es solo-demo) se **cierra**
+     y responde `401`.
+   - Con `MFA_ENFORCEMENT=on`, una cuenta privilegiada con sesión **no verificada** recibe `403 MFA_STEP_UP_REQUIRED`
+     en todas las rutas salvo:
+     - `POST /me/mfa/stepup/options`
+     - `POST /me/mfa/stepup/verify`
+     - `POST /auth/logout`
+     - `GET /me/mfa`
+     - `GET /me/mfa/passkeys`
+   - Con `MFA_ENFORCEMENT=off`, como hoy, **no cambia nada** para la sesión.
+4. **Renovación (nueva verificación dentro de la sesión):** `POST /me/mfa/stepup/verify` con:
+   - una **llave**: para una cuenta privilegiada, solo anclada;
+   - o un **código de recuperación**: para una cuenta privilegiada, solo si tiene llave anclada o TOTP activo.
+
+   Fija `mfa_verified_at = now()` y su método. Las operaciones de aprobador exigen además que haya sido **con llave**
+   y en los últimos 10 minutos (hallazgo B).
+5. **Nueva autenticación** (inicio de sesión):
+   - una cuenta privilegiada con llave anclada pasa por la llave;
+   - sin llave anclada y con `MFA_ENFORCEMENT=on`, recibe el alta forzada: la primera llave queda pendiente de
+     aprobación independiente;
+   - con una solicitud pendiente, recibe `403 MFA_KEY_PENDING_APPROVAL`.
+6. **Al quitar privilegios** (descenso) no se toca ninguna sesión. La autorización se comprueba en cada petición, así
+   que las rutas de administración dejan de responder en la siguiente (RE04).
+
+### SR01
+
+**Es una prueba adaptada al laboratorio.** No demuestra el objetivo original de rendimiento (menos de 200 ms con 500
+peticiones simultáneas) en producción, y no se afirma que se cumpla.
+
+## 5. Lo que sigue abierto
 
 - Los hallazgos de GPT que no están resueltos de forma demostrada.
 - H1: verificación del propietario en producción.
@@ -89,3 +207,4 @@ Hay que avisarlo en el procedimiento de cambios de rol y en la pantalla de llave
 - La designación de aprobadores y de la segunda persona de recuperación.
 - La clasificación de las cuentas demo.
 - La revisión independiente de GPT de esta cabeza.
+- El hallazgo A, condicionado a TOTP apagado y a cero cuentas con TOTP activo.

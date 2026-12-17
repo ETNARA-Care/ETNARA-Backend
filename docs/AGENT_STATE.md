@@ -35,6 +35,15 @@
   del lanzamiento comercial debe pasar la prueba positiva completa de recuperación con una cuenta demo: E1b, E1c(a),
   E1d, E1e y el panel de Resend. Antes hace falta O-3B3-1: registrar el motivo de los 400 del `confirm`.
   REC-PASO2-1 sigue abierto.
+- **Hallazgos GPT B, C y D sobre `8635033` (17-dic):**
+  - **B, el aprobador debe usar su segundo factor:** reproducido y corregido. Las operaciones de aprobador exigen una
+    verificación reciente **con llave anclada**; nueva columna `sessions.mfa_verified_method`.
+  - **C, la auditoría de una autoaprobación rechazada se conservaba mal:** reproducido y corregido. Las funciones
+    devuelven el rechazo en vez de hacer `RAISE`.
+  - **D:** documentado en `docs/3BP-CONDICIONES-ACTIVACION.md` §4.
+  - `verifyPr357GptFindings.ts`: 0/5 en `8635033` y 5/5 con la corrección.
+  - **A** sigue condicionado a TOTP apagado y a cero cuentas con TOTP activo.
+  - **SR01** es una prueba de laboratorio; no demuestra el objetivo de rendimiento.
 - **Entrega final de DUET incorporada (17-dic):** parches 0001–0007 de los auditores A y B. Corrigen M1–M5, B-R1,
   B-R1b, B-R2, C-B5 y V-1. Se fusionó `main` (PR #360) sin conflictos.
   - Resultados (PG16): 26/26, 67/67, 7/7, 18/18, 4/4 y 1177/1177.

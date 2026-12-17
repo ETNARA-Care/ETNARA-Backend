@@ -785,6 +785,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyPr357Corrections.ts
 
+      - name: PostgreSQL PR #357 GPT findings B and C (PG16)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyPr357GptFindings.ts
+
       - name: PostgreSQL passkeys negative controls (3B-P)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -1049,6 +1055,12 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyPr357Corrections.ts
+
+      - name: PostgreSQL 18 PR #357 GPT findings B and C (PG18)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyPr357GptFindings.ts
 
       - name: PostgreSQL 18 passkeys negative controls (3B-P)
         env:

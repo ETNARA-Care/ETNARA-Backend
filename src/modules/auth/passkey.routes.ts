@@ -116,6 +116,7 @@ function guarded(schema: z.ZodTypeAny | null, limited: boolean, handler: (req: A
   };
 }
 const me = (req: AuthenticatedRequest) => req.auth!;
+const proofOf = (a: NonNullable<AuthenticatedRequest["auth"]>) => ({ at: a.mfaVerifiedAt ?? null, method: a.mfaVerifiedMethod ?? null });
 
 // ---- login
 router.post("/auth/mfa/passkey/options", guarded(challengeOnly, true, async (_req, res, b: z.infer<typeof challengeOnly>) => {
@@ -166,13 +167,13 @@ router.post("/me/mfa/stepup/verify", requireAuth, guarded(stepUpSchema, true, as
 // ---- platform
 router.get("/platform/mfa/approvals", requireAuth, guarded(null, false, async (req, res) => {
   const a = me(req);
-  res.status(200).json({ pending: await pendingApprovals(a.userId, a.mfaVerifiedAt ?? null) });
+  res.status(200).json({ pending: await pendingApprovals(a.userId, proofOf(a)) });
 }));
 router.post("/platform/mfa/approvals/:credentialId", requireAuth, guarded(decideSchema, true, async (req, res, b: z.infer<typeof decideSchema>) => {
   const id = uuid.safeParse(req.params.credentialId);
   if (!id.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   const a = me(req);
-  res.status(200).json({ status: await decideApproval(a.userId, a.mfaVerifiedAt ?? null, id.data, b.approve, b.method) });
+  res.status(200).json({ status: await decideApproval(a.userId, proofOf(a), id.data, b.approve, b.method) });
 }));
 router.post("/platform/mfa/bootstrap/options", requireAuth, guarded(null, true, async (req, res) => {
   const a = me(req);
@@ -184,20 +185,20 @@ router.post("/platform/mfa/bootstrap/vote", requireAuth, guarded(voteSchema, tru
 }));
 router.post("/platform/mfa/demo-exemptions", requireAuth, guarded(exemptionSchema, true, async (req, res, b: z.infer<typeof exemptionSchema>) => {
   const a = me(req);
-  res.status(201).json({ expiresAt: await grantDemoExemption(a.userId, a.mfaVerifiedAt ?? null, b.userId, b.reason, b.days) });
+  res.status(201).json({ expiresAt: await grantDemoExemption(a.userId, proofOf(a), b.userId, b.reason, b.days) });
 }));
 router.delete("/platform/mfa/demo-exemptions/:userId", requireAuth, guarded(null, true, async (req, res) => {
   const id = uuid.safeParse(req.params.userId);
   if (!id.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   const a = me(req);
-  await revokeDemoExemption(a.userId, a.mfaVerifiedAt ?? null, id.data);
+  await revokeDemoExemption(a.userId, proofOf(a), id.data);
   res.status(204).end();
 }));
 router.post("/platform/mfa/organizations/:id/set-real", requireAuth, guarded(null, true, async (req, res) => {
   const id = uuid.safeParse(req.params.id);
   if (!id.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   const a = me(req);
-  await setOrganizationReal(a.userId, a.mfaVerifiedAt ?? null, id.data);
+  await setOrganizationReal(a.userId, proofOf(a), id.data);
   res.status(204).end();
 }));
 

@@ -68,15 +68,15 @@ describe("3B-P sessions (PK15)", () => {
   });
   const src = files(new URL("../src", import.meta.url).pathname);
 
-  it("sessions are created in exactly six reviewed places; every one after a second factor is marked mfaVerified", () => {
+  it("sessions are created in exactly six reviewed places; every one after a second factor records which factor (Hallazgo B)", () => {
     const calls = src.flatMap((f) => (readFileSync(f, "utf8").match(/await createSession\([^()]*\)/g) ?? []).map((c) => `${f.split("/src/")[1]}: ${c}`));
     expect(calls.sort()).toEqual([
       "modules/auth/auth.service.ts: await createSession(user.id, meta, { demoExempt: step.demoExempt })",
-      "modules/auth/mfa.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: true })",
-      "modules/auth/mfa.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: true })",
-      "modules/auth/mfa.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: true })",
-      "modules/auth/passkey.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: true })",
-      "modules/auth/passkey.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: true })",
+      'modules/auth/mfa.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: "code" in proof ? "totp" : "recovery_code" })',
+      'modules/auth/mfa.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: "totp" })',
+      'modules/auth/mfa.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: "totp" })',
+      'modules/auth/passkey.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: "passkey" })',
+      'modules/auth/passkey.service.ts: await createSession(challenge.user_id, meta, { mfaVerified: "passkey" })',
     ].sort());
     for (const f of src) if (!f.endsWith("session.ts")) expect(readFileSync(f, "utf8"), f).not.toMatch(/INSERT INTO sessions/);
   });

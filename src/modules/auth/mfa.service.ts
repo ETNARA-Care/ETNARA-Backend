@@ -444,7 +444,7 @@ export async function verifyLoginChallenge(rawToken: string, proof: Proof, meta:
     if ("recoveryCode" in proof) console.warn("MFA recovery code used", { remaining: left.rows[0]?.n ?? 0 });
     return { ok: true, value: left.rows[0]?.n ?? 0 };
   });
-  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: true })), recoveryCodesRemaining: remaining };
+  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: "code" in proof ? "totp" : "recovery_code" })), recoveryCodesRemaining: remaining };
 }
 
 export interface EnrollmentStart {
@@ -652,7 +652,7 @@ export async function confirmEnrollmentFromChallenge(rawToken: string, code: str
     return result;
   });
   await notifyMfaChange(challenge.user_id, "enabled");
-  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: true })), recoveryCodes };
+  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: "totp" })), recoveryCodes };
 }
 
 /**
@@ -726,7 +726,7 @@ export async function confirmReplacementFromChallenge(rawToken: string, code: st
     return result;
   });
   await notifyMfaChange(challenge.user_id, "replaced");
-  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: true })), recoveryCodes };
+  return { ...(await createSession(challenge.user_id, meta, { mfaVerified: "totp" })), recoveryCodes };
 }
 
 // ------------------------------------------------------------------------------ own account (/me/mfa)

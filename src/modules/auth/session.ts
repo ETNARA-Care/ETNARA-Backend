@@ -26,8 +26,10 @@ export interface SessionMeta {
  *   Such a session only works while the account stays demo-only and the exemption is in force (checked on every
  *   request in validateSessionToken).
  */
+/** Hallazgo B (GPT): the factor that verified the session, stored in sessions.mfa_verified_method. */
+export type MfaMethod = "passkey" | "recovery_code" | "totp";
 export interface SessionKind {
-  mfaVerified?: boolean;
+  mfaVerified?: MfaMethod;
   demoExempt?: boolean;
 }
 
@@ -63,7 +65,7 @@ export async function createSession(userId: string, meta: SessionMeta = {}, kind
     keepSignedIn = await isCaregiverOnly(trx, userId);
     if (keepSignedIn) expiresAt = new Date(Date.now() + env.WORKER_SESSION_DURATION_HOURS * 3600 * 1000);
     await sql`
-      INSERT INTO sessions (user_id, token_hash, expires_at, ip_address, device_metadata, mfa_verified_at, demo_exempt)
+      INSERT INTO sessions (user_id, token_hash, expires_at, ip_address, device_metadata, mfa_verified_at, mfa_verified_method, demo_exempt)
       VALUES (
         ${userId},
         ${tokenHash},
@@ -71,6 +73,7 @@ export async function createSession(userId: string, meta: SessionMeta = {}, kind
         ${meta.ipAddress ?? null},
         ${meta.deviceMetadata ? JSON.stringify(meta.deviceMetadata) : null},
         ${kind.mfaVerified ? sql`now()` : null},
+        ${kind.mfaVerified ?? null},
         ${kind.demoExempt === true && !kind.mfaVerified}
       )
     `.execute(trx);
