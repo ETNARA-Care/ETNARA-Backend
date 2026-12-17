@@ -25,6 +25,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import pg from "pg";
+import { closeHttpServer, endPoolFully, stopChildProcess } from "./lib/closeTestResources.js";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
@@ -701,8 +702,9 @@ async function main() {
   check("H2. Los logs no contienen claves del almacenamiento, URLs firmadas ni correos", leak.length === 0, leak.slice(0, 3));
 
   // ------------------------------------------------------------------------------- resultado
-  server.close(); await pool.end().catch(() => undefined); await rtPool.end(); await rt.end(); await db.end();
-  await srv.query(`DROP DATABASE IF EXISTS ${own} WITH (FORCE)`); await srv.end(); moto.kill();
+  // Cierre completo antes del DROP … WITH (FORCE): ver scripts/lib/closeTestResources.ts.
+  await closeHttpServer(server); await endPoolFully(pool).catch(() => undefined); await endPoolFully(rtPool); await rt.end(); await db.end();
+  await srv.query(`DROP DATABASE IF EXISTS ${own} WITH (FORCE)`); await srv.end(); await stopChildProcess(moto);
   const failed = results.filter((r) => !r.pass);
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"}  ${r.check}${r.pass ? "" : `\n      ${r.detail.slice(0, 600)}`}\n`);
   process.stdout.write(`\n192 caregiver wallet sharing: ${results.length - failed.length}/${results.length} passed\n`);

@@ -24,6 +24,7 @@ import { deflateSync } from "node:zlib";
 import { CreateBucketCommand, HeadObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import pg from "pg";
 import sharp from "sharp";
+import { closeHttpServer, endPoolFully, stopChildProcess } from "./lib/closeTestResources.js";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
@@ -507,7 +508,8 @@ async function main() {
   check("S2. Los logs de la app no contienen claves de almacenamiento, nombres de archivo, correos ni contenido", leakedLogs.length === 0, leakedLogs.slice(0, 3));
   check("Z1. Ningún 500 en todo el recorrido", errors500.length === 0, errors500);
 
-  server.close(); await pool.end(); await rtPool.end(); await rt.end(); await db.end(); moto.kill();
+  // Cierre completo antes del DROP … WITH (FORCE): ver scripts/lib/closeTestResources.ts.
+  await closeHttpServer(server); await endPoolFully(pool); await endPoolFully(rtPool); await rt.end(); await db.end(); await stopChildProcess(moto);
   await srv.query(`DROP DATABASE ${own} WITH (FORCE)`); await srv.end();
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"} ${r.check}${r.pass ? "" : ` — ${r.detail}`}\n`);
   const passed = results.filter((r) => r.pass).length;
