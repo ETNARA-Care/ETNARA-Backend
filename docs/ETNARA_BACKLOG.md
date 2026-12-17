@@ -12,6 +12,11 @@
   (opciones A/B/C en N5E_INTEGRACION.md §7); retirar PostgreSQL 16 de la CI cuando se autorice.
 - Observación previa (no de Network): una membresía sin rol o una familia sin relación activa vuelve a /login sin mensaje.
 
+### WALLET-CI-CIERRE — Fallo intermitente al cerrar los verificadores de Wallet 191 y 192 (solo pruebas)
+- Rama claude/wallet-191-192-cierre-pruebas, PR en borrador. Autorizado por Rafa el 17-dic-2026. Sin cambios en la lógica de Wallet, migraciones, permisos ni seguridad.
+- Causa: en pg-pool 3.x, `pool.end()` resuelve antes de que cada conexión cierre. El `DROP DATABASE … WITH (FORCE)` inmediato terminaba esos backends (57P01), y `rtPool`, sin manejador de `error`, tumbaba el proceso. Arreglo: scripts/lib/closeTestResources.ts espera el cierre real de cada conexión, del servidor HTTP y de moto.
+- Pendiente de autorización: 193 tiene el mismo patrón de cierre. En 192, X4 (cupo de 2 transmisiones) y X5 (revocar durante la descarga) fallan de forma intermitente: suponen que la descarga de 8 MiB sigue en curso tras una espera fija.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
