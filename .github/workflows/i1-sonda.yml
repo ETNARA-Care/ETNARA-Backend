@@ -1,0 +1,19 @@
+# I1 · Sonda externa sin credenciales (NO FUSIONAR). Cliente HTTP independiente: una máquina de GitHub Actions
+# comprueba desde internet que el único dominio público de I1 no expone nada sin una invitación válida.
+name: I1 · sonda externa
+on:
+  push:
+    branches: [i1/sonda]
+permissions: {}
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/i1/sondaExterna.mjs
