@@ -2,10 +2,12 @@
 
 ## In Progress
 
-### WALLET-CI-CIERRE — Fallo intermitente al cerrar los verificadores de Wallet 191 y 192 (solo pruebas)
-- Rama claude/wallet-191-192-cierre-pruebas, PR en borrador. Autorizado por Rafa el 17-dic-2026. Sin cambios en la lógica de Wallet, migraciones, permisos ni seguridad.
-- Causa: en pg-pool 3.x, `pool.end()` resuelve antes de que cada conexión cierre. El `DROP DATABASE … WITH (FORCE)` inmediato terminaba esos backends (57P01), y `rtPool`, sin manejador de `error`, tumbaba el proceso. Arreglo: scripts/lib/closeTestResources.ts espera el cierre real de cada conexión, del servidor HTTP y de moto.
-- Pendiente de autorización: 193 tiene el mismo patrón de cierre. En 192, X4 (cupo de 2 transmisiones) y X5 (revocar durante la descarga) fallan de forma intermitente: suponen que la descarga de 8 MiB sigue en curso tras una espera fija.
+### WALLET-CI-CIERRE — Estabilidad de los verificadores de Wallet 191, 192 y 193 (solo pruebas)
+- Rama claude/wallet-191-192-cierre-pruebas, PR #362 en borrador. Autorizado por Rafa el 17-dic-2026. Sin cambios en la lógica de Wallet, migraciones, permisos ni seguridad.
+- Cierre: en pg-pool 3.x, `pool.end()` resuelve antes de que cada conexión cierre. El `DROP DATABASE … WITH (FORCE)` inmediato terminaba esos backends (57P01), y `rtPool`, sin manejador de `error`, tumbaba el proceso. scripts/lib/closeTestResources.ts espera el cierre real de cada recurso.
+- Limpieza ante fallos: cada recurso (conexiones, servidor, moto, base ficticia) se registra al crearse y se cierra también cuando una prueba lanza. Un cierre fallido hace fallar el verificador.
+- Puertos: antes de arrancar moto se comprueba que el puerto está libre, y que el proceso que responde es el arrancado.
+- 192, X4 y X5: ya no hay esperas fijas. Un proxy de prueba delante de moto retiene la lectura de S3 tras su primer fragmento. Con la transmisión activa (comprobado en el limitador real), se prueba el cupo y la revocación.
 
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el

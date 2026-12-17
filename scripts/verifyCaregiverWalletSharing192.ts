@@ -19,13 +19,12 @@
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db> npx tsx scripts/verifyCaregiverWalletSharing192.ts
  *   opcional: WALLET_TEST_S3_PORT (4572), PHOTO_TEST_PYTHON (python con moto[server]).
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { CreateBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import pg from "pg";
-import { closeHttpServer, endPoolFully, stopChildProcess } from "./lib/closeTestResources.js";
+import { closeHttpServer, endPoolFully, startLocalS3, stopChildProcess, TestCleanup, startS3HoldProxy, withDeadline } from "./lib/closeTestResources.js";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
@@ -43,6 +42,8 @@ for (const k of ["log", "warn", "error", "info"] as const) {
   console[k] = (...args: unknown[]) => { logged.push(args.map((a) => { try { return typeof a === "string" ? a : JSON.stringify(a); } catch { return String(a); } }).join(" ")); if (k === "error") orig(...args); };
 }
 const realFetch = globalThis.fetch;
+/** Cada recurso se registra al crearse y se cierra también si una prueba falla (scripts/lib/closeTestResources.ts). */
+const cleanup = new TestCleanup();
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url.startsWith("https://api.resend.com/")) return new Response(JSON.stringify({ id: randomUUID() }), { status: 200, headers: { "content-type": "application/json" } });
@@ -60,34 +61,41 @@ function pdf(tag: string): Buffer {
 async function main() {
   // ------------------------------------------------------------ S3 local (moto)
   const s3Port = Number(process.env.WALLET_TEST_S3_PORT ?? 4572);
-  const moto: ChildProcess = spawn(process.env.PHOTO_TEST_PYTHON ?? "python3", ["-m", "moto.server", "-H", "127.0.0.1", "-p", String(s3Port)], { stdio: ["ignore", "pipe", "pipe"] });
-  const endpoint = `http://127.0.0.1:${s3Port}`;
-  let up = false;
-  for (let i = 0; i < 360; i++) { try { await realFetch(endpoint); up = true; break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
-  if (!up) { process.stdout.write("Local S3 (moto) did not start\n"); moto.kill(); process.exit(1); }
+  const { child: moto, endpoint } = await startLocalS3(s3Port);
+  cleanup.add("procesos", "S3 local (moto)", () => stopChildProcess(moto));
+  // Proxy de prueba delante de moto: permite retener una lectura de S3 a mitad de la transmisión (X4, X5).
+  const s3Proxy = await startS3HoldProxy(endpoint);
+  cleanup.add("conexiones", "proxy de S3", () => closeHttpServer(s3Proxy.server));
   const bucket = `etnara-w192-${randomBytes(4).toString("hex")}`;
   const s3 = new S3Client({ endpoint, region: "us-east-1", forcePathStyle: true, credentials: { accessKeyId: "test", secretAccessKey: "test" } });
+  cleanup.add("conexiones", "cliente S3 de la prueba", async () => { s3.destroy(); });
   await s3.send(new CreateBucketCommand({ Bucket: bucket }));
   Object.assign(process.env, {
-    STORAGE_ENDPOINT: endpoint, STORAGE_REGION: "us-east-1", STORAGE_BUCKET: bucket,
+    STORAGE_ENDPOINT: s3Proxy.endpoint, STORAGE_REGION: "us-east-1", STORAGE_BUCKET: bucket,
     STORAGE_ACCESS_KEY_ID: "test", STORAGE_SECRET_ACCESS_KEY: "test", STORAGE_FORCE_PATH_STYLE: "true",
   });
 
   // ------------------------------------------------------------ base propia
   const own = `etnara_w192_${randomBytes(4).toString("hex")}`;
   const srv = new pg.Client({ connectionString: serverUrl }); await srv.connect();
+  let ownDbCreated = false;
+  cleanup.add("bases", "base ficticia", async () => { if (ownDbCreated) await srv.query(`DROP DATABASE IF EXISTS ${own} WITH (FORCE)`); await srv.end(); });
   await srv.query(`CREATE DATABASE ${own}`);
+  ownDbCreated = true;
   const ownUrl = new URL(serverUrl!); ownUrl.pathname = `/${own}`; const adminUrl = ownUrl.toString();
   { const m = new pg.Client({ connectionString: adminUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
   const db = new pg.Client({ connectionString: adminUrl }); await db.connect();
+  cleanup.add("conexiones", "cliente de administración", () => db.end());
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
   const u = new URL(adminUrl); u.username = "app_runtime"; u.password = runtimePassword;
   process.env.DATABASE_URL = u.toString();
   const rt = new pg.Client({ connectionString: u.toString() }); await rt.connect();
+  cleanup.add("conexiones", "cliente app_runtime", () => rt.end());
   const rtPool = new pg.Pool({ connectionString: u.toString(), max: 20 });
+  cleanup.add("conexiones", "pool app_runtime", () => endPoolFully(rtPool));
   const asCtx = async <T extends pg.QueryResultRow = pg.QueryResultRow>(client: pg.Client | pg.PoolClient, userId: string, s: string, p: unknown[] = [], orgId = "", superadmin = false) => {
     await client.query("BEGIN");
     try {
@@ -101,7 +109,9 @@ async function main() {
   const { hashPassword } = await import("../src/security/password.js");
   const { createApp } = await import("../src/app.js");
   const { pool } = await import("../src/config/db.js");
+  cleanup.add("conexiones", "pool de la app", () => endPoolFully(pool).catch(() => undefined));
   const server = createApp().listen(0);
+  cleanup.add("conexiones", "servidor HTTP", () => closeHttpServer(server));
   await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const password = randomBytes(18).toString("hex");
@@ -579,16 +589,15 @@ async function main() {
   await call("POST", `/organizations/${A}/wallet-viewers`, tAdminA, { membershipId: supAm, authorized: true, professionalName: "Sup. Pedro Ficticio Rivera" });
   const bigPath = `${base}${listPath(A)}/${bigGrant}/download`;
   type Pull = { status: number; bytes: number; sha: string; error: string | null };
-  async function pull(token: string, opts: { pauseAfterFirst?: () => Promise<void> } = {}): Promise<Pull> {
+  async function pull(token: string): Promise<Pull> {
     const res = await realFetch(bigPath, { headers: { Authorization: `Bearer ${token}` } });
     if (res.status !== 200 || !res.body) { await res.text().catch(() => ""); return { status: res.status, bytes: 0, sha: "", error: null }; }
     const reader = res.body.getReader(); const hh = (await import("node:crypto")).createHash("sha256");
-    let bytes = 0; let first = true; let error: string | null = null;
+    let bytes = 0; let error: string | null = null;
     try {
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
         bytes += value.length; hh.update(value); // se descarta cada fragmento: el cliente no acumula el archivo
-        if (first && opts.pauseAfterFirst) { first = false; await opts.pauseAfterFirst(); }
       }
     } catch (e) { error = (e as Error).message; }
     return { status: 200, bytes, sha: hh.digest("hex"), error };
@@ -606,30 +615,38 @@ async function main() {
     four.every((r) => r.status === 200 && r.bytes === bigPdf.length && r.sha === bigSha && r.error === null),
     { results: four.map((r) => [r.status, r.bytes, r.error]), processPeakMiB_informativo: (peak / 1048576).toFixed(1) });
 
-  // Cupo por persona (2): con 2 transmisiones detenidas, una tercera recibe 429 con Retry-After; luego todo termina bien.
-  let releaseHold!: () => void; const hold = new Promise<void>((r) => { releaseHold = r; });
-  const held = [pull(tAdminA, { pauseAfterFirst: () => hold }), pull(tAdminA, { pauseAfterFirst: () => hold })];
-  await new Promise((r) => setTimeout(r, 400));
+  // Cupo por persona (2): con 2 transmisiones ACTIVAS en el backend, una tercera recibe 429 con Retry-After; luego todo
+  // termina bien. Determinista, sin esperas fijas: el proxy de S3 retiene ambas lecturas tras su primer fragmento (el
+  // backend sigue transmitiendo, con su cupo ocupado) y el limitador real confirma 2 transmisiones activas.
+  const { walletDownloadLimiter } = await import("../src/modules/caregiverWallet/walletDownloadLimiter.js");
+  const holdTwo = s3Proxy.holdNext(2, bigPdf.length);
+  const held = [pull(tAdminA), pull(tAdminA)];
+  await withDeadline(holdTwo.held, 30_000, "X4: las 2 transmisiones no llegaron a quedar retenidas en el origen");
+  const activeWhileHeld = walletDownloadLimiter.stats().active;
   const third = await realFetch(bigPath, { headers: { Authorization: `Bearer ${tAdminA}` } });
   const thirdBody = await third.json().catch(() => ({})) as Json;
   const otherUser = await pull(tSupA);
-  releaseHold();
+  holdTwo.release();
   const heldDone = await Promise.all(held);
-  check("X4. Cupo de 2 transmisiones por persona: la tercera responde 429 WALLET_DOWNLOAD_BUSY con Retry-After; otra persona no se ve afectada; las detenidas terminan íntegras",
-    third.status === 429 && thirdBody.error === "WALLET_DOWNLOAD_BUSY" && third.headers.get("retry-after") === "5" && otherUser.sha === bigSha
-      && heldDone.every((r) => r.bytes === bigPdf.length && r.sha === bigSha), { third: third.status, other: otherUser.bytes, held: heldDone.map((r) => r.bytes) });
+  check("X4. Cupo de 2 transmisiones por persona: con 2 transmisiones activas (comprobado en el limitador), la tercera responde 429 WALLET_DOWNLOAD_BUSY con Retry-After; otra persona no se ve afectada; las retenidas terminan íntegras",
+    activeWhileHeld === 2 && third.status === 429 && thirdBody.error === "WALLET_DOWNLOAD_BUSY" && third.headers.get("retry-after") === "5" && otherUser.sha === bigSha
+      && heldDone.every((r) => r.bytes === bigPdf.length && r.sha === bigSha), { activeWhileHeld, third: third.status, other: otherUser.bytes, held: heldDone.map((r) => r.bytes) });
 
-  // Revocación DURANTE una descarga: se lee el primer fragmento, la cuidadora revoca y la transmisión se corta; el
-  // archivo nunca llega completo.
+  // Revocación DURANTE una descarga: con la transmisión ACTIVA en el backend (lectura de S3 retenida tras su primer
+  // fragmento y 1 transmisión activa en el limitador), la cuidadora revoca; al reanudar, la transmisión se corta y el
+  // archivo nunca llega completo. Determinista, sin esperas fijas.
   const logMark = logged.length;
-  const mid = await pull(tAdminA, { pauseAfterFirst: async () => {
-    const rv = await call("DELETE", `/me/wallet/grants/${bigGrant}`, tAna);
-    if (rv.status !== 204) throw new Error("revoke failed");
-    await new Promise((r) => setTimeout(r, 600));
-  } });
+  const holdMid = s3Proxy.holdNext(1, bigPdf.length);
+  const midP = pull(tAdminA);
+  await withDeadline(holdMid.held, 30_000, "X5: la transmisión no llegó a quedar retenida en el origen");
+  const activeAtRevoke = walletDownloadLimiter.stats().active;
+  const revokeMid = await call("DELETE", `/me/wallet/grants/${bigGrant}`, tAna);
+  if (revokeMid.status !== 204) throw new Error("revoke failed");
+  holdMid.release();
+  const mid = await midP;
   const interrupted = logged.slice(logMark).some((l) => l.includes("wallet_shared_stream_interrupted") && l.includes("REVOKED"));
-  check("X5. Revocar durante una descarga corta la transmisión: el archivo NO llega completo y queda registrado el corte (REVOKED)",
-    mid.status === 200 && mid.bytes < bigPdf.length && mid.sha !== bigSha && interrupted, { bytes: mid.bytes, of: bigPdf.length, error: mid.error, interrupted });
+  check("X5. Revocar durante una descarga activa (comprobado en el limitador) corta la transmisión: el archivo NO llega completo y queda registrado el corte (REVOKED)",
+    activeAtRevoke === 1 && mid.status === 200 && mid.bytes < bigPdf.length && mid.sha !== bigSha && interrupted, { activeAtRevoke, bytes: mid.bytes, of: bigPdf.length, error: mid.error, interrupted });
   const afterMid = await call("GET", `${listPath(A)}/${bigGrant}/download`, tAdminA);
   check("X6. Tras la revocación, una nueva solicitud se niega antes de transmitir (404)", afterMid.status === 404, afterMid.status);
   // Tope de costo: 60 descargas por persona y hora (se simulan 60 registros recientes de supA).
@@ -702,13 +719,15 @@ async function main() {
   check("H2. Los logs no contienen claves del almacenamiento, URLs firmadas ni correos", leak.length === 0, leak.slice(0, 3));
 
   // ------------------------------------------------------------------------------- resultado
-  // Cierre completo antes del DROP … WITH (FORCE): ver scripts/lib/closeTestResources.ts.
-  await closeHttpServer(server); await endPoolFully(pool).catch(() => undefined); await endPoolFully(rtPool); await rt.end(); await db.end();
-  await srv.query(`DROP DATABASE IF EXISTS ${own} WITH (FORCE)`); await srv.end(); await stopChildProcess(moto);
+  await cleanup.run();
   const failed = results.filter((r) => !r.pass);
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"}  ${r.check}${r.pass ? "" : `\n      ${r.detail.slice(0, 600)}`}\n`);
   process.stdout.write(`\n192 caregiver wallet sharing: ${results.length - failed.length}/${results.length} passed\n`);
   process.exit(failed.length ? 1 : 0);
 }
 
-main().catch((e) => { process.stdout.write(`FATAL ${(e as Error).stack}\n`); process.exit(1); });
+main().catch(async (e) => {
+  process.stdout.write(`FATAL ${(e as Error).stack}\n`);
+  await cleanup.run().catch((c) => process.stdout.write(`${(c as Error).message}\n`));
+  process.exit(1);
+});
