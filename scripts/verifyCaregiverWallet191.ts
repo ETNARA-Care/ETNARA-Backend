@@ -517,7 +517,7 @@ async function main() {
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"} ${r.check}${r.pass ? "" : ` — ${r.detail}`}\n`);
   const passed = results.filter((r) => r.pass).length;
   process.stdout.write(`\nCAREGIVER_WALLET_191 ${passed}/${results.length}\n`);
-  if (passed !== results.length) process.exit(1);
+  cleanup.exit(passed === results.length ? 0 : 1);
 }
 
 main().catch((e) => cleanup.failAndExit(e));

@@ -139,6 +139,11 @@ export async function startS3HoldProxy(target: string): Promise<{
   };
 }
 
+/** Escribe en la salida sin lanzar: si la salida ya no existe, el código de salida sigue informando el fallo. */
+function report(msg: string): void {
+  try { process.stdout.write(`${msg}\n`); } catch { /* salida cerrada */ }
+}
+
 type Phase = "conexiones" | "procesos" | "bases";
 const PHASES: Phase[] = ["conexiones", "procesos", "bases"];
 
@@ -150,8 +155,10 @@ const PHASES: Phase[] = ["conexiones", "procesos", "bases"];
  */
 export class TestCleanup {
   private readonly steps: { phase: Phase; name: string; fn: () => Promise<void> }[] = [];
+  private static readonly MAX_EXTRA_REPORTS = 10;
   private running: Promise<void> | null = null;
   private failing = false;
+  private extraReports = 0;
   add(phase: Phase, name: string, fn: () => Promise<void>): void { this.steps.push({ phase, name, fn }); }
   /** Una sola limpieza: las llamadas posteriores esperan la misma (no la cortan ni la repiten). */
   run(stepTimeoutMs = 60_000): Promise<void> {
@@ -160,17 +167,32 @@ export class TestCleanup {
   }
   /**
    * Camino de fallo: informa el error, completa la limpieza y sale con código 1. Si llegan más errores mientras tanto
-   * (p. ej., promesas en curso que se rechazan al cerrar el servidor), se informan y esperan la misma limpieza.
+   * (p. ej., promesas en curso que se rechazan al cerrar el servidor), se informan (como mucho MAX_EXTRA_REPORTS) y
+   * esperan la misma limpieza; nunca vuelven a lanzar la limpieza ni a salir por su cuenta.
    */
   async failAndExit(error: unknown): Promise<never> {
-    process.stdout.write(`FATAL ${(error as Error)?.stack ?? String(error)}\n`);
-    if (this.failing) { await this.run().catch(() => undefined); return new Promise<never>(() => undefined); }
+    process.exitCode = 1;
+    if (this.failing) {
+      if (this.extraReports < TestCleanup.MAX_EXTRA_REPORTS) { this.extraReports += 1; report(`FATAL (adicional) ${(error as Error)?.stack ?? String(error)}`); }
+      await this.run().catch(() => undefined);
+      return new Promise<never>(() => undefined);
+    }
     this.failing = true;
-    await this.run().catch((c) => process.stdout.write(`${(c as Error).message}\n`));
+    report(`FATAL ${(error as Error)?.stack ?? String(error)}`);
+    await this.run().catch((c) => report((c as Error).message));
     process.exit(1);
   }
-  /** Lleva errores no capturados y señales de interrupción al mismo camino de fallo, para no dejar recursos huérfanos. */
+  /** Salida del camino normal: si ya empezó un fallo (error no capturado o señal), el código es 1 aunque las pruebas pasaran. */
+  exit(code: number): never {
+    process.exit(this.failing ? 1 : code);
+  }
+  /**
+   * Lleva errores no capturados y señales de interrupción al mismo camino de fallo, para no dejar recursos huérfanos.
+   * Un error al escribir en la salida (p. ej., EPIPE si el lector de la tubería ya no existe) no es un fallo de la
+   * prueba: no se puede informar por esa salida y no debe volver a entrar en el camino de fallo (evita un bucle).
+   */
   installProcessHandlers(): void {
+    for (const stream of [process.stdout, process.stderr]) stream.on("error", () => undefined);
     process.on("unhandledRejection", (e) => { void this.failAndExit(e); });
     process.on("uncaughtException", (e) => { void this.failAndExit(e); });
     for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => { void this.failAndExit(new Error(`Interrumpido por ${sig}`)); });
