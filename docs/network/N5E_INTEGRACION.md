@@ -225,7 +225,7 @@ No es asesoría legal: solo reúne lo registrado en N1 (RR3, RR5 y RR6), N5P y N
 
 **Propietario y RLS.** El propietario de la función es el rol de migraciones: `postgres`, superusuario, en todas las pruebas; en producción, quien sea dueño de `network_events`. La migración se niega si la función y `network_events` no tienen el mismo dueño (no comprueba que sea superusuario). Como superusuario, sus lecturas no pasan por la RLS, **exactamente igual que hoy en PostgreSQL 18**: allí el disparador ya se ejecuta como `postgres`, porque lo encola una función `SECURITY DEFINER` de `postgres`. Tampoco cambia quién controla la fila `NEW`: solo funciones `SECURITY DEFINER` de `postgres` pueden insertar en `network_events`. Passkeys (217) usa el mismo patrón en su disparador. Si una migración futura redefiniera la función con `CREATE OR REPLACE` sin `SECURITY DEFINER`, volvería a INVOKER; el verificador lo detecta en la CI con PostgreSQL 16 (T1, T3).
 
-**Por qué no hay escalamiento (verificador `scripts/verifyNetworkAuditTrigger218.ts`, 7/7 en PostgreSQL 16, 17 y 18):**
+**Por qué no hay escalamiento (verificador `scripts/verifyNetworkAuditTrigger218.ts`, 8/8 en PostgreSQL 16, 17 y 18; T1–T6, T7a y T7b):**
 
 - **No invocable:** nadie puede llamar a la función fuera de un disparador. `app_runtime` no tiene `EXECUTE` y el propio propietario recibe error si la llama directamente.
 - **No expone datos:** su cuerpo solo cuenta filas por claves del evento recién insertado, y solo devuelve `NULL` o lanza `NETWORK_AUDIT_REQUIRED`.
@@ -233,6 +233,7 @@ No es asesoría legal: solo reúne lo registrado en N1 (RR3, RR5 y RR6), N5P y N
 - **La regla se mantiene:** un evento de Central sin su decisión con motivo se sigue rechazando al confirmar.
 - **Aislamiento:** sin contexto de Central, la acción de Central se rechaza.
 - **Reversión e idempotencia:** la reversión vuelve a INVOKER y reaplicar la 218 deja el mismo estado.
+- **Control negativo (T7a):** con la 218 revertida, la misma acción de Central como `app_runtime` falla con «permission denied» en PostgreSQL 16 y 17 (y funciona en 18). Demuestra que el verificador detecta la falta de la 218 y que la corrección es la que lo resuelve.
 
 ## 10. Resultados (16-dic-2026, datos ficticios; la 218 en el apartado 9)
 
