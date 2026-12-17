@@ -1,4 +1,4 @@
-# D-11 · Merge y despliegue controlado del PR #360 (O-3B3-1..3) · PREPARADO, NO EJECUTADO
+# D-11 · Merge y despliegue controlado del PR #360 (O-3B3-1..3) · EJECUTADO el 17-dic-2026
 
 Preparado el 17-dic-2026 a las 05:45 AST, tras el dictamen conforme de GPT sobre el commit `031f6ed`. **No se ejecuta
 sin la autorización expresa del propietario.** MFA sigue apagado.
@@ -75,3 +75,56 @@ deja 8 de 10 respaldos.
 2. **Definitiva:** un PR que revierta el merge, con la aprobación del propietario.
 
 Ninguno de los dos borra recursos ni datos.
+
+---
+
+## Ejecución (17-dic-2026, autorizada por el propietario a las 06:03 AST)
+
+| Paso | Evidencia |
+|---|---|
+| Condiciones previas, repetidas a las 10:03 UTC | `main` = `768ba19`; cabeza `031f6ed`; CI en verde; activo `058a66ea` en SUCCESS; solo `056b9dd2` pendiente; 7 respaldos; PITR activo; base en buen estado. Todo coincide |
+| Aprobación | El propietario aprobó en GitHub sobre `031f6ed` a las 11:04:33 UTC, sin saltarse la protección |
+| Merge | A las 11:05:31 UTC, fijado a `sha=031f6ed` → commit de merge **`f997034`** |
+| Despliegue | **`1f12671e`** creado a las 11:05:32 UTC → **SUCCESS**. El de antes, `058a66ea`, queda retirado y se puede restaurar |
+| Arranque | `bootstrap:staging` sin migraciones nuevas, todas «SKIP». La línea del arranque dice «ETNARA Plataforma conectada a su cuenta dedicada», **sin dirección** (O-3B3-3 ✅) |
+| Preparación de la base | `DB_RUNTIME_READINESS ready:true`, sin permisos ni funciones que falten; `app_runtime` sin superusuario ni bypass de RLS |
+| Contenedor | Escucha desde las 11:06:24 UTC y pasa la comprobación de salud de Railway. El SIGTERM de las 11:06:31 es el **contenedor anterior** al apagarse |
+| Cambio pendiente de Network `056b9dd2` | **Intacto** antes y después |
+| Respaldo nuevo | No se creó (decisión del propietario) |
+
+### Vigilancia (11:06–11:36 UTC)
+
+- El despliegue siguió en SUCCESS y la memoria se mantuvo estable (177–188 MB).
+- **Cero peticiones HTTP y cero líneas de registro de la aplicación en los 30 minutos (sin tráfico).** Por instrucción
+  del propietario, **no cuenta como validación funcional**: solo se sabe que arrancó bien y que no hubo errores al
+  arrancar.
+- **La validación funcional queda pendiente**: el guion de abajo, que ejecuta DUET con cuentas demo.
+- REC-PASO2-1 sigue abierto.
+
+## Guion de validación funcional para DUET (cuentas demo, sin cambiar ninguna contraseña)
+
+Requisitos:
+
+- Una cuenta demo con buzón accesible (Gmail) y la aplicación en `https://app.etnaracare.com`.
+- MFA apagado.
+- **Ninguna contraseña cambia en este guion.**
+- Al terminar cada paso, anotar la hora (AST). Claude contrasta los registros de Railway en solo lectura.
+
+| # | Acción | Pantalla esperada | Registro esperado (Claude lo verifica) |
+|---|---|---|---|
+| V1 | «¿Olvidaste tu contraseña?» con una dirección que no exista, del tipo `prueba-v1@ejemplo.invalid` | El mensaje genérico de siempre | `info` «Password reset skipped» `ACCOUNT_NOT_FOUND`; sin envío |
+| V2 | Pedir la recuperación para la cuenta demo **dos veces seguidas** (correos A y B) | Llegan dos correos | Dos «token created» y «accepted by provider» |
+| V3 | Abrir el enlace del correo **A** (el primero), escribir una contraseña válida y enviar | Error genérico; **no cambia la contraseña** | «Password reset confirm rejected» `TOKEN_SUPERSEDED` |
+| V4 | Abrir el enlace del correo **B** cambiando **un carácter** del final del token y enviar | Error genérico | `TOKEN_UNKNOWN` |
+| V5 | Abrir el enlace **B** sin cambios y enviar una contraseña **demasiado corta** (menos de 12 caracteres) | Aviso de formato o error genérico; no cambia nada | `PASSWORD_FORMAT` |
+| V6 | Comprobar que la contraseña anterior de la cuenta demo **sigue entrando** | Entra | Sin «Password reset completed» |
+| V7 (opcional, a decidir por el propietario) | Esperar más de 30 minutos y enviar el enlace **B** con una contraseña válida | Error genérico | `TOKEN_EXPIRED`. **Riesgo:** si la caducidad fallara, la contraseña cambiaría (también es lo que mide esta prueba) |
+
+Comprobaciones de Claude sobre todo el periodo:
+
+- ninguna respuesta 5xx;
+- ninguna línea con dirección, token, enlace, contraseña ni identificador (UUID);
+- los rechazos solo con su código.
+
+**Fuera de este guion** (prueba completa de REC-PASO2-1, con autorización aparte): `TOKEN_ALREADY_USED`, que
+exige completar un restablecimiento, y `ACCOUNT_INACTIVE`, que exige desactivar una cuenta.
