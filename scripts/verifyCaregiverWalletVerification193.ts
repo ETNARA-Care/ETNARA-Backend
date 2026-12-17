@@ -699,7 +699,7 @@ async function main() {
   const failed = results.filter((r) => !r.pass);
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"}  ${r.check}${r.pass ? "" : `\n      ${r.detail.slice(0, 600)}`}\n`);
   process.stdout.write(`\n193 caregiver wallet verification: ${results.length - failed.length}/${results.length} passed\n`);
-  process.exit(failed.length ? 1 : 0);
+  cleanup.exit(failed.length ? 1 : 0);
 }
 
 main().catch((e) => cleanup.failAndExit(e));
