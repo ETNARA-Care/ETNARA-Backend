@@ -9,7 +9,8 @@
  * Salvaguardas: exige I1_SEMILLA=si; solo la base privada de I1 (*.railway.internal) o, en prueba local con
  * I1_SEMILLA_LOCAL=si, 127.0.0.1; rechaza NODE_ENV=production; exige la 218 aplicada y una base sin organizaciones
  * (no se puede repetir). Ningún correo sale: la llamada a Resend se intercepta en memoria y cualquier otra salida de
- * red se rechaza. No imprime contraseñas, tokens ni enlaces: solo recuentos e ids.
+ * fetch a otro destino se rechaza (las demás salidas: push, almacenamiento e IA, se desactivan vaciando sus variables).
+ * No imprime contraseñas, tokens ni enlaces, ni siquiera en un error: solo recuentos e ids.
  *
  * En ESTE proceso el segundo factor está apagado para poder sembrar por la API; el backend de I1 lo mantiene
  * encendido, así que cada cuenta privilegiada se inscribe al entrar por primera vez. Las sesiones que abre la siembra
@@ -24,14 +25,14 @@ const fallo = (m: string): never => { throw new Error(m); };
 const adminUrl = process.env.MIGRATIONS_DATABASE_URL ?? fallo("Falta MIGRATIONS_DATABASE_URL");
 if (process.env.I1_SEMILLA !== "si") fallo("Exige I1_SEMILLA=si");
 if (process.env.NODE_ENV === "production") fallo("Prohibido con NODE_ENV=production");
-const host = new URL(adminUrl).hostname;
+const host = (() => { try { return new URL(adminUrl).hostname; } catch { return fallo("MIGRATIONS_DATABASE_URL no es una URL válida"); } })(); // sin citarla
 const local = process.env.I1_SEMILLA_LOCAL === "si" && /^(127\.0\.0\.1|localhost)$/.test(host);
 if (!local && !host.endsWith(".railway.internal")) fallo("Solo la base privada de I1 (*.railway.internal)");
 const runtimePassword = process.env.APP_RUNTIME_PASSWORD ?? fallo("Falta APP_RUNTIME_PASSWORD");
 const centralEmail = (process.env.PLATFORM_ADMIN_EMAIL ?? "").toLowerCase();
 if (!centralEmail.endsWith("@example.invalid")) fallo("PLATFORM_ADMIN_EMAIL debe ser una cuenta ficticia @example.invalid");
 type Claves = { central: string; admin: string; cuidadora: string; profesional: string; familia: string; apoyo: string };
-const claves = JSON.parse(process.env.I1_SEMILLA_CLAVES ?? fallo("Falta I1_SEMILLA_CLAVES")) as Claves;
+const claves = (() => { const v = process.env.I1_SEMILLA_CLAVES ?? fallo("Falta I1_SEMILLA_CLAVES"); try { return JSON.parse(v) as Claves; } catch { return fallo("I1_SEMILLA_CLAVES no es JSON válido"); } })();
 for (const k of ["central", "admin", "cuidadora", "profesional", "familia", "apoyo"] as const) {
   if (typeof claves[k] !== "string" || claves[k].length < 16 || claves[k].length > 128) fallo(`Clave «${k}» ausente o fuera de 16–128 caracteres`);
 }
@@ -61,9 +62,9 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 }) as typeof fetch;
 
 async function main() {
-  const inicio = new Date();
   const db = new pg.Client({ connectionString: adminUrl }); await db.connect();
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
+  const inicio = (await q<{ t: Date }>(`SELECT now() AS t`)).rows[0].t; // reloj de la base: el mismo que sessions.created_at
   try {
     if (!(await q(`SELECT 1 FROM schema_migrations WHERE filename LIKE '218\\_%'`)).rowCount) fallo("La migración 218 no está aplicada: primero el bootstrap del backend");
     if (Number((await q<{ n: string }>(`SELECT count(*)::text n FROM organizations`)).rows[0].n) !== 0) fallo("La base ya tiene organizaciones: la siembra de I1 no se repite");
@@ -200,4 +201,10 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0), (e) => { process.stdout.write(`I1 · siembra FALLIDA: ${(e as Error).message}\n`); process.exit(1); });
+// Un error de la base o de la API puede citar datos de entrada: se informa solo un mensaje propio o el código.
+main().then(() => process.exit(0), (e) => {
+  const m = (e as Error).message ?? "";
+  const propio = /^(Exige|Prohibido|Solo |Falta|La |No |Hay |PLATFORM_|MIGRATIONS_|I1_|Clave |(GET|POST|PUT|PATCH|DELETE) \/)/.test(m);
+  process.stdout.write(`I1 · siembra FALLIDA: ${propio ? m : `${(e as Error).name ?? "Error"} ${(e as { code?: string }).code ?? ""}`}\n`);
+  process.exit(1);
+});

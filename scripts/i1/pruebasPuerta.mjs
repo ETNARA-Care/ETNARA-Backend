@@ -53,6 +53,13 @@ if (process.env.ECO) {
   const eco = await (await get("/api/eco", cookie)).json().catch(() => null);
   ok("G12. La cookie de la puerta no llega al backend y el Set-Cookie del backend se descarta", eco && !("cookie" in eco.headers) && !(await get("/api/eco", cookie)).headers.get("set-cookie"));
 }
+// G15–G17 · nada queda en el teléfono: service worker que se da de baja, archivos que faltan y salida que limpia
+const sw = await get("/sw.js", cookie); const swTxt = await sw.text();
+ok("G15. /sw.js es un service worker que vacía sus cachés y se da de baja", sw.status === 200 && swTxt.includes("caches.delete") && swTxt.includes("unregister"));
+const falta = await get("/assets/no-existe-123.js", cookie);
+ok("G16. Un archivo que falta es 404 y no se guarda en caché", falta.status === 404 && falta.headers.get("cache-control") === "no-store");
+const apiH = await get("/api/health", cookie);
+ok("G17. Respuestas de la API: una sola X-Frame-Options (DENY) y no-store si el backend no fija caché", apiH.headers.get("x-frame-options") === "DENY" && !!apiH.headers.get("cache-control"));
 // G14 · límite de intentos fallidos
 const lim = []; for (let i = 0; i < 32; i++) lim.push((await entrar("y".repeat(43))).status);
 ok("G14. Tras 30 canjes fallidos en 10 minutos, la IP recibe 429", lim.includes(429), lim.slice(-3).join(","));
@@ -75,6 +82,10 @@ if (K) {
   ok("G13d. Confirmación con el código de la app y el del correo: sesión de Central y códigos de recuperación", cf.status === 200 && typeof c.token === "string" && Array.isArray(c.recoveryCodes), String(cf.status));
   const l2 = await (await post("/auth/login", { email: "central@example.invalid", password: K.central })).json();
   ok("G13e. Siguiente entrada de Central: pide el código de la app (verify), nunca una sesión directa", l2.mfaRequired === true && !l2.token && l2.mfa !== "enroll", String(l2.mfa));
+}
+if (process.env.SALIR === "si") {
+  const sal = await fetch(BASE + "/i1/salir", { method: "POST", redirect: "manual", headers: { Cookie: cookie } });
+  ok("G18. Cerrar la sesión de la puerta: borra la cookie y pide al navegador vaciar caché y almacenamiento", sal.status === 303 && (sal.headers.get("clear-site-data") ?? "").includes("cache") && /Max-Age=0/.test(sal.headers.get("set-cookie") ?? ""));
 }
 const pass = res.filter(Boolean).length;
 console.log(`${pass}/${res.length} PASS`);
