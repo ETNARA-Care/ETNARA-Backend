@@ -84,7 +84,13 @@ router.post("/auth/password-reset/request", async (req: Request, res: Response) 
 
 router.post("/auth/password-reset/confirm", async (req: Request, res: Response) => {
   const parsed = passwordResetConfirmSchema.safeParse(req.body);
-  if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  if (!parsed.success) {
+    // O-3B3-1: which field failed, as a controlled code (never its value). The answer stays generic.
+    const fields = new Set(parsed.error.issues.map((i) => String(i.path[0] ?? "")));
+    const reason = fields.has("token") ? "TOKEN_FORMAT" : fields.has("password") ? "PASSWORD_FORMAT" : "PAYLOAD_FORMAT";
+    console.info("Password reset confirm rejected", { reason });
+    return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  }
   const attempt = beginPasswordResetConfirm(req, res, parsed.data.token);
   if (!attempt) return;
   try {
@@ -93,6 +99,7 @@ router.post("/auth/password-reset/confirm", async (req: Request, res: Response) 
     res.status(200).json({ ok: true });
   } catch (error) {
     if (error instanceof InvalidPasswordResetTokenError) {
+      console.info("Password reset confirm rejected", { reason: error.reason });
       return void res.status(400).json({ error: "INVALID_OR_EXPIRED_RESET_TOKEN" });
     }
     attemptAborted(attempt);
