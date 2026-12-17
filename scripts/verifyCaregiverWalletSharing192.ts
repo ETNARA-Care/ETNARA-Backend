@@ -44,6 +44,7 @@ for (const k of ["log", "warn", "error", "info"] as const) {
 const realFetch = globalThis.fetch;
 /** Cada recurso se registra al crearse y se cierra también si una prueba falla (scripts/lib/closeTestResources.ts). */
 const cleanup = new TestCleanup();
+cleanup.installProcessHandlers();
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url.startsWith("https://api.resend.com/")) return new Response(JSON.stringify({ id: randomUUID() }), { status: 200, headers: { "content-type": "application/json" } });
@@ -726,8 +727,4 @@ async function main() {
   process.exit(failed.length ? 1 : 0);
 }
 
-main().catch(async (e) => {
-  process.stdout.write(`FATAL ${(e as Error).stack}\n`);
-  await cleanup.run().catch((c) => process.stdout.write(`${(c as Error).message}\n`));
-  process.exit(1);
-});
+main().catch((e) => cleanup.failAndExit(e));
