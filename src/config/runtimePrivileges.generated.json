@@ -420,6 +420,7 @@
     ],
     "password_reset_tokens": [
       "INSERT",
+      "SELECT",
       "UPDATE"
     ],
     "pay_period_timesheets": [

@@ -255,8 +255,19 @@ export async function logout(sessionId: string, userId: string): Promise<void> {
 // real hashed password rather than plaintext.
 export { hashPassword };
 
+/**
+ * O-3B3-1: internal reason a password-reset confirmation was refused. Logged as a controlled code only (never the
+ * token, the link, the password or the account); the user always gets the same generic 400.
+ */
+export type PasswordResetRejectReason =
+  | "TOKEN_UNKNOWN"        // no such token (mistyped or altered link)
+  | "TOKEN_ALREADY_USED"   // the link was used before
+  | "TOKEN_SUPERSEDED"     // a newer link was requested (or a newer one completed the reset) — INFERRED, see rejectReason
+  | "TOKEN_EXPIRED"        // past its 30 minutes
+  | "ACCOUNT_INACTIVE";    // the account is no longer active
+
 export class InvalidPasswordResetTokenError extends Error {
-  constructor() {
+  constructor(public readonly reason: PasswordResetRejectReason = "TOKEN_UNKNOWN") {
     super("INVALID_OR_EXPIRED_RESET_TOKEN");
     this.name = "InvalidPasswordResetTokenError";
   }
@@ -268,7 +279,7 @@ export async function requestPasswordReset(emailRaw: string): Promise<void> {
   const email = emailRaw.trim().toLowerCase();
   // 3B-P (condition 10): persistent per-address cap; past it the answer is the same but nothing is sent.
   if (!(await resetRequestAllowed(email))) {
-    console.warn("Password reset request not processed", { reason: "ADDRESS_CAP" });
+    console.info("Password reset skipped", { reason: "ADDRESS_CAP" });
     return;
   }
   const user = await findUserByIdentifier(email);
@@ -276,15 +287,15 @@ export async function requestPasswordReset(emailRaw: string): Promise<void> {
   // Deliberately return the same response for unknown/inactive accounts.
   // Log only a coarse diagnostic reason; never log the email, user id, or token.
   if (!user) {
-    console.warn("Password reset skipped", { reason: "ACCOUNT_NOT_FOUND" });
+    console.info("Password reset skipped", { reason: "ACCOUNT_NOT_FOUND" });
     return;
   }
   if (user.status !== "active") {
-    console.warn("Password reset skipped", { reason: "ACCOUNT_INACTIVE" });
+    console.info("Password reset skipped", { reason: "ACCOUNT_INACTIVE" });
     return;
   }
   if (!user.email) {
-    console.warn("Password reset skipped", { reason: "ACCOUNT_WITHOUT_EMAIL" });
+    console.info("Password reset skipped", { reason: "ACCOUNT_WITHOUT_EMAIL" });
     return;
   }
 
@@ -316,6 +327,7 @@ export async function requestPasswordReset(emailRaw: string): Promise<void> {
 export async function confirmPasswordReset(rawToken: string, newPassword: string): Promise<void> {
   const tokenHash = hashToken(rawToken);
   const passwordHash = await hashPassword(newPassword);
+  let sessionsRevoked = 0;
 
   await withPasswordResetLookupContext(tokenHash, async (trx) => {
     const claimed = await sql<{ user_id: string }>`
@@ -328,7 +340,7 @@ export async function confirmPasswordReset(rawToken: string, newPassword: string
     `.execute(trx);
 
     const userId = claimed.rows[0]?.user_id;
-    if (!userId) throw new InvalidPasswordResetTokenError();
+    if (!userId) throw new InvalidPasswordResetTokenError(await rejectReason(trx, tokenHash));
 
     await sql`SELECT set_config('app.current_user_id', ${userId}, true)`.execute(trx);
     await sql`SELECT set_config('app.current_org_id', '', true)`.execute(trx);
@@ -338,12 +350,13 @@ export async function confirmPasswordReset(rawToken: string, newPassword: string
       UPDATE users SET password_hash = ${passwordHash}
       WHERE id = ${userId} AND status = 'active'
     `.execute(trx);
-    if (Number(updated.numAffectedRows ?? 0) !== 1) throw new InvalidPasswordResetTokenError();
+    if (Number(updated.numAffectedRows ?? 0) !== 1) throw new InvalidPasswordResetTokenError("ACCOUNT_INACTIVE");
 
-    await sql`
+    const revoked = await sql`
       UPDATE sessions SET revoked_at = now()
       WHERE user_id = ${userId} AND revoked_at IS NULL
     `.execute(trx);
+    sessionsRevoked = Number(revoked.numAffectedRows ?? 0);
 
     // Corrección C-B5 (auditorías A y B): un dispositivo reconocido antes del cambio de contraseña deja de saltarse
     // el límite por cuenta; quien siga siendo la dueña lo vuelve a obtener al entrar con la contraseña nueva.
@@ -357,4 +370,36 @@ export async function confirmPasswordReset(rawToken: string, newPassword: string
       WHERE user_id = ${userId} AND used_at IS NULL
     `.execute(trx);
   });
+  // O-3B3-1: counts only (no token, no account).
+  console.info("Password reset completed", { sessionsRevoked });
+}
+
+/**
+ * O-3B3-1: why a token could not be claimed. Read-only, in the same lookup transaction (RLS: the row by its hash,
+ * then the account's own rows to see whether a newer link exists).
+ */
+async function rejectReason(trx: Parameters<Parameters<typeof withPasswordResetLookupContext>[1]>[0], tokenHash: string): Promise<PasswordResetRejectReason> {
+  const row = (await sql<{ user_id: string; used: boolean; expired: boolean }>`
+    SELECT user_id, used_at IS NOT NULL AS used, expires_at <= now() AS expired
+    FROM password_reset_tokens WHERE token_hash = ${tokenHash} LIMIT 1
+  `.execute(trx)).rows[0];
+  if (!row) return "TOKEN_UNKNOWN";
+  if (row.used) {
+    // TOKEN_ALREADY_USED vs TOKEN_SUPERSEDED is an INFERENCE from timestamps, not a persisted reason: the table only
+    // stores used_at, which is set both when a link is spent and when a newer request (or a completed reset) retires
+    // it. Rule: if another link of the account was created after this one and no later than the moment this one
+    // stopped working, it was superseded; otherwise it was spent (a spent link was the newest at that moment).
+    // Timestamps are compared in SQL (microseconds). Recording the reason explicitly would need a column (migration),
+    // out of the O-3B3-1 scope.
+    await sql`SELECT set_config('app.current_user_id', ${row.user_id}, true)`.execute(trx);
+    const newer = await sql<{ superseded: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM password_reset_tokens n, password_reset_tokens t
+        WHERE t.token_hash = ${tokenHash} AND n.user_id = t.user_id AND n.id <> t.id
+          AND n.created_at > t.created_at AND n.created_at <= t.used_at
+      ) AS superseded
+    `.execute(trx);
+    return newer.rows[0]?.superseded ? "TOKEN_SUPERSEDED" : "TOKEN_ALREADY_USED";
+  }
+  return row.expired ? "TOKEN_EXPIRED" : "TOKEN_UNKNOWN";
 }
