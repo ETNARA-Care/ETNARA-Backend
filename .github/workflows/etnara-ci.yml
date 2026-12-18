@@ -46,6 +46,9 @@ jobs:
       - name: Tests
         run: npm test
 
+      - name: Test sources (N5E — no compiled duplicates from dist/, every source test file runs)
+        run: npx tsx scripts/checkTestSources.ts
+
       - name: PostgreSQL migration validation
         shell: bash
         run: |
@@ -956,6 +959,1108 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 197
+
+      - name: PostgreSQL 198 ETNARA Network N1 job offers (SHIFT_BOARD off closes routes and database; app_runtime has no table access; product, admin role and membership; forbidden content and mandatory pay; Central identity verification without copies and its revocation; configurable limits; independents never publish; search and compatibility; applications with published consent and scoped live credential reads, never Ley 300 or files or 192 grants; concurrent selection without overassignment; 48 h acceptance never past the start; join (Care) or voluntary contact (Network only); hire confirmation; reject, decline and expiries free seats; reports pause at 3 and Central review; Network off pauses offers; cross-organization and cross-caregiver isolation; SmartMatch and Wallet untouched; append-only audit; never 500; R3 findings — paused/suspended/identity-lapsed offers block apply/accept/contact/credentials/hire while withdraw/decline/consent revocation stay open, live expiries, Wallet switch on credential reads, report abuse controls, profile contact phone via real self-signup, draft and write limits, fixed hire mode, mandatory identity expiry)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkOffers198.ts
+
+      - name: PostgreSQL 198 rollback (refuses without confirmation if Network has data; schema identical to 197, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 198 caregiver_legal_document_versions
+
+      - name: PostgreSQL 212 ETNARA Network N5A administrative audit (Central-only; SECURITY DEFINER with fixed search_path; no table or sequence access for app_runtime; reason and server result for every offer action, nothing recorded when rejected or failing; mandatory reason when upholding or dismissing reports, batch decisions, marked transition without reason; settings before/after with optimistic concurrency; closedReason and accepted counts; offer by id beyond the 200 most recent; four-source audit with a stable cursor, no duplicates or omissions, never reporters or caregiver-originated events; reasons without contact data; append-only against UPDATE, DELETE and TRUNCATE also for the owner; real concurrency; ordinary rollback keeps evidence and its protection; re-apply preserves the accumulated audit)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAudit212.ts
+
+      - name: PostgreSQL 213 ETNARA Network N5A phase 2 (no administrative decision without an audited mandatory reason; 198 decision functions and the transition functions are no longer executable by app_runtime; routes refuse a missing reason with nothing recorded or changed; not even the table owner can record a decision without reason and the whole decision rolls back; ordinary rollback returns exactly to phase 1 keeping evidence and its protection; re-apply closes the permissions again)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAudit213.ts
+
+      - name: ETNARA Network N5B (214) — avisos de identidad, paginación, motivos por categoría, auditoría con asOf, reversión
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkN5B214.ts
+
+      - name: ETNARA Network N5C (215) — liberación de aceptadas, pausa voluntaria, reanudación, avisos, historial, reversión
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkN5C215.ts
+
+      - name: ETNARA Network N5P (216) — avisos diferidos 07:00/17:00, reportes por fecha, sin pérdida ni duplicado, reversión
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkN5P216.ts
+
+      - name: ETNARA Network N5E — indicador interno de la tarea (solo Central; la variable sola no basta; avisos atrasados; sin datos operativos ni secretos)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkJobStatusN5E.ts
+
+      - name: ETNARA Network 218 — la comprobación de auditoría de la 213 funciona en PostgreSQL 16, 17 y 18 (SECURITY DEFINER sin privilegios nuevos; la regla sigue exigiéndose; reversión e idempotencia)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAuditTrigger218.ts
+
+      - name: Foto de perfil profesional 219 — una foto por persona en Care y Network; contenido real y sin metadatos/GPS; almacenamiento privado; compartir por solicitud (desmarcado), revocar, retirar y eliminar; Care solo administración y supervisión; Ana y Paz; sin directorio; interruptor apagado
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProfilePhoto219.ts
+
+      - name: PostgreSQL 219 rollback (esquema idéntico a la 218, ninguna fila cambia salvo el interruptor añadido, reaplicar, idempotente)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 219 platform_feature_switches
+
+      - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyStartupRoleCheck.ts
+
+      - name: PostgreSQL cross-agency probe over every organization table, as app_runtime (runs last, on the data of all suites)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCrossTenantRls.ts
+
+      - name: Diff safety check
+        run: git diff --check
+
+  validate-backend-pg18:
+    # N5E: la misma validación completa con PostgreSQL 18 (la versión de producción). PostgreSQL 16 se conserva
+    # en validate-backend hasta que se autorice retirarlo.
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: etnara_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d etnara_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+
+      - name: Tests
+        run: npm test
+
+      - name: Test sources (N5E — no compiled duplicates from dist/, every source test file runs)
+        run: npx tsx scripts/checkTestSources.ts
+
+      - name: PostgreSQL migration validation
+        shell: bash
+        run: |
+          runtime_password="$(openssl rand -hex 24)"
+          demo_password="$(openssl rand -hex 24)"
+          platform_admin_password="$(openssl rand -hex 24)"
+          export MIGRATIONS_DATABASE_URL="postgres://postgres@localhost:5432/etnara_ci"
+          export APP_RUNTIME_PASSWORD="$runtime_password"
+          export DEMO_PASSWORD="$demo_password"
+          export PLATFORM_ADMIN_PASSWORD="$platform_admin_password"
+          npm run bootstrap:staging
+          npm run bootstrap:staging
+
+      - name: PostgreSQL tenant isolation verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+        run: npx tsx scripts/verifyTenantIsolation.ts
+
+      - name: Role authorization matrix, app connected as superuser (production today, RLS bypassed)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          AUTHZ_DB_MODE: superuser
+        run: npx tsx scripts/verifyRoleAuthorizationMatrix.ts
+
+      - name: Role authorization matrix, app connected as app_runtime (RLS applies)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          AUTHZ_DB_MODE: app_runtime
+        run: npx tsx scripts/verifyRoleAuthorizationMatrix.ts
+
+      - name: Non-member access guard, app as superuser (every organization route refuses with 4xx, never 2xx or 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          AUTHZ_DB_MODE: superuser
+        run: npx tsx scripts/verifyNonMemberAccess.ts
+
+      - name: Non-member access guard, app as app_runtime
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          AUTHZ_DB_MODE: app_runtime
+        run: npx tsx scripts/verifyNonMemberAccess.ts
+
+      - name: PostgreSQL platform PHI boundary verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyPlatformPhiBoundary.ts
+
+      - name: Caregiver access window (messaging 24 h, addresses only with an accepted current shift), app as superuser
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          AUTHZ_DB_MODE: superuser
+        run: npx tsx scripts/verifyCaregiverAccessWindow.ts
+
+      - name: Caregiver access window, app as app_runtime
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          AUTHZ_DB_MODE: app_runtime
+        run: npx tsx scripts/verifyCaregiverAccessWindow.ts
+
+      - name: PostgreSQL credential review write boundary verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+        run: npx tsx scripts/verifyCredentialReviewWriteBoundary.ts
+
+      - name: PostgreSQL SmartMatch RLS verification (app_runtime, synthetic)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchRls.ts
+
+      - name: PostgreSQL SmartMatch decisions verification (HTTP, concurrency, synthetic)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchDecisions.ts
+
+      - name: PostgreSQL SmartMatch two-agency end-to-end flow (HTTP, synthetic)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchTwoAgencyFlow.ts
+
+      - name: PostgreSQL SmartMatch notifications verification (HTTP, synthetic)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchNotifications.ts
+
+      - name: PostgreSQL SmartMatch to Turnos verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchShifts.ts
+
+      - name: PostgreSQL Gate 6 service location verification (HTTP, synthetic)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyGate6ServiceLocations.ts
+
+      - name: Pegar ubicación (family PIN proposal, agency review, short-link resolver)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyLocationPaste.ts
+
+      - name: PostgreSQL Gate 7 journey verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyGate7Journey.ts
+
+      - name: PostgreSQL En Camino cancel/reassign/offline verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyEnCaminoFixes.ts
+
+      - name: PostgreSQL security audit hardening verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySecurityAudit.ts
+
+      - name: PostgreSQL production security hotfix (088) verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProductionHotfix.ts
+
+      - name: PostgreSQL SmartMatch pilot switches verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyOrgFeatures.ts
+
+      - name: PostgreSQL SmartMatch cancel + expiry verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchCancelExpiry.ts
+
+      - name: PostgreSQL SmartMatch fixes (H1 conflicts + races, H2 overnight, H3, H4, reset tokens)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchFixes.ts
+
+      - name: PostgreSQL SmartMatch fixes rollback (never reopens password_reset_tokens to PUBLIC)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchFixesRollback.ts
+
+      - name: PostgreSQL 148 rollback (standard and full; schema identical to 147; agency configuration untouched)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyDefaultCareEventTypesRollback.ts
+
+      - name: PostgreSQL 149 rollback (schema identical to 148, no data touched, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyAgencyDocumentResponsibilityRollback.ts
+
+      - name: PostgreSQL 150 rollback (explicit «no expiry» flag; schema identical to 149, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 150
+
+      - name: PostgreSQL 151 rollback (136 functions restored literally; schema identical to 150; every row unchanged; re-apply; idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 151
+
+      - name: PostgreSQL «Escribir a mi agencia» (151) — caregiver opens her own conversation, all admins + authorized supervisors, audited grant/revoke, immediate loss of access, family threads separate, isolation
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverInitiatedMessages.ts
+
+      - name: PostgreSQL check-out flow (regular + SmartMatch, visits open > 48 h, safe 500s)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCheckOutFlow.ts
+
+      - name: PostgreSQL Finanzas F0 safe financial foundation (audit_log, finance_events, central deny, immutability, PR days)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyFinanceFoundation.ts
+
+      - name: PostgreSQL Finanzas F1 services and differentiated rates (catalogue, billing vs pay, exceptions, dates, overlaps, isolation)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyFinanceServicesRates.ts
+
+      - name: PostgreSQL Finanzas F1.1 cancel scheduled rates, deactivate holidays, negative margin (rules, isolation, concurrency, backfill)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyFinanceF11.ts
+
+      - name: PostgreSQL Facturación F2.1 premium switch, permissions, last manager, central designation, read-only, isolation
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyBillingF21.ts
+
+      - name: PostgreSQL Informe de Turno F1 (drafts from existing records, approval, immutability, isolation, central denied)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyShiftReportsF1.ts
+
+      - name: PostgreSQL Informe de Turno F2 (automatic draft, caregiver review within 24 h, return, isolation, revocation)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyShiftReportsF2.ts
+
+      - name: PostgreSQL Facturación F2.2 drafts, reservations, overnight segments, tax treatment, isolation (no issuing)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyBillingF22.ts
+
+      - name: PostgreSQL Informe de Turno F3 (family reads approved reports, authorized sections, PDF, revocation, isolation)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyShiftReportsF3.ts
+
+      - name: PostgreSQL 152 contract module (Etapas 1–2 — test documents, hash by the database, immutable versions and evidence, e-mail code before signing, downloads and certificate, Central overview, admin-only acceptance, isolation, concurrency)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyContractDocuments.ts
+
+      - name: PostgreSQL 152 rollback (schema identical to the previous migration, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 152
+
+      - name: PostgreSQL 153 SaaS contract v1.0 (14 cases — official draft not publishable without legal approval tied to the hash, designated signatories, per-agency Subscription Order, founding cap, consent evidence, access rules off by default and never on caregivers or running shifts, suspension, rollback refusal)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyContractSaas153.ts
+
+      - name: PostgreSQL 153 rollback (schema identical to 152, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 153
+
+      - name: PostgreSQL 154 rollback (operations center pending resolution; schema identical to before, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 154
+
+      - name: PostgreSQL 155 rollback (SmartMatch new-opportunity push; schema identical to before, every row unchanged — the push catalogue only gains its own row — re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 155 push_notification_catalog
+
+      - name: PostgreSQL 156 Official contract v1.1 (immutable original Word with SHA-256, legal approval tied to text and Word hashes and complete reference before publishing, role terms verbatim from Annex E, individual acceptance per role, history never overwritten, enforcement and billing off, the 16 local cases, rollback refusal)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyContract156.ts
+
+      - name: PostgreSQL 156 rollback (schema identical to 155, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 156
+
+      - name: PostgreSQL 157 per-agency Contracts switch (off by default, only Central with a reason, disabled agencies get 404 and the database refuses new evidence, never bypasses CONTRACTS_MODULE, legal approval, official publishing, designation, test signing or enforcement; turning it off keeps every contract and certificate)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyContract157.ts
+
+      - name: PostgreSQL 157 rollback (schema identical to 156, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 157
+
+      - name: PostgreSQL 158 Central contract tools (test documents scoped to one agency, eligible signatories only active admins of that agency, Central-only, isolation with the switch on in two agencies, test signing still required, retire with an audited reason keeps every version, acceptance and certificate, signatory revocation, compatibility, rollback refusal)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyContract158.ts
+
+      - name: PostgreSQL 158 rollback (schema identical to 157, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 158
+
+      - name: PostgreSQL 159 one caregiver profile per person on invitation acceptance (LaCasita - existing profile in another agency, admin who is also caregiver, several agencies, already caregiver, provisional profile with credentials, identity, admin permissions intact, isolation, family and new accounts unchanged, audit, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyWorkerProfileLink159.ts
+
+      - name: PostgreSQL 159 rollback (schema identical to 158, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 159
+
+      - name: PostgreSQL 160 independent caregiver modality - Central and activation (off by default, one account ADMIN+WORKER, existing profile reused, single operator in database and backend, team routes closed, immutable type and its procedure, agencies and residential homes unchanged, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyIndependentModality160.ts
+
+      - name: PostgreSQL 163 Central switch for the independent caregiver modality (platform admin only, reason, append-only audit, activation needs server authorization, deactivation always, existing providers unaffected, agencies and homes unchanged, database guards, rollback, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyModalitySwitch163.ts
+
+      - name: PostgreSQL 163 rollback (schema identical to before, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 163
+
+      - name: PostgreSQL route-gate normalization (security 25-nov — every Express-accepted URL variant over real HTTP as app_runtime for orgFeatureGate, modalityGate, contractEnforcementGate and the write limit; fail-closed on unexpected errors; no rule changes)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyGatePathNormalization.ts
+
+      - name: PostgreSQL 164 independent practice phase 1 (En camino and provider report on by default, no self-notifications, arrival without third-party review, professional name at activation; agencies and homes unchanged)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyIndependentPractice164.ts
+
+      - name: PostgreSQL 164 rollback (schema identical to 163, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 164
+
+      - name: PostgreSQL 170 residential care homes F0 (app_org_is_residential, home switches off by default, modality guard in database and Central, /residential only for homes, denied modules in homes, agencies and independents unchanged, shifts untouched, rollback refused with home switches, re-apply, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialModality170.ts
+
+      - name: PostgreSQL 170 gate hardening (independent review 25-nov — every Express-accepted variant of residential and denied routes over real HTTP as app_runtime, fail-closed on unexpected errors, no cross-organization modality oracle)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialGate170.ts
+
+      - name: Residential F0.1 staff hours (homes keep hours, approval, staff pay rates and estimated pay; billing rates and amounts rejected or hidden over real HTTP; no deductions, contributions or payroll; agencies unchanged; independents still denied; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialStaffHours.ts
+
+      - name: PostgreSQL 170 rollback (schema identical to the previous migration, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 170
+
+      - name: PostgreSQL 171 residential establishments and rooms F1 (General and technical pieces idempotent, technical room never has residents and is protected and invisible, units/rooms writable only by residential managers and never deleted, beds and occupancy, transfers with history, audited geofence, closure with its blocks, three-modality isolation, agencies unchanged, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialEstablishments171.ts
+
+      - name: PostgreSQL 171 closure concurrency (two app_runtime sessions, both orders; closing while creating a room, placing a resident or creating a shift never leaves a closed establishment with anything active; agencies unchanged)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialClosureConcurrency171.ts
+
+      - name: Residential 171 round trip (apply on 170 data, rollback restores the 170 schema and data exactly, reapply is idempotent, rollback refused once people's data exists)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidential171Rollback.ts
+
+      - name: PostgreSQL 171 rollback (schema identical to 170, existing rows unchanged, automatic pieces removed, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 171 units rooms
+
+      - name: PostgreSQL 172 residential weekly schedule F2 (drafts invisible to staff, publish creates shifts on the technical room through the existing eligibility and overlap rules, versioned append-only publications, republish cancels removed entries, templates and copy week, overnight hours split by local day, overlap and duplicate warnings, generic notifications, managers only, three-modality isolation, technical room never exposed, agencies unchanged, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialSchedule172.ts
+
+      - name: PostgreSQL 172 schedule concurrency (two admins publishing, editing while publishing, closing while publishing, the same caregiver in two establishments, drafts never reach staff)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialScheduleConcurrency172.ts
+
+      - name: PostgreSQL 172 individual and weekly shift sync, establishment shifts, «Mi horario» (individual shifts shown once in the week, never duplicated by publish, warnings across both, establishment-only shifts on the technical room, own published shifts only, never drafts or colleagues, night shifts split by day, other modalities unchanged)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialScheduleSync172.ts
+
+      - name: PostgreSQL 172 F2 audit scenarios (creating and assigning an individual shift while another admin publishes the same caregiver's week, exact and partial overlaps, both orders, never two shifts or a partial publish; «Mi horario» after accept, edit, cancel, reject, reassign, entry edit/reassign/remove and republish; agencies and independents create shifts as before)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialScheduleScenarios172.ts
+
+      - name: PostgreSQL 172 rollback (schema identical to 171, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 172
+
+      - name: PostgreSQL 180 family RLS scope (family-only users in agencies, independents and homes read only their own user, the staff assigned to or recording activities of their family member with their credentials, and only the shifts and assignments of their family member; family portal unchanged; no GET route returns staff contacts, credentials or other residents; multi-role and multi-organization users keep legitimate access; SECURITY DEFINER helpers return only yes or no; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyFamilyRlsScope180.ts
+
+      - name: PostgreSQL 180 rollback (schema identical to the previous migration, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 180
+
+      - name: PostgreSQL 173-175 residential attendance F4 (weekly QR and 6-digit codes derived with HMAC and never stored, punches validated only online with a current code inside the geofence, offline never auto-validated, transition only closes, revocation prevails, brute-force lockout, other establishment and other home refused, idempotent, no coordinates stored, versioned revocable consent, reviews and corrections append-only and never on oneself, alerts for perimeter, recidivism and 16 h sessions, policies versioned, idempotent job, three-modality isolation, agencies unchanged, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialAttendance173.ts
+
+      - name: PostgreSQL 181 residential attendance discrepancy notices (late at punch with tolerance, absence, early leave and open session from the job, several sessions and manual corrections without false notices, nothing for shifts before HOGAR_PONCHES was turned on, one notice per shift, person and kind, pending hours never validated, early leave never blocked, attendance indicator, check-in and non-establishment shifts refused with punches on also for app_runtime, agencies and homes without punches unchanged, rollback refused with data, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialAttendance181.ts
+
+      - name: PostgreSQL 182 residential activities need an open attendance session with HOGAR_PONCHES (no residents or new activities before punching in or after punching out; an activity arriving after the session closed raises one activity_after_punch_out alert per punch-out to managers; no late sync after the scheduled end; also for app_runtime directly; breaks keep the session; punching in again restores access; offline activities recorded during a valid session still sync after punch-out with their time and author, idempotent; out-of-session, missing phone id, other person or unassigned resident refused; history kept for author, administration and family; homes without punches and agencies unchanged; isolation; rollback restores 176 access without deleting anything; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialActivitySession182.ts
+
+      - name: PostgreSQL 182 rollback (schema identical to 181, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 182
+
+      - name: PostgreSQL 183 residential family notifications of new activities (each authorized relative once; not muted, revoked or other residents' relatives; no duplicates on replay, repeated, concurrent calls or concurrent identical phone records; no notice after punch-out and re-entry for the previous session; no notice for activities synced after punch-out; only own, recent, same-organization activities; homes without punches too; agencies unchanged; caregiver sees no more relationships; rollback keeps notices; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialFamilyNotifications183.ts
+
+      - name: PostgreSQL 183 rollback (schema identical to 182, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 183
+
+      - name: PostgreSQL 185 residential incident reporting by caregivers (409 without attendance session, 404 unassigned resident; created with author, date and content; notices once to administration, supervision and authorized relatives only; no duplicates on repeated or concurrent calls; a failing notice never loses the incident; history for administration and family-safe view; after punch-out 409; homes without punches too; agencies unchanged; isolation; caregiver sees no more; rollback keeps incidents; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialIncidents185.ts
+
+      - name: PostgreSQL 185 rollback (schema identical to 184, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 185
+
+      - name: PostgreSQL 186 Hogares privacy from ETNARA Central (before 186 Central could read Hogares rows; restrictive platform_phi_deny for app_runtime on the 11 Hogares personal-data tables; Central sees 0 rows with or without the home's context and cannot modify or insert; home administration and caregiver keep their access; other organization denied, also with forged context; Central keeps switches, their history, the organization and the active-residents indicator; attendance job unaffected; rollback restores the previous state; re-apply and idempotent; no row changes)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialPlatformPrivacy186.ts
+
+      - name: PostgreSQL 186 rollback (schema identical to 185, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 186
+
+      - name: PostgreSQL 173 rollback (schema identical to 172, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 173
+
+      - name: PostgreSQL 174 rollback (schema identical to 173, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 174
+
+      - name: PostgreSQL 175 rollback (schema identical to 174, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 175
+
+      - name: PostgreSQL 176 residential resident assignments and substitutions F3 (zero residents without assignment and exactly the assigned ones by API and RLS, access switches at the effective time with no overlap on redistribution, cancellation, transfer and substitution, uncovered residents need confirmation, reason and alert, care events and messages only for assigned residents, non-overridable blocks for eligibility and credentials, role, establishment authorization and real overlap, availability is a confirmed warning, reason category without health data, atomic with injected fault, original punches kept and hours never duplicated, notices to both employees and calendar version, concurrent substitutions and assignments of the same person never overlap and never 500, a person is substituted once per shift, «Mi horario» and punches show each person her part, switches, isolation, agencies unchanged, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialAssignments176.ts
+
+      - name: PostgreSQL 176 rollback (schema identical to 175, shared functions restored exactly, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 176
+
+      - name: PostgreSQL 176 on the production sequence (175 → 180 → 176 gives the same schema as 176 → 180, rolling 176 back leaves production exactly as it is with 180, re-apply identical, 180 objects untouched, only 3 existing functions redefined)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigration176ProductionOrder.ts
+
+      - name: PostgreSQL 177 residential reports and portals F5 (family conversation only with the administration in API and RLS, family portal per D5 with only their resident, home and room and activities with author, role, date and time, never shifts, schedules, punches, attendance, location, credentials or other residents, family-only RLS closed in homes with multi-role users keeping legitimate access, caregiver non-clinical activities only for assigned residents, attendance report reconciles with punches with validated and pending apart and a free range of 1 to 31 days, assignments report, full panel by switch, operations center without technical-room shifts, Central counts unique active residents without names and alerts above 10 without blocking and excludes Hogar Demo, agencies unchanged, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialPortals177.ts
+
+      - name: PostgreSQL 177 rollback (schema identical to 176, messaging window restored exactly, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 177
+
+      - name: PostgreSQL 177 on the production sequence (175 → 180 → 176 → 177 gives the same schema as 176 → 177 → 180, rolling 177 back leaves production exactly as it is with 180 and 176, re-apply identical, 180 and 176 objects untouched, only the messaging window redefined)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigration177ProductionOrder.ts
+
+      - name: Residential care homes F6 integrated walkthrough in an isolated database (Central creates the home and switches, 6 rooms and 12 beds, 10 residents, 15 staff, day-evening-night template and published week, staff accept, assignments and a blocked and a completed substitution, punches inside, outside the perimeter, offline and manual, access per person, activities, family per D5 with administration-only messages, attendance and assignments reports, full panel, Central alert excluding Hogar Demo, agency regression, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialWalkthroughF6.ts
+
+      - name: PostgreSQL 160 rollback (schema identical to 159, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 160
+
+      - name: PostgreSQL activity photos security (isolation, tampering, approval, consent, ETNARA central)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyActivityPhotoSecurity.ts
+
+      - name: Local private S3 for photo tests (moto, never a hosted service)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/moto-venv"
+          "$RUNNER_TEMP/moto-venv/bin/pip" install --quiet "moto[server]==5.2.4"
+          echo "PHOTO_TEST_PYTHON=$RUNNER_TEMP/moto-venv/bin/python" >> "$GITHUB_ENV"
+
+      - name: PostgreSQL 184 residential activity photos with ACTIVITY_PHOTOS (per-resident eligibility; upload only during the attendance session, for the assigned resident, with capture consent; EXIF removed; shared with the sharing consent; one per activity; authorized relative sees it, others not; activity notice once; manager review; none after punch-out or on late-synced activities; switch off; agencies unchanged; rollback keeps sent photos; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyResidentialActivityPhotos184.ts
+
+      - name: PostgreSQL 184 rollback (schema identical to 183, existing rows unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 184
+
+      - name: PostgreSQL 162 former agency loses credential and file access, audited downloads (profile kept, active memberships unchanged, database and HTTP, append-only audit, fail-closed, reactivation, rollback, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyFormerAgencyAccessDownloads162.ts
+
+      - name: PostgreSQL 162 rollback (schema identical to before, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 162
+
+      - name: PostgreSQL institutional document dates (D4) — upload validation, dates correction without re-upload, history, audit, isolation, roles
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyEstablishmentDocumentDates.ts
+
+      - name: PostgreSQL 161 independent caregiver - self-declared documents, own eligibility with audited confirmation, provider reports to the family (no agency inheritance, schedule conflicts, permissions, family isolation, agencies and homes unchanged, never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySelfDeclared161.ts
+
+      - name: PostgreSQL 161 rollback (schema identical to 160, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 161
+
+      - name: PostgreSQL activity photos upload (EXIF removal, review, consent, family, concurrency)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyActivityPhotoUpload.ts
+
+      - name: PostgreSQL activity photos v2 (relative's authorization, direct sending, caregiver window, provisional expiry, holds, verified removal, storage errors)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyActivityPhotoV2.ts
+
+      - name: PostgreSQL activity photos v2 — V2 expiry/purge job (off by default, simulation, provisional policy blocks deletion, holds, retries, verification, reconciliation, run log)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyActivityPhotoRetention.ts
+
+      - name: PostgreSQL activity photos v2 — D1 caregiver removal window and holds, D2 daily legal-review notice (144; job off, admins only, count only, no duplicates, agencies separated, rollback)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyActivityPhotoLegalNotice.ts
+
+      - name: PostgreSQL activity photos hardening (145) — storage identity, missing files and circuit breakers, partial deletions, confidential columns, audit scope, relative's authorization vs app_runtime, legal review with the switch off, agencies without administration, code before migrations
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyActivityPhotoHardening.ts
+
+      - name: PostgreSQL Web Push (146, 211) — registration limited to known push services, own phones only, closed lock-screen catalogue, real encryption + VAPID decrypted on the phone side, roles and preferences, family incidents never pushed, quiet hours, logout/password/suspension/deactivation cleanup with audit, full cleanup incl. phones idle 30+ days and backlog, send-time permission re-check, retries and 410, opening destination, rollback
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyPushNotifications.ts
+
+      - name: Web Push cleanup (211) — negative control, the verifier must catch each reintroduced defect (reason with digits, cleanup logged as tick, membership not re-checked at send time)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: bash scripts/ci/pushCleanupMutationControl.sh
+
+      - name: PostgreSQL SmartMatch «nueva oportunidad» (155) — bell + push to the agency's active caregivers only, general text, quiet hours, 30-min burst limit, closed/expired opportunities, push off, isolation, rollback
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifySmartMatchNewOpportunityPush.ts
+
+      - name: PostgreSQL resident and establishment documents (grants, RLS, agency, ETNARA Central closed by 149, history kept, no orphan files)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyDocumentAccess.ts
+
+      - name: PostgreSQL credential self-management and self-approval (149) — caregivers never manage or approve their own credentials, admin/supervisor-caregivers neither, colleagues can, other agency and ETNARA Central cannot, history and eligibility unchanged
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCredentialSelfApproval.ts
+
+      - name: PostgreSQL Facturación F2.3 issue, consecutive numbering, private PDF (local S3), void, immutability, isolation
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyBillingF23.ts
+
+      - name: Password recovery by e-mail (no enumeration, timing, single use, sessions closed)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyPasswordRecovery.ts
+
+      - name: PostgreSQL second factor on login verification (DUET-B-004)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+          MFA_VERIFY_PADDING_IPS: "0"
+        run: npx tsx scripts/verifyMfaLogin.ts
+
+      - name: PostgreSQL MFA email reservation, IC-1 and IC-3 verification (3B-1)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMfaEmailReservation.ts
+
+      - name: PostgreSQL MFA inactive (no key) regression (3B-1)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMfaEmailReservation.ts --keyless
+
+      - name: PostgreSQL invitation activation verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+        run: npx tsx scripts/verifyAccessInvitationActivation.ts
+
+      - name: PostgreSQL production security hotfix verification
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProductionHotfix.ts
+
+      - name: PostgreSQL caregiver-agency credential E2E
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+        shell: bash
+        run: |
+          runtime_password="$(openssl rand -hex 24)"
+          psql "$MIGRATIONS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE app_runtime PASSWORD '$runtime_password'"
+          export DATABASE_URL="postgres://app_runtime:$runtime_password@localhost:5432/etnara_ci"
+          npx tsx scripts/verifyCaregiverAgencyCredentialE2E.ts
+
+      - name: PostgreSQL eligibility by agency policy
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        shell: bash
+        run: |
+          runtime_password="$(openssl rand -hex 24)"
+          psql "$MIGRATIONS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE app_runtime PASSWORD '$runtime_password'"
+          export DATABASE_URL="postgres://app_runtime:$runtime_password@localhost:5432/etnara_ci"
+          npx tsx scripts/verifyEligibilityPolicyStates.ts
+
+
+      - name: Export/report security guard
+        run: npx tsx scripts/verifyExportReportSecurity.ts
+
+      - name: PostgreSQL HTTP and RLS verifications (seeded demo)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        shell: bash
+        run: |
+          # Seed once: seedDemo does not change passwords of users that already exist.
+          runtime_password="$(openssl rand -hex 24)"
+          demo_password="$(openssl rand -hex 24)"
+          psql "$MIGRATIONS_DATABASE_URL" -v ON_ERROR_STOP=1 -c "ALTER ROLE app_runtime PASSWORD '$runtime_password'"
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" DEMO_PASSWORD="$demo_password" npx tsx scripts/seedDemo.ts
+          export DATABASE_URL="postgres://app_runtime:$runtime_password@localhost:5432/etnara_ci"
+          export DEMO_PASSWORD="$demo_password"
+          npx tsx scripts/verifyTenantPolicyClosure.ts
+          npx tsx scripts/verifyOfflineCheckInOut.ts
+          npx tsx scripts/verifyAssignmentMessagingSync.ts
+          # Direct agency/caregiver messaging (136): app as superuser (production today) and as app_runtime (RLS).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCaregiverDirectMessages.ts
+          npx tsx scripts/verifyCaregiverDirectMessages.ts
+          # Conversation resident names inside the 24 h window (both modes).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyConversationResidentNames.ts
+          npx tsx scripts/verifyConversationResidentNames.ts
+          # Overdue shifts (B5): no start after the scheduled end; agency review alert (both modes).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyOverdueShifts.ts
+          npx tsx scripts/verifyOverdueShifts.ts
+          # 154: legitimate resolution of «Requiere atención» (closures without service, evidence of
+          # service, audited omitted check-in correction, incidents, roles, isolation; both modes).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyOperationalPendingResolution.ts
+          npx tsx scripts/verifyOperationalPendingResolution.ts
+          npx tsx scripts/verifyCareEventIdempotency.ts
+          npx tsx scripts/verifyRecipientLocationAccess.ts
+          npx tsx scripts/verifyTeamAndAdminAuthority.ts
+          npx tsx scripts/verifyStaffRolesAndExistingAccounts.ts
+          # Etapa 0 (9-nov): Central never receives the agency administrator's activation link; list, resend with
+          # token rotation, revoke, audit without secrets, limits. In-memory email provider (nothing is sent). Both modes.
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts
+          npx tsx scripts/verifyCentralAdminInvitations.ts
+          # Supervisor vs admin on personnel, credentials, compliance and team (B4), and deactivating /
+          # reactivating a caregiver (paso 1B). Both modes since 137 closed RLS gap G4 (managers read an
+          # inactive caregiver of their agency).
+          AUTHZ_DB_MODE=superuser npx tsx scripts/verifySupervisorStaffPermissions.ts
+          AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifySupervisorStaffPermissions.ts
+          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyCaregiverDeactivation.ts
+          AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyCaregiverDeactivation.ts
+          # G4 at the database: who reads / writes an inactive caregiver's profile, credentials, documents.
+          npx tsx scripts/verifyRlsInactiveCaregiverReads.ts
+          # G1b: offline check-in made in time and synced after the end, under app_runtime (131).
+          npx tsx scripts/verifyRlsLateOfflineCheckIn.ts
+          # Renaming a caregiver whose membership is inactive: explicit 409, never a silent save.
+          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyInactiveCaregiverRename.ts
+          AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyInactiveCaregiverRename.ts
+          # A new agency without a credential policy: clear 409, never a 500 (auditoría integral 30-oct).
+          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyNoRequirementSet.ts
+          AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyNoRequirementSet.ts
+          # C1/C2 (auditoría 31-oct): establishment administrators cannot pull residents or caregivers from
+          # elsewhere nor change role/status/name; RLS refuses the same changes in SQL (138). Both modes.
+          AUTHZ_DB_MODE=superuser npx tsx scripts/verifyEstablishmentAgencyChanges.ts
+          AUTHZ_DB_MODE=app_runtime npx tsx scripts/verifyEstablishmentAgencyChanges.ts
+          # 139: app_runtime no escribe en las tablas administrativas sin RLS (prueba directa en SQL + guardia).
+          npx tsx scripts/verifyRuntimeAdminTables.ts
+          # 148 (validación de agencias fundadoras, 4-nov): toda agencia nueva nace con los 8 tipos de registro
+          # de cuidado de Casa Demo; relleno solo de agencias sin configuración; ciclo completo por HTTP. Ambos modos.
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDefaultCareEventTypes.ts
+          npx tsx scripts/verifyDefaultCareEventTypes.ts
+
+      - name: PostgreSQL 190 Perfil Profesional PR 1 (switch and legal versions validated by the database, uniform answer, Turnstile and honeypot, request limits, sign-up without organization, membership or role, single-use token and races, one account per e-mail, access kept with the switch off, owner-only profile, limits under concurrency, marketing consent, isolation from agencies, homes and sensitive tables, later invitation joins the same profile)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverIdentity190.ts
+
+      - name: PostgreSQL 190 rollback (schema identical to before, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 190
+
+      - name: PostgreSQL 191 caregiver credential wallet PR 2 (wallet owned only by the caregiver - no agency even with an active membership or after it ends, no family, platform or other caregiver, by SQL, by the existing credential routes and functions and by the new routes, switch on and off; owner CRUD; restricted Ley 300 and background check off until legal approval; real file signature, active, obfuscated, compressed and encrypted PDF rejected, image metadata removed, size; current + 2 versions; retention hold; quotas under concurrency; 60 s attachment download; expiry alerts without sensitive data or duplicates; storage deletion queue; account closure with grace, cancel, purge and anonymisation; logs without data; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverWallet191.ts
+
+      - name: PostgreSQL 191 rollback (schema identical to 190, every row unchanged, switch row restored, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 191 platform_feature_switches
+
+      - name: PostgreSQL 192 caregiver wallet sharing PR 3a (everything off and WALLET_SHARING without legal approval; consent version; only organizations with an active work relationship; only explicitly authorized admins and supervisors; access matrix and isolation between organizations, family, platform, other caregivers; METADATA vs DOCUMENT and current version only; download streamed through the backend (no signed URL, no caching, sha256, re-checks during the stream, per-user and global slots, 60/h cap, revoke mid-stream cuts it, bounded memory); every view and download traced; notices on grant and revoke without credential type; immediate revocation without touching memberships or shifts; history; re-grant, scope change, revoke all; revocation when the work relationship ends (reactivation restores nothing); suspended or archived organizations blocked; professional name of the viewer in the access log; revoke vs download races; role or membership loss; credential deletion and account closure; restricted types off; concurrency; negative control; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverWalletSharing192.ts
+
+      - name: PostgreSQL 192 rollback (schema identical to 191, every row unchanged, legal catalogue restored, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 192 caregiver_legal_document_versions
+
+      - name: PostgreSQL 193 caregiver wallet organization verification PR 3b (everything off and identical eligibility; platform and organization switches; independents excluded; only authorized viewers who opened the current version verify; METADATA, cross-organization, platform and caregivers refused; document review is not an official accreditation; agency credential keeps precedence; isolation between organizations; residential homes; revocation keeps existing assignments, notifies administration and blocks new ones; fraud, legal impediment and expiry exceptions; credential or file change; end of work relationship; suspended organization; supersede; concurrency and assign vs revoke races; negative control; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverWalletVerification193.ts
+
+      - name: PostgreSQL 193 rollback (schema identical to 192, every row unchanged, switch catalogue restored, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 193 platform_feature_switches
+
+      - name: PostgreSQL 194 caregiver professional profile PR 4 (two independent switches off; profile from an existing caregiver account without creating organizations, memberships, roles, users or caregivers; single identity and concurrency; closure pending; non-caregivers refused; private work preferences with closed lists also enforced by the database, compatible with PR 1 and without effect on eligibility; private non-unique phone; own-data export without third-party data, internal notes, keys or hashes, audited and rate limited; signup request purge; negative control; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyCaregiverProfile194.ts
+
+      - name: PostgreSQL 194 rollback (schema identical to 193, every row unchanged, switch catalogue restored, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 194 platform_feature_switches
+
+      - name: PostgreSQL 195 rollback (availability limit back to 14, schema identical to 194, every row unchanged, re-apply, idempotent; the 190 verifier above covers the 21-slot limit by HTTP and directly in the database)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 195 caregiver_availability_slots
+
+      - name: PostgreSQL 196 rollback (no published legal URL column or rule, schema identical to 195, every row unchanged, re-apply, idempotent; the 190 and 194 verifiers cover "no approval without a published document")
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 196 caregiver_legal_document_versions
+
+      - name: PostgreSQL 197 Care/Network product independence N0 (existing organizations keep Care and no Network; only ETNARA Central changes products through an audited function, append-only history; independents always Care-only; an organization without Care that still holds residents, staff and family gets 403 PRODUCT_NOT_AVAILABLE on every Care route by HTTP and in withTenantContext without the gate; only team view, admin invitation and revoke stay open; non-members keep the usual 403; Care organizations unchanged; re-enabling Care restores data; gate cost; never 500)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyOrganizationProducts197.ts
+
+      - name: PostgreSQL 197 rollback (refuses without confirmation if any organization lost Care or has Network; schema identical to 196, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 197
+
+      - name: PostgreSQL 198 ETNARA Network N1 job offers (SHIFT_BOARD off closes routes and database; app_runtime has no table access; product, admin role and membership; forbidden content and mandatory pay; Central identity verification without copies and its revocation; configurable limits; independents never publish; search and compatibility; applications with published consent and scoped live credential reads, never Ley 300 or files or 192 grants; concurrent selection without overassignment; 48 h acceptance never past the start; join (Care) or voluntary contact (Network only); hire confirmation; reject, decline and expiries free seats; reports pause at 3 and Central review; Network off pauses offers; cross-organization and cross-caregiver isolation; SmartMatch and Wallet untouched; append-only audit; never 500; R3 findings — paused/suspended/identity-lapsed offers block apply/accept/contact/credentials/hire while withdraw/decline/consent revocation stay open, live expiries, Wallet switch on credential reads, report abuse controls, profile contact phone via real self-signup, draft and write limits, fixed hire mode, mandatory identity expiry)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkOffers198.ts
+
+      - name: PostgreSQL 198 rollback (refuses without confirmation if Network has data; schema identical to 197, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 198 caregiver_legal_document_versions
+
+      - name: PostgreSQL 212 ETNARA Network N5A administrative audit (Central-only; SECURITY DEFINER with fixed search_path; no table or sequence access for app_runtime; reason and server result for every offer action, nothing recorded when rejected or failing; mandatory reason when upholding or dismissing reports, batch decisions, marked transition without reason; settings before/after with optimistic concurrency; closedReason and accepted counts; offer by id beyond the 200 most recent; four-source audit with a stable cursor, no duplicates or omissions, never reporters or caregiver-originated events; reasons without contact data; append-only against UPDATE, DELETE and TRUNCATE also for the owner; real concurrency; ordinary rollback keeps evidence and its protection; re-apply preserves the accumulated audit)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAudit212.ts
+
+      - name: PostgreSQL 213 ETNARA Network N5A phase 2 (no administrative decision without an audited mandatory reason; 198 decision functions and the transition functions are no longer executable by app_runtime; routes refuse a missing reason with nothing recorded or changed; not even the table owner can record a decision without reason and the whole decision rolls back; ordinary rollback returns exactly to phase 1 keeping evidence and its protection; re-apply closes the permissions again)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAudit213.ts
+
+      - name: ETNARA Network N5B (214) — avisos de identidad, paginación, motivos por categoría, auditoría con asOf, reversión
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkN5B214.ts
+
+      - name: ETNARA Network N5C (215) — liberación de aceptadas, pausa voluntaria, reanudación, avisos, historial, reversión
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkN5C215.ts
+
+      - name: ETNARA Network N5P (216) — avisos diferidos 07:00/17:00, reportes por fecha, sin pérdida ni duplicado, reversión
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkN5P216.ts
+
+      - name: ETNARA Network N5E — indicador interno de la tarea (solo Central; la variable sola no basta; avisos atrasados; sin datos operativos ni secretos)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkJobStatusN5E.ts
+
+      - name: ETNARA Network 218 — la comprobación de auditoría de la 213 funciona en PostgreSQL 16, 17 y 18 (SECURITY DEFINER sin privilegios nuevos; la regla sigue exigiéndose; reversión e idempotencia)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyNetworkAuditTrigger218.ts
+
+      - name: Foto de perfil profesional 219 — una foto por persona en Care y Network; contenido real y sin metadatos/GPS; almacenamiento privado; compartir por solicitud (desmarcado), revocar, retirar y eliminar; Care solo administración y supervisión; Ana y Paz; sin directorio; interruptor apagado
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProfilePhoto219.ts
+
+      - name: PostgreSQL 219 rollback (esquema idéntico a la 218, ninguna fila cambia salvo el interruptor añadido, reaplicar, idempotente)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 219 platform_feature_switches
 
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:

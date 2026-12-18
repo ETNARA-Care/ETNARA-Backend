@@ -1,5 +1,30 @@
 # ETNARA Agent State
 
+## 2026-12-16 (19:23 →) — N5E · migración 218 (compatibilidad de la 213 con PostgreSQL 16 y 17), rama integracion/network-backend
+- Autorizado por Rafa (19:23): reservar 218 (#361, solo documentación; aviso en #358), migración aditiva, evaluación de menor
+  privilegio, validación en 16/17/18 con y sin Passkeys 217, CI completa, revisión independiente y procedimiento de recuperación.
+  No autorizado: retirar PostgreSQL 16, desactivar comprobaciones, revertir Passkeys, fusionar, desplegar, I1–I4.
+- 218: SECURITY DEFINER en app_network_decision_audit_required (mismo rol que en 18), sin privilegios nuevos; verificador
+  verifyNetworkAuditTrigger218 (8/8 en 16.15, 17.12 y 18.7, con control negativo). Verificadores 212–216 revierten la 218
+  antes que la 216 y la reaplican donde prueban su fase sin la 216.
+- Guía §3: recuperación por código primero, esquema conservado; nunca revertir la 217.
+- Siguiente: esperar la aprobación de Rafa (cierre técnico de N5E).
+
+## 2026-12-16 (10:08 →) — N5E · Integración y validación de ETNARA Network (L1–L7 y G1), rama integracion/network-backend
+- Autorizado por Rafa (10:08): solo L1–L7 y G1. Sin fusión, despliegue, cambios en Railway, Cloudflare o producción,
+  respaldos, interruptores ni los 2 cambios pendientes del servicio de respaldo. Ramas congeladas intactas. No I1–I4.
+- G1: Issue #358 (coordinación con la Auditoría Maestra) y petición de respuesta en #349 (cbf3105c caduca el 12-ene-2027).
+- L1: rama de integración = main 768ba19 + cadena hasta 0470a87; conflictos en src/app.ts resueltos conservando main entero
+  (+ networkRoutes). PR #359 en borrador contra main.
+- L2: vitest.config.ts excluye dist (1175 → 1150 pruebas, 192 archivos fuente intactos); checkTestSources; trabajo
+  validate-backend-pg18 (PostgreSQL 16 se conserva). La CI oficial destapó que N5C no actualizó la lista exacta del
+  verificador 197 (13 → 16 rutas): corregido.
+- L3/L4: scripts/n5e/servidorE2E.ts (backend real local con datos ficticios), simulacrosMigracion.ts, aplicarMigraciones.ts;
+  indicador GET /platform/network/job-status (solo Central) y verifyNetworkJobStatusN5E.ts.
+- L6: docs/network/N5E_INTEGRACION.md (despliegue en bloque, reversión y evidencia, dependencias con 217, indicador,
+  vigilancia, lista de cuidadoras evaluada sin implementar, requisitos legales); aviso «staging es producción».
+- Siguiente: L7 (revisión independiente sobre los commits finales y CI oficial) y detenerse.
+
 ## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
 
 - Autorizado por Rafa (14-dic, 20:25 AST). PR en borrador sobre b429367. Sin merge, despliegue, migraciones, variables
@@ -42,6 +67,86 @@
   - gastar el código de recuperación al empezar → fallan M37 y M39.
 - **Siguiente paso:** revisión de GPT y validación de DUET. Después, la D-11 de Rafa. Reversión: revertir el PR o
   volver al despliegue `9d584609` (sin migración).
+
+## 2026-12-15 (21:26 →) — N5P · privacidad de las horas exactas de reportes y avisos (rama claude/n5p-network-privacidad-horas, sobre N5C ae96112)
+- Autorizado por Rafa (21:26): N5C congelado (backend #354 `ae96112`, frontend #352 `2087776`); reservar la 216 (comprobado: libre en 350 ramas remotas) e implementar solo esta solución. Sin merge ni despliegue; no N5D ni N5E.
+- Migración 216:
+  - aviso de retención por reportes a la organización diferido a las ventanas de 07:00 y 17:00 (hora de la ventana), con cola protegida y entrega idempotente;
+  - retención inmediata sin cambios;
+  - aviso inmediato a Central, uno por oferta mientras no se lea;
+  - listas de reportes de Central (212 y 214) redefinidas con la misma firma para dar solo la fecha (orden y cursor incluidos); la de 198 retirada de app_runtime.
+- Sin cambios en 198 ni en el contrato de la API. Código: solo la llamada a la entrega en la tarea periódica (tolerante a la ausencia de la 216). Reversión: `ops/216…rollback.sql` (entrega lo pendiente una vez y restaura el texto exacto de 212 y 214); la de 215 se niega con la 216 aplicada.
+- Detalle, evaluación de inferencia, despliegue y reversión: `docs/network/PRIVACIDAD_HORAS_REPORTES.md`.
+- Revisión independiente: APROBADO CON OBSERVACIONES; corregido: la entrega va primero y por separado (también con Network apagado), aviso en el registro si la tarea está apagada y hay vencidos, condición previa NETWORK_JOB=on, sin interruptor para saltarse el diferimiento, el reporte que retiene avisa siempre a Central, cursores antiguos repiten sin saltar, orden con índice por fecha, prueba de las únicas vías que crean una retención por reportes, documento completado.
+- Pruebas: 216 18/18; 198 67/67; 212 36/36 y 214 35/35 (sin la 216); 213 11/11; 215 31/31 (con la 216); `npm test` 1080/1080; arranque con app_runtime 8/8; manifiesto y guardia de prefijos OK.
+
+## 2026-12-15 (20:15 →) — N5C · liberación individual, pausa voluntaria y reanudación por la organización (rama claude/n5c-network-liberacion-pausa, sobre N5B b2e603b)
+- Autorizado por Rafa (20:15): solo N5C con D1–D8 y condiciones. N5B congelado (backend `b2e603b`, frontend `919adc4`). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. No N5D ni N5E. No se interviene en la Auditoría Maestra; Issue #349 sigue siendo dependencia de despliegue.
+- Migración 215 (libre en las ramas remotas a 15-dic), commit `68a7a49` (+ diseño `a452947`):
+  - D1: `ORGANIZATION` en `network_offers_paused_reason_check` (198 sin tocar).
+  - Liberar (`app_network_org_release`): solo ACCEPTED, cualquier estado de la oferta, nunca HIRED; usa `app_network_end_application(CLOSED)` de 198 (borra los vínculos de credenciales, no la Wallet; el contacto deja de leerse; la plaza se libera). No toca otras solicitudes.
+  - Pausar (`app_network_org_pause`): solo PUBLISHED; con selecciones vigentes → `NETWORK_OFFER_HAS_SELECTIONS`. Las aceptadas quedan en espera; no se amplía ningún plazo.
+  - Reanudar (`app_network_org_resume_v2`): vigencia, organización activa con Network, identidad, límite de activas; si el umbral de reportes está alcanzado queda en `REPORTS`.
+  - Retenciones: Central (PAUSE) y reportes sustituyen la pausa voluntaria; la organización nunca sustituye una retención.
+  - Avisos a cuidadoras sin duplicar (`notify_once`); historial `network_org_decisions` de solo adición con RLS forzada; límite técnico 10 pausas/reanudaciones por oferta y hora (429).
+  - La cuidadora solo recibe la categoría (`app_network_cg_releases`), nunca la nota.
+  - Auditoría de Central: fuente `ORGANIZATION`; capacidad `orgDecisions`.
+  - Reversión `ops/215…rollback.sql` (se niega con pausas voluntarias vigentes; restaura 214/212 exactas; conserva el historial). 214 se niega con 215 aplicada.
+- Revisión independiente R1: APROBADO CON OBSERVACIONES. Corregido en `9b221d3`: la pausa voluntaria sigue debajo de una retención de Central o por reportes (al levantarla vuelve a la pausa de la organización; disparador `network_offers_keep_org_pause`; la reversión lo comprueba); una oferta vencida no se retiene por reportes; avisos sin duplicar según el más reciente; liberar exige `confirm: true`; nota medida en caracteres; el código funciona sin la 215 (lista de la cuidadora y reanudación de 198).
+- Pruebas (PostgreSQL 18.7 local, datos ficticios), tras R1: 215 31/31; 212 36/36; 213 11/11; 214 35/35; N1 67/67; `npm test` 1080/1080; manifiesto (275 funciones) y guardia de prefijos OK.
+- Requisito obligatorio antes de la apertura privada registrado: `docs/network/PRIVACIDAD_HORAS_REPORTES.md` (propuesta separada, sin tocar N1; la 216 solo si Rafa la aprueba).
+
+## 2026-12-15 (18:16 →) — N5B · avisos de identidad, paginación, motivos por categoría y cursor (rama claude/n5b-network-avisos-paginacion, sobre N5A 4261bd4)
+- Autorizado por Rafa (18:16): solo N5B, en ramas aisladas sobre N5A, PostgreSQL 18 local, datos ficticios y PR en borrador. N5A cerrado y congelado (PR #352 y ETNARAMVP #350 sin tocar). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. No N5C, N5D ni N5E.
+- Numeración: 214 libre (comprobado en las 349 ramas remotas). Se usa para N5B. Propuesta para N5C: 215.
+- Commit `322eff9`, migración 214:
+  - A5: `network_identity_expiry_alerts` (clave primaria verificación + umbral D30/D7/EXPIRED); `app_network_identity_expiry_tick_at(p_now)` interno y `app_network_identity_expiry_tick()` (con SHIFT_BOARD) en la tarea periódica; `app_platform_network_identity_expiring(days)`. Días en la fecha de Puerto Rico.
+  - A6: `app_platform_network_offers_page` y `app_platform_network_reports_page` (cursor fecha con microsegundos + id); la lista anterior sin límite sigue igual.
+  - Motivos: `_v3` con categoría y nota (≤200; obligatoria en OTRO) que envuelven a las `_v2` (la fase 2 sigue exigiendo el registro).
+  - Nombres: `app_network_admin_reason` redefinida (única función de 212 que cambia): palabra corriente en minúscula o al inicio de frase no es nombre; en mayúscula a media frase o como par nombre+apellido, sí. Toda la plataforma (no revela quién reportó). La palabra va en HINT → `word` en la respuesta.
+  - Auditoría: `app_platform_network_audit_v2` con asOf (hora real de cada fila ≤ asOf) y `app_platform_network_audit_count` (detección de filas tardías). La clave «solo el día» es oferta + día + ordinal (como en 212).
+  - Reversión `ops/214…rollback.sql` (restaura el texto exacto de 212, conserva tablas y avisos). `ops/213…rollback.sql` se niega con 214 aplicada; los verificadores de 212 y 213 revierten 214 primero.
+- Revisión independiente R2: NO APROBADO (2 importantes, 5 menores). Corregido en el commit siguiente:
+  - I-1: asOf solo de los últimos 30 minutos (ruta y base; si no, 409 NETWORK_AUDIT_CURSOR_EXPIRED) y clave «solo el día» de nuevo oferta+día+ordinal: ya no se puede deducir la hora oculta de una retención por reportes.
+  - I-2: lista de palabras corrientes solo con palabras de diccionario; sin excepción de inicio de frase (una palabra corriente solo pasa en minúscula); par nombre+apellido en cualquier orden y con guion; comparación sin acentos.
+  - M-1 (límite de 500 tras excluir las ya avisadas; sin Central activa no se registra), M-2 (categoría solo si es admitida para esa decisión), M-3 (la tarea periódica no falla sin la 214), M-4 (acentos). M-5 queda como riesgo residual.
+- Cierre condicionado de N5B (Rafa, 15-dic 19:35), corregido:
+  1. Nombres en motivos sin oráculo del registro: el filtro ya no consulta cuidadoras ni residentes (198 se llama sin organización). Regla fija: palabra de 3+ letras con mayúscula a media frase, salvo lista fija (ETNARA, meses, días, siglas) o municipio completo. Categoría NAME con la palabra escrita; el mensaje dice «parece un nombre propio». Límite: una palabra en minúscula o al inicio de frase pasa.
+  2. Avisos por destinatario (`audience`): la organización recibe el de 30 días (198, una vez) y el de 7 días aunque no haya nadie activo en Central; Central recibe los suyos cuando vuelva a haber alguien. La lista de Central muestra los avisos de ambos.
+  3. Retenciones «solo el día» incluidas por FECHA respecto de asOf: ninguna variación de asOf dentro del día cambia el resultado (prueba B6g). La caducidad de 30 min queda como defensa adicional.
+- Pruebas: 214 35/35; 212 36/36; 213 11/11; N1 67/67; `npm test` 1080/1080; manifiesto y guardia de prefijos OK.
+- Fuera de N5B (N1 congelado, requiere autorización): 198 avisa a la organización en el momento de la retención por reportes y avisa a Central con la hora de cada reporte; esas horas exactas existen fuera de la auditoría.
+- Riesgos residuales: ver el informe final de N5B.
+
+## 2026-12-14 (21:21 →) — N5A · auditoría administrativa de ETNARA Network (rama claude/n5a-network-auditoria, apilada sobre N1 84aeac1)
+
+- Autorizado por Rafa (21:21): implementar N5A y N5A+ (A1, A2, A3, A8, A9 y A10) en rama aislada, con PostgreSQL 18 local, datos ficticios y PR en borrador.
+- Límites de la autorización: N1 sigue congelado (198 sin tocar). Sin merge, despliegue ni cambios en producción, staging, respaldos o interruptores. El despliegue depende del Issue #349.
+- Numeración: reserva de 212–214 registrada en el PR de documentación #351.
+- Commits:
+  - **4d5f448, fase 1 (migración 212):**
+    - registro `network_admin_decisions` de solo adición, con triggers contra UPDATE, DELETE y TRUNCATE (también para el dueño de las tablas), RLS forzada y sin permisos para app_runtime;
+    - funciones `_v2` que envuelven a las de 198 en la misma transacción, con motivo de 10–300 caracteres sin datos de contacto, salud ni nombres de cuidadoras registradas en la plataforma (no solo de quienes reportaron, para que el rechazo no revele quién reportó);
+    - funciones `_legacy` solo para la transición;
+    - lecturas `offers_v2` (A9), `offer` (A10), `reports_v2` y `audit` (A3, cuatro fuentes con cursor exacto al microsegundo, sin eventos de cuidadoras ni de quien reportó);
+    - motivo y bloque en `network_offer_reports`, inalterables y sin borrado;
+    - verificador 36/36.
+  - **6603e06, fase 2 (migración 213):**
+    - retira el permiso de las funciones de decisión de 198 y de las `_legacy`;
+    - trigger que exige motivo y trigger diferido en `network_events` que exige el registro de cada decisión de Central (misma transacción, actor, tipo y oferta, y nunca más eventos que decisiones);
+    - rutas con motivo y versión obligatorios; sin código de transición;
+    - verificador 11/11. El verificador de N1 se adaptó: ahora envía motivo y versión.
+- Pruebas:
+  - 212: 36/36 en fase 1 y en fase 2. 213: 11/11.
+  - N1 (`verifyNetworkOffers198`): 67/67 en las dos fases. Tiene un fallo intermitente PREEXISTENTE (`users_phone_key`, teléfonos ficticios aleatorios repetidos), que también aparece en N1 sin cambios (1 de cada 6 ejecuciones); no se corrigió porque N1 está congelado.
+  - `npm test`: 1080/1080.
+  - Reversión ordinaria y reaplicación con la misma huella de la evidencia; concurrencia real; atomicidad ante un fallo forzado.
+- Revisión independiente R2: APROBADO CON OBSERVACIONES (2 importantes y 5 menores), corregidas. La primera verificación de esas correcciones encontró 2 regresiones importantes y 1 menor (cursor rechazado por la ruta; rechazo de nombres que delataba a quien reportó; trigger diferido sin oferta ni conteo), corregidas con prueba: paginación completa con límite 1 y nombre de una cuidadora ajena. La paginación con límite 1 detectó además que las claves de identidad (`:V`/`:R`) también se rechazaban; corregido.
+- Riesgos residuales:
+  - (a) Un superusuario puede desactivar triggers. No es una vía operativa; se propone una alerta en N5E.
+  - (b) El cursor no muestra filas confirmadas más tarde con un instante anterior (transacciones largas) ni retenciones por reportes de hoy (ordenadas a medianoche) a quien ya está paginando: aparecen al recargar desde el principio.
+  - (c) Un nombre que nadie registró en un motivo no se puede detectar: la interfaz lo advierte y oculta lo que detecta.
+- Siguiente paso: la decisión de Rafa. No empezar N5B, N5C, N5D ni N5E sin autorización.
 
 ## 2026-12-13 — 211 · la limpieza de Web Push vuelve a funcionar (rama claude/push-limpieza-motivo, PR en borrador)
 
