@@ -2,6 +2,13 @@
 
 ## In Progress
 
+### NETWORK-218-MIGRACION-RESERVADA — Migración 218 reservada para ETNARA Network (N5E, corrección de compatibilidad de la 213), Rafa, 16-dic-2026 19:23 AST
+- Comprobado el 16-dic a las 23:35 UTC en todas las ramas remotas, los PR abiertos y los documentos: **218 libre**. Ninguna rama ni PR contiene `218_*` y ningún documento la reserva (las menciones a «#218» son a un PR antiguo, no a la migración).
+- Ocupadas: 199 (MFA, main); 200 (B-007, reservada); 210 (#346); 211 (main); 212–216 (Network, #352–#355); **217 (3B-P Passkeys, #356 y #357)**; 300–302 (Connect).
+- **218:** migración aditiva de Network que hace compatible con PostgreSQL 16 y 17 el disparador diferido `app_network_decision_audit_required` de la 213 (desde PostgreSQL 18 se ejecuta como el rol que lo encoló; antes, como el que confirma). No modifica ninguna migración congelada.
+- Es independiente de la 217: debe funcionar tanto con Passkeys aplicada como pendiente. Coordinación con la Auditoría Maestra: #358.
+- Solo documentación: esta entrada no autoriza fusionar ni desplegar nada.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
