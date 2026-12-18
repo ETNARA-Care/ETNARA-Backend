@@ -1,5 +1,16 @@
 # ETNARA Agent State
 
+## 2026-12-18 (noche) — Dictamen final de DUET: O-1, O-2 y O-5 corregidos; expediente de cierre
+
+- Autorización de Rafa (18:19 y 18:28 AST): corregir solo O-1, O-2 y O-5. #369 y #357 congelados.
+- **#370 (1a8a5fa):** cursor y `dateFrom`/`dateTo` con fecha real y en ISO estricto; los casos inválidos dan 400.
+  Verificador 81/81 y fuzz sin rechazos; CI oficial en verde.
+- **ETNARAMVP #359 (875a241):** un cambio de organización reinicia la paginación y descarta las respuestas de la
+  anterior; CI en verde.
+- Expediente: `ops/integracion-controlada/EXPEDIENTE-CIERRE-AUDITORIA-INTEGRAL.md`, solo con los bloqueos reales:
+  L1–L5 (lanzamiento), M1–M6 (segundo factor y passkeys) y C1 (capacidad).
+- Siguiente: revisión de GPT y DUET. Confirmar con DUET si existen O-3 y O-4.
+
 ## 2026-12-18 — Optimización controlada de rendimiento: mediciones A/B/C/D terminadas
 
 - Informe: `ops/integracion-controlada/RENDIMIENTO-OPTIMIZACION-2026-12-18.md`. Evidencia:
