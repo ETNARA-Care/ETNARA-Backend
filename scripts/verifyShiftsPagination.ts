@@ -147,6 +147,41 @@ async function main() {
     const r = await get(path(A, qs), tA);
     check(`P6 ${n} → 400`, r.status === 400 && r.body.error === "INVALID_PAGINATION", `${r.status} ${JSON.stringify(r.body).slice(0, 60)}`);
   }
+  // O-1 / O-2 (dictamen DUET 18-dic): fechas que no existen → 400, nunca 500.
+  const forgedCursor = (start: string) => Buffer.from(JSON.stringify([start, shiftIds[0]])).toString("base64url");
+  for (const [n, qs] of [
+    ["O-1 cursor month 13", `limit=5&cursor=${forgedCursor("2026-13-01 00:00:00+00")}`],
+    ["O-1 cursor 30 February", `limit=5&cursor=${forgedCursor("2026-02-30 00:00:00+00")}`],
+    ["O-1 cursor offset +99", `limit=5&cursor=${forgedCursor("2026-12-18 07:00:00+99")}`],
+    ["O-1 cursor 24:00", `limit=5&cursor=${forgedCursor("2026-12-18 24:00:00+00")}`],
+    ["O-2 dateFrom 30 February", "limit=5&dateFrom=2026-02-30"],
+    ["O-2 dateTo month 13", "limit=5&dateTo=2026-13-01"],
+    ["O-2 dateFrom not strict ISO", `limit=5&dateFrom=${encodeURIComponent("2026-12-18 07:00")}`],
+    ["O-2 dateFrom offset +99", `limit=5&dateFrom=${encodeURIComponent("2026-12-18T07:00+99:00")}`],
+  ] as const) {
+    const r = await get(path(A, qs), tA);
+    check(`P6 ${n} → 400`, r.status === 400 && r.body.error === "INVALID_PAGINATION", `${r.status} ${JSON.stringify(r.body).slice(0, 60)}`);
+  }
+  const leapOk = await get(path(A, `limit=5&dateFrom=2024-02-29&cursor=${forgedCursor("2024-02-29 00:00:00+00")}`), tA);
+  check("P6 valid leap day (cursor and dateFrom) → 200", leapOk.status === 200, String(leapOk.status));
+  // Every value the validators accept must also be accepted by Postgres (no 500 path left): 3 000 random candidates.
+  const { isValidCursorTimestamp, isValidIsoDateFilter } = await import("../src/modules/scheduling/shiftPagination.js");
+  const rnd = (n: number) => Math.floor(Math.random() * n);
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  let accepted = 0, pgRejected: string[] = [];
+  for (let i = 0; i < 3000; i++) {
+    const y = String(rnd(3) === 0 ? rnd(10000) : 1990 + rnd(60)).padStart(4, "0");
+    const date = `${y}-${p2(rnd(15))}-${p2(rnd(33))}`;
+    const time = `${p2(rnd(26))}:${p2(rnd(62))}:${p2(rnd(62))}${rnd(2) ? "." + String(rnd(1e6)) : ""}`;
+    const off = ["", "Z", `${rnd(2) ? "+" : "-"}${p2(rnd(20))}`, `${rnd(2) ? "+" : "-"}${p2(rnd(20))}:${p2(rnd(65))}`][rnd(4)];
+    const candidates = [`${date} ${time}${off}`, `${date}T${time}${off}`, date];
+    for (const c of candidates) {
+      if (!(isValidCursorTimestamp(c) || isValidIsoDateFilter(c))) continue;
+      accepted++;
+      try { await q("SELECT $1::timestamptz", [c]); } catch { pgRejected.push(c); }
+    }
+  }
+  check("P6 every accepted date is valid for Postgres (fuzz, 3 000 rounds)", pgRejected.length === 0 && accepted > 500, `${accepted} accepted, Postgres rejected ${pgRejected.length}${pgRejected.length ? ": " + pgRejected.slice(0, 3).join(", ") : ""}`);
   const big = await get(path(A, "limit=200"), tA);
   check("P6 limit=200 allowed, ≤ 200 rows", big.status === 200 && big.body.shifts.length <= 200, String(big.status));
   // P7 insertion between pages.
