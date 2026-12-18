@@ -1014,6 +1014,18 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyNetworkAuditTrigger218.ts
 
+      - name: Foto de perfil profesional 219 — una foto por persona en Care y Network; contenido real y sin metadatos/GPS; almacenamiento privado; compartir por solicitud (desmarcado), revocar, retirar y eliminar; Care solo administración y supervisión; Ana y Paz; sin directorio; interruptor apagado
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProfilePhoto219.ts
+
+      - name: PostgreSQL 219 rollback (esquema idéntico a la 218, ninguna fila cambia salvo el interruptor añadido, reaplicar, idempotente)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 219 platform_feature_switches
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -2037,6 +2049,18 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyNetworkAuditTrigger218.ts
+
+      - name: Foto de perfil profesional 219 — una foto por persona en Care y Network; contenido real y sin metadatos/GPS; almacenamiento privado; compartir por solicitud (desmarcado), revocar, retirar y eliminar; Care solo administración y supervisión; Ana y Paz; sin directorio; interruptor apagado
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProfilePhoto219.ts
+
+      - name: PostgreSQL 219 rollback (esquema idéntico a la 218, ninguna fila cambia salvo el interruptor añadido, reaplicar, idempotente)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 219 platform_feature_switches
 
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:

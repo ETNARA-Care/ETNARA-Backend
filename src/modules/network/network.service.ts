@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { db } from "../../config/db.js";
 import { withPlatformContext, withTenantContext, withUserContext } from "../../context/tenantContext.js";
+import { photoFeatureEnabledInTrx, sharePhotoInTrx } from "../profilePhoto/profilePhoto.service.js";
 
 /**
  * 198 · ETNARA Network N1: ofertas de trabajo. Toda regla vive en la base (funciones SECURITY DEFINER de la 198):
@@ -37,6 +38,8 @@ const STATUS: Record<string, number> = {
   NETWORK_AUDIT_CURSOR_EXPIRED: 409,
   // 215 (N5C): pausa voluntaria y liberación.
   NETWORK_OFFER_NOT_PAUSABLE: 409, NETWORK_OFFER_HAS_SELECTIONS: 409, NETWORK_RATE_LIMITED: 429,
+  // 219: compartir la foto al solicitar (sin foto, o con la función apagada, la solicitud no se envía).
+  PROFILE_PHOTO_NOT_FOUND: 409, PROFILE_PHOTO_NOT_AVAILABLE: 409,
 };
 
 /** Error de la base → NetworkError con código fijo (nunca el texto de PostgreSQL). */
@@ -96,9 +99,17 @@ export function applicationConsent(userId: string) {
   }));
 }
 
-export function apply(userId: string, offerId: string, credentialIds: string[], consentVersion: string | null) {
-  return run(() => withUserContext(userId, async (trx) => (await sql<{ id: string }>`
-    SELECT public.app_network_cg_apply(${offerId}::uuid, ${credentialIds}::uuid[], ${consentVersion}) AS id`.execute(trx)).rows[0].id));
+/**
+ * 219: con sharePhoto la foto de perfil se comparte con esta solicitud en la MISMA transacción (si no se puede, no se
+ * envía la solicitud). Sin sharePhoto (lo normal: la casilla viene desmarcada) no se comparte nada.
+ */
+export function apply(userId: string, offerId: string, credentialIds: string[], consentVersion: string | null, sharePhoto = false) {
+  return run(() => withUserContext(userId, async (trx) => {
+    const id = (await sql<{ id: string }>`
+      SELECT public.app_network_cg_apply(${offerId}::uuid, ${credentialIds}::uuid[], ${consentVersion}) AS id`.execute(trx)).rows[0].id;
+    if (sharePhoto) await sharePhotoInTrx(trx, id, true);
+    return id;
+  }));
 }
 
 export function withdraw(userId: string, applicationId: string) {
@@ -106,8 +117,13 @@ export function withdraw(userId: string, applicationId: string) {
 }
 
 export function revokeConsent(userId: string, applicationId: string) {
-  return run(() => withUserContext(userId, async (trx) => (await sql<{ status: string }>`
-    SELECT public.app_network_cg_revoke_consent(${applicationId}::uuid) AS status`.execute(trx)).rows[0].status));
+  return run(() => withUserContext(userId, async (trx) => {
+    const status = (await sql<{ status: string }>`
+      SELECT public.app_network_cg_revoke_consent(${applicationId}::uuid) AS status`.execute(trx)).rows[0].status;
+    // 219: revocar el consentimiento también retira la foto de esa solicitud (si la función está encendida).
+    if (await photoFeatureEnabledInTrx(trx)) await sharePhotoInTrx(trx, applicationId, false);
+    return status;
+  }));
 }
 
 export function respond(userId: string, applicationId: string, input: { accept: boolean; sharePhone?: boolean; shareEmail?: boolean; joinOrganization?: boolean }) {
