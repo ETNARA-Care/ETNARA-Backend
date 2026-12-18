@@ -2,6 +2,46 @@
 
 ## In Progress
 
+### NETWORK-LINEA-BASE-17DIC — Línea base congelada, riesgos residuales y discrepancia documental (solo registro)
+- Congelado por Rafa el 17-dic-2026, 09:13. No modificar estos commits.
+  - Backend #359 `89d073b`.
+  - Wallet #362 `55a8cb7`.
+  - Frontend #355 `ca49174`.
+  - Reserva 218 #361 `57ea2bd`.
+- Etapa de desarrollo e integración local de Network concluida. Siguiente paso, solo como propuesta: I1, entorno aislado de validación privada. No se crea nada sin autorización expresa.
+- Pendiente de la Auditoría Maestra: #349 y #358. Conservar el respaldo `cbf3105c`, que vence el 12-ene-2027.
+- Riesgos residuales de la 218:
+  - La comprobación previa exige el cuerpo exacto de la 213 (md5). Si difiere, el `preDeploy` se detiene sin cambiar nada.
+  - La función queda con SECURITY DEFINER y el propietario de `network_events`, que es el mismo comportamiento de PostgreSQL 18.
+  - Un futuro `CREATE OR REPLACE` de la función la devolvería a INVOKER. El verificador de la 218 en la CI de PostgreSQL 16 lo detecta.
+  - PostgreSQL 17 se validó solo en local.
+- Riesgos residuales de los verificadores de Wallet 191–193 (solo pruebas):
+  - X4 y X5 retienen la lectura de S3, no al cliente. El caso de cliente detenido lo ejerce solo X10, el lector lento.
+  - La señal de que moto está listo depende del texto «Running on» de Werkzeug. Si cambiara, el verificador falla de forma visible.
+  - Si se pierde la salida del proceso, una ejecución correcta no muestra sus líneas. El código de salida sigue siendo fiable.
+  - Un SIGKILL, por ejemplo por falta de memoria, no permite limpiar.
+- Discrepancia documental, sin corregir porque el commit está congelado: `docs/network/N5E_INTEGRACION.md` §4 dice que `scripts/verifyNetworkJobStatusN5E.ts` da 7/7, pero el verificador tiene 8 comprobaciones (J1, J2, J3, J4a, J4b, J5, J6, Z1) y da 8/8. Corregir en el próximo cambio autorizado sobre la rama de integración.
+
+### FOTO-219-PENDIENTES — Foto de perfil profesional: pendientes registrados (Rafa, 18-dic-2026, 07:27 AST)
+- Contexto: borradores backend #365 (`10df2aa`) y frontend #357 (`380ab32`); migración 219 en reserva (#367, coordinación #368). Interruptor `CAREGIVER_PROFILE_PHOTO` apagado.
+- **FOTO-219-A · Autorización independiente en Care. Programado el 18-dic-2026** (autorizado por Rafa a las 07:35), en backend #365 `10df2aa` y frontend #357 `380ab32`, con la CI oficial en verde. La cuidadora autoriza y revoca su foto por agencia de Care, desmarcado por defecto e independiente de Network. La contratación no concede nada. Terminar la relación revoca la autorización y reactivarla no la devuelve. Dentro de la misma 219, sin número nuevo. Revisión independiente: M1, M2 y L1–L5 corregidos. No está desplegado en I1.
+- **FOTO-219-B · Limpieza periódica de archivos huérfanos.** Pueden quedar archivos en el prefijo `profile-photos/` sin fila en `caregiver_profile_photos` en estos casos:
+  - un fallo al borrar después de confirmar;
+  - una caída entre la subida y el registro;
+  - el borrado en cascada de una ficha;
+  - una reversión de la 219.
+
+  Ninguna ruta los sirve. Propuesta: una tarea periódica que compare el prefijo con la tabla y borre lo que no esté referenciado y tenga más de 24 horas.
+- **FOTO-219-C · Corrección visual de `INDEPENDENT_CAREGIVER`.** En la tarjeta de «Más» de la práctica independiente, el papel aparece como el código `INDEPENDENT_CAREGIVER` en lugar de un texto legible. Defecto anterior a la foto: se ve en las capturas de Paz del 17-dic.
+- **FOTO-219-D · Fallo intermitente de teléfonos ficticios.** `scripts/verifyNetworkAudit212.ts` (línea 130) y otros verificadores generan teléfonos ficticios con solo 4 dígitos aleatorios: `939000${Math.floor(1000 + Math.random() * 8999)}`. Dos pueden coincidir y violar `users_phone_key`. Así falló una vez la CI de PostgreSQL 18 de #365 (`48f20df`), y al repetirla pasó. Propuesta: números únicos por ejecución, por ejemplo un contador o un sufijo derivado del UUID.
+- **Congelado por Rafa el 18-dic-2026, 08:39 AST (cierre técnico de FOTO-219-A):** backend #365 `10df2aa` y frontend #357 `380ab32`. No modificar esos commits.
+- **Actualización de I1 autorizada con condiciones** (`i1-backend` → `e440727`, `i1-acceso` → `f181d8b`, con `CAREGIVER_PROFILE_PHOTO` apagado). Antes de ejecutar:
+  1. Confirmación de la Auditoría Maestra sobre la 219 en #368. **Pendiente**: el 18-dic a las 08:45 AST no había respuesta.
+  2. SHA finales y CI oficial. **Cumplida**: los dos PR siguen en borrador en esos SHA y toda la CI está en verde.
+  3. Contenido exacto. **Cumplida**: `e440727` es `10df2aa` más solo `scripts/i1/*`, idéntico a `419ce17`; `f181d8b` es `380ab32` más solo `ops/i1/*`, idéntico a `89c7dce`.
+  4. Respaldo recuperable solo de `i1-postgres`. **Pendiente**: se hará justo antes de actualizar, una vez cumplida la 1.
+- Solo documentación: esta entrada no autoriza programar, fusionar ni desplegar nada.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
