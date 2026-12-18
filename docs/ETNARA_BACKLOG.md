@@ -22,6 +22,20 @@
   - Un SIGKILL, por ejemplo por falta de memoria, no permite limpiar.
 - Discrepancia documental, sin corregir porque el commit está congelado: `docs/network/N5E_INTEGRACION.md` §4 dice que `scripts/verifyNetworkJobStatusN5E.ts` da 7/7, pero el verificador tiene 8 comprobaciones (J1, J2, J3, J4a, J4b, J5, J6, Z1) y da 8/8. Corregir en el próximo cambio autorizado sobre la rama de integración.
 
+### FOTO-219-PENDIENTES — Foto de perfil profesional: pendientes registrados (Rafa, 18-dic-2026, 07:27 AST)
+- Contexto: borradores backend #365 `48f20df` y frontend #357 `b17db0d`; migración 219 en reserva. Interruptor `CAREGIVER_PROFILE_PHOTO` apagado.
+- **FOTO-219-A · Autorización independiente en Care (requisito de Rafa).** Tras la contratación, la foto se mostrará en Care solo si la cuidadora lo autoriza para esa agencia. Esa autorización es independiente del consentimiento de Network. Hoy, la administración y la supervisión de Care la ven sin esa autorización. Pendiente de diseño y de autorización antes de programarlo.
+- **FOTO-219-B · Limpieza periódica de archivos huérfanos.** Pueden quedar archivos en el prefijo `profile-photos/` sin fila en `caregiver_profile_photos` en estos casos:
+  - un fallo al borrar después de confirmar;
+  - una caída entre la subida y el registro;
+  - el borrado en cascada de una ficha;
+  - una reversión de la 219.
+
+  Ninguna ruta los sirve. Propuesta: una tarea periódica que compare el prefijo con la tabla y borre lo que no esté referenciado y tenga más de 24 horas.
+- **FOTO-219-C · Corrección visual de `INDEPENDENT_CAREGIVER`.** En la tarjeta de «Más» de la práctica independiente, el papel aparece como el código `INDEPENDENT_CAREGIVER` en lugar de un texto legible. Defecto anterior a la foto: se ve en las capturas de Paz del 17-dic.
+- **FOTO-219-D · Fallo intermitente de teléfonos ficticios.** `scripts/verifyNetworkAudit212.ts` (línea 130) y otros verificadores generan teléfonos ficticios con solo 4 dígitos aleatorios: `939000${Math.floor(1000 + Math.random() * 8999)}`. Dos pueden coincidir y violar `users_phone_key`. Así falló una vez la CI de PostgreSQL 18 de #365 (`48f20df`), y al repetirla pasó. Propuesta: números únicos por ejecución, por ejemplo un contador o un sufijo derivado del UUID.
+- Solo documentación: esta entrada no autoriza programar, fusionar ni desplegar nada.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
