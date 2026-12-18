@@ -13,7 +13,8 @@ import { ProfilePhotoError, type PhotoRef } from "./profilePhoto.service.js";
  *   /me/profile-photo                                         la propia persona (ver; POST sube o cambia; DELETE elimina)
  *   /me/network/photo-shares, /me/network/applications/:id/photo   compartir por solicitud o revocar
  *   /organizations/:id/network/applications/:id/photo         organización de Network con la solicitud activa y autorizada
- *   /organizations/:id/workers/:membershipId/profile-photo    administración o supervisión de Care donde trabaja
+ *   /me/care/photo-grants (GET lista, POST {organizationId, grant})   autorizar o revocar por agencia de Care (FOTO-219-A)
+ *   /organizations/:id/workers/:membershipId/profile-photo    administración o supervisión de una agencia AUTORIZADA
  * Las imágenes se transmiten desde el backend (sin URL del almacenamiento) y nunca se guardan en caché. Una foto que no
  * existe y una que no se puede ver responden igual (404) para no revelar nada. Con el interruptor apagado: 404.
  */
@@ -90,6 +91,18 @@ router.post("/me/network/applications/:applicationId/photo", requireAuth, route(
   const p = ids(req, "applicationId"); if (!p) return void res.status(400).json({ error: "INVALID_ID" });
   const b = shareSchema.safeParse(req.body); if (!b.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   res.json({ status: await svc.setApplicationPhotoShare(req.auth!.userId, p[0], b.data.share) });
+}));
+
+// FOTO-219-A · Care: la cuidadora autoriza o revoca la foto en cada agencia (independiente de Network; nada por defecto).
+router.get("/me/care/photo-grants", requireAuth, route("profile-photo-care-grants", async (req, res) => {
+  res.json({ agencies: await svc.myCareGrants(req.auth!.userId) });
+}));
+
+// La agencia va en el cuerpo: las rutas de /me no llevan organización en la ruta (inventario de la 197).
+const grantSchema = z.object({ organizationId: uuid, grant: z.boolean() }).strict();
+router.post("/me/care/photo-grants", requireAuth, route("profile-photo-care-grant", async (req, res) => {
+  const b = grantSchema.safeParse(req.body); if (!b.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  res.json({ status: await svc.setCareGrant(req.auth!.userId, b.data.organizationId, b.data.grant) });
 }));
 
 router.get("/organizations/:organizationId/network/applications/:applicationId/photo", requireAuth, route("profile-photo-network-org", async (req, res) => {

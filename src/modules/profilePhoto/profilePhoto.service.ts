@@ -20,6 +20,7 @@ const STATUS: Record<string, number> = {
   PROFILE_PHOTO_NOT_FOUND: 404, PROFILE_PHOTO_KEY_INVALID: 400, PROFILE_PHOTO_RATE_LIMITED: 429,
   PROFILE_PHOTO_EMPTY: 400, PROFILE_PHOTO_TOO_LARGE: 413, PROFILE_PHOTO_UNSUPPORTED_TYPE: 415, PROFILE_PHOTO_UNREADABLE: 422,
   PROFILE_PHOTO_TOO_SMALL: 422, PROFILE_PHOTO_METADATA_NOT_REMOVED: 422, PROFILE_PHOTO_BUSY: 503,
+  PROFILE_PHOTO_CARE_RELATIONSHIP_REQUIRED: 404,
   // Network (las mismas reglas que el resto de rutas de la cuidadora y de la organización)
   NETWORK_NOT_AVAILABLE: 404, NETWORK_PROFILE_REQUIRED: 403, NETWORK_APPLICATION_NOT_FOUND: 404, NETWORK_APPLICATION_STATE: 409,
   NETWORK_FORBIDDEN: 403, PRODUCT_NOT_AVAILABLE: 403, NETWORK_ADMIN_REQUIRED: 403,
@@ -145,6 +146,24 @@ export function setApplicationPhotoShare(userId: string, applicationId: string, 
 export function mySharedApplications(userId: string) {
   return run(() => withUserContext(userId, async (trx) =>
     (await sql<{ application_id: string }>`SELECT * FROM public.app_network_cg_photo_shares()`.execute(trx)).rows.map((r) => r.application_id)));
+}
+
+// ------------------------------------------------------------------------------------------------ Care · cuidadora (FOTO-219-A)
+export interface CarePhotoGrant { organizationId: string; organizationName: string; granted: boolean; grantedAt: Date | null }
+
+/** Las agencias de Care donde trabaja ahora y si cada una puede ver la foto (sin autorizar por defecto). */
+export function myCareGrants(userId: string): Promise<CarePhotoGrant[]> {
+  return run(() => withUserContext(userId, async (trx) =>
+    (await sql<{ organization_id: string; organization_name: string; granted: boolean; granted_at: Date | null }>`
+      SELECT * FROM public.app_care_photo_grants_me()`.execute(trx)).rows.map((r) => ({
+      organizationId: r.organization_id, organizationName: r.organization_name, granted: r.granted, grantedAt: r.granted_at,
+    }))));
+}
+
+/** Autorizar (requiere foto y relación activa con una agencia de Care) o revocar (siempre). */
+export function setCareGrant(userId: string, organizationId: string, grant: boolean) {
+  return run(() => withUserContext(userId, async (trx) =>
+    (await sql<{ status: string }>`SELECT public.app_care_photo_grant_set(${organizationId}::uuid, ${grant}) AS status`.execute(trx)).rows[0].status));
 }
 
 // ------------------------------------------------------------------------------------------------ organizaciones

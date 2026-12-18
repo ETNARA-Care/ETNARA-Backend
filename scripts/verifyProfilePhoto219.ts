@@ -133,13 +133,19 @@ async function main() {
   const famA = await user("fama"); await member(famA, A, ["FAMILY"]);
   const adminB = await user("adminb"); await member(adminB, B, ["ORGANIZATION_ADMIN"]);
   const adminC = await user("adminc"); await member(adminC, C, ["ORGANIZATION_ADMIN"]);
+  // FOTO-219-A: segunda agencia de Care (solo Care) donde también trabaja Ana, para autorizar y revocar por agencia.
+  const D = await org(`Agencia Ficticia Delta ${tag}`);
+  const adminD = await user("admind"); await member(adminD, D, ["ORGANIZATION_ADMIN"]);
   const central = await user("central"); await q(`INSERT INTO platform_admins (user_id) VALUES ($1)`, [central.id]);
   const ana = await caregiver("ana", "Ana Ficticia"); await member(ana, A, ["WORKER"]); const anaInA = await workerIn(ana.worker, A);
+  await member(ana, D, ["WORKER"]); const anaInD = await workerIn(ana.worker, D);
   const bea = await caregiver("bea", "Bea Ficticia"); await member(bea, A, ["WORKER"]); await workerIn(bea.worker, A);
   const paz = await caregiver("paz", "Paz Ficticia"); await member(paz, P, ["ORGANIZATION_ADMIN", "WORKER"]); const pazInP = await workerIn(paz.worker, P);
   const zoe = await caregiver("zoe", "Zoe Ficticia");
-  const [tA, tSup, tFam, tB, tC, tCentral, tAna, tBea, tPaz, tZoe] = await Promise.all([adminA, supA, famA, adminB, adminC, central, ana, bea, paz, zoe].map((x) => login(x.email)));
-  check("D1. Inicios de sesión de prueba", [tA, tSup, tFam, tB, tC, tCentral, tAna, tBea, tPaz, tZoe].every(Boolean));
+  const [tA, tSup, tFam, tB, tC, tCentral, tAna, tBea, tPaz, tZoe, tD] = await Promise.all([adminA, supA, famA, adminB, adminC, central, ana, bea, paz, zoe, adminD].map((x) => login(x.email)));
+  check("D1. Inicios de sesión de prueba", [tA, tSup, tFam, tB, tC, tCentral, tAna, tBea, tPaz, tZoe, tD].every(Boolean));
+  const careGrants = async (t: string) => ((await call("GET", "/me/care/photo-grants", t)).body.agencies ?? []) as Json[];
+  const careGrant = (o: string, t: string, on: boolean) => call("POST", "/me/care/photo-grants", t, { organizationId: o, grant: on });
   await call("PUT", `/platform/organizations/${A}/products`, tCentral, { care: true, network: true, reason: "Agencia de prueba con Care y Network" });
   await call("PUT", `/platform/organizations/${B}/products`, tCentral, { care: true, network: true, reason: "Otra agencia de prueba con Network" });
   await call("PUT", `/platform/organizations/${C}/products`, tCentral, { care: false, network: true, reason: "Organización de prueba solo con Network" });
@@ -173,7 +179,7 @@ async function main() {
     && (await objects()).length === 0, { sw, off: off.map((r) => r.status), offApply: offApply.body, plain: plainApply.status });
 
   // --- F1 · permisos de la base ----------------------------------------------------------------------------------------
-  const tablePriv = (await q<{ t: string; ok: boolean }>(`SELECT t, has_table_privilege('app_runtime', 'public.' || t, 'SELECT,INSERT,UPDATE,DELETE') ok FROM unnest(ARRAY['caregiver_profile_photos','network_application_photo_shares','caregiver_profile_photo_events']) t`)).rows;
+  const tablePriv = (await q<{ t: string; ok: boolean }>(`SELECT t, has_table_privilege('app_runtime', 'public.' || t, 'SELECT,INSERT,UPDATE,DELETE') ok FROM unnest(ARRAY['caregiver_profile_photos','network_application_photo_shares','caregiver_profile_photo_events','care_profile_photo_grants']) t`)).rows;
   const fnPriv = async (sig: string) => (await q<{ ok: boolean }>(`SELECT has_function_privilege('app_runtime', $1, 'EXECUTE') ok`, [sig])).rows[0].ok;
   const internal = [await fnPriv("public.app_profile_photo_log(uuid,text,uuid,uuid)"), await fnPriv("public.app_profile_photo_require_enabled()")];
   const entry = [await fnPriv("public.app_profile_photo_me()"), await fnPriv("public.app_care_worker_profile_photo(uuid)"), await fnPriv("public.app_network_org_application_photo(uuid)")];
@@ -230,16 +236,28 @@ async function main() {
     up2.status === 200 && up2.body.version === 2 && keys2.length === 1 && keys2[0] !== keys1[0] && !mine2.bytes.equals(mine1.bytes), { up2: up2.body, keys2 });
   const anaPhoto = mine2.bytes;
 
-  // --- F7 · Care: solo administración y supervisión de la agencia donde trabaja -----------------------------------------
+  // --- F7 · Care (FOTO-219-A): nada autorizado por defecto; luego Ana autoriza a Brisa ---------------------------------
+  const grants0 = await careGrants(tAna);
+  const unauth = [await carePhoto(A, anaInA, tA), await carePhoto(A, anaInA, tSup), await carePhoto(D, anaInD, tD)];
+  check("F7a. Care: por defecto ninguna agencia está autorizada (Brisa y Delta aparecen desmarcadas) y ni administración ni supervisión ven la foto aunque Ana trabaje allí",
+    grants0.length === 2 && grants0.every((g) => g.granted === false) && unauth.every((r) => r.status === 404), { grants0, unauth: unauth.map((r) => r.status) });
+  const gA = await careGrant(A, tAna, true);
   const careA = await carePhoto(A, anaInA, tA), careSup = await carePhoto(A, anaInA, tSup), careBea = await carePhoto(A, anaInA, tBea);
   const careFam = await carePhoto(A, anaInA, tFam), careB = await carePhoto(A, anaInA, tB), careBown = await carePhoto(B, anaInA, tB);
   const careCentral = await carePhoto(A, anaInA, tCentral), noAuth = await carePhoto(A, anaInA, "");
-  check("F7. Care: administración y supervisión de Brisa ven la MISMA foto de Ana; una compañera (cuidadora), una familia, otra agencia (con la ruta de Brisa o la suya), Central y sin sesión no",
-    careA.status === 200 && careA.bytes.equals(anaPhoto) && careSup.status === 200 && careSup.bytes.equals(anaPhoto)
-    && careBea.status === 403 && careFam.status === 403 && careB.status === 403 && careBown.status === 404 && careCentral.status === 403 && noAuth.status === 401,
+  check("F7. Care: tras autorizar a Brisa, su administración y supervisión ven la MISMA foto de Ana (Delta sigue sin verla); una compañera (cuidadora), una familia, otra agencia (con la ruta de Brisa o la suya), Central y sin sesión no",
+    gA.body.status === "GRANTED" && careA.status === 200 && careA.bytes.equals(anaPhoto) && careSup.status === 200 && careSup.bytes.equals(anaPhoto)
+    && (await carePhoto(D, anaInD, tD)).status === 404 && careBea.status === 403 && careFam.status === 403 && careB.status === 403 && careBown.status === 404 && careCentral.status === 403 && noAuth.status === 401,
     [careA, careSup, careBea, careFam, careB, careBown, careCentral, noAuth].map((r) => r.status));
 
-  // --- F8 · Network: desmarcado por defecto, compartir, revocar ---------------------------------------------------------
+  const gD = await careGrant(D, tAna, true); const dOn = await carePhoto(D, anaInD, tD);
+  const rD = await careGrant(D, tAna, false); const dOff = await carePhoto(D, anaInD, tD), aStill = await carePhoto(A, anaInA, tA);
+  const gC = await careGrant(C, tAna, true), gZ = await careGrant(A, tZoe, true);
+  check("F7b. Por agencia: autorizar Delta se la muestra; revocar Delta deja de mostrársela al momento sin afectar a Brisa; no se puede autorizar una agencia donde no trabaja (ni sin Care) ni a alguien ajeno",
+    gD.body.status === "GRANTED" && dOn.status === 200 && rD.body.status === "REVOKED" && dOff.status === 404 && aStill.status === 200 && gC.status === 404 && gZ.status === 404,
+    { gD: gD.body, dOn: dOn.status, rD: rD.body, dOff: dOff.status, aStill: aStill.status, gC: gC.body, gZ: gZ.body });
+
+  // --- F8 · Network: desmarcado por defecto, compartir, revocar (con Care autorizado: son independientes) --------------
   const app1 = (await applyTo(offersA[0], tAna)).body.id as string;
   const n1 = await orgPhoto(A, app1, tA);
   const s1 = await share(app1, tAna, true);
@@ -247,7 +265,7 @@ async function main() {
   const shares1 = (await call("GET", "/me/network/photo-shares", tAna)).body.applicationIds as string[];
   const s2 = await share(app1, tAna, false);
   const n3 = await orgPhoto(A, app1, tA);
-  check("F8. Network: al solicitar sin marcar nada la agencia NO ve la foto; al compartir la ve (la misma); otra agencia, una cuidadora y supervisión (no es administración de Network) no; al revocar deja de verla al momento",
+  check("F8. Network es independiente de Care: con Care autorizado para Brisa, al solicitar sin marcar nada Brisa NO ve la foto en la solicitud; al compartir la ve (la misma); otra agencia, una cuidadora y supervisión (no es administración de Network) no; al revocar deja de verla al momento",
     n1.status === 404 && s1.body.status === "SHARED" && n2.status === 200 && n2.bytes.equals(anaPhoto) && n2b.status === 404 && n2bea.status === 403 && n2sup.status === 403
     && dump(shares1) === dump([app1]) && s2.body.status === "REVOKED" && n3.status === 404,
     { n1: n1.status, s1: s1.body, n2: n2.status, n2b: n2b.status, n2bea: n2bea.status, n2sup: n2sup.status, shares1, s2: s2.body, n3: n3.status });
@@ -281,6 +299,8 @@ async function main() {
   // --- F12 · Paz: independiente y empleada, una sola identidad y permisos separados -----------------------------------
   const pazUp = await call("POST", "/me/profile-photo", tPaz, await png(1000, 700, 90), "image/png");
   const pazPhoto = (await call("GET", "/me/profile-photo", tPaz)).bytes;
+  const pazOwn0 = await carePhoto(P, pazInP, tPaz);
+  await careGrant(P, tPaz, true);
   const pazOwn = await carePhoto(P, pazInP, tPaz);
   const pazSeesAna = await carePhoto(P, anaInA, tPaz);
   const pazNet = await orgPhoto(P, app1, tPaz);
@@ -291,17 +311,21 @@ async function main() {
   const hire = await call("POST", `/organizations/${A}/network/applications/${appP}/hire`, tA, {});
   const nP2 = await orgPhoto(A, appP, tA);
   const pazInA = (await q<{ id: string }>(`SELECT id FROM organization_worker_memberships WHERE worker_id = $1 AND organization_id = $2`, [paz.worker, A])).rows[0]?.id;
+  const careP0 = pazInA ? await carePhoto(A, pazInA, tA) : { status: 0, bytes: Buffer.alloc(0) };
+  const pazGrants = await careGrants(tPaz);
+  await careGrant(A, tPaz, true);
   const careP = pazInA ? await carePhoto(A, pazInA, tA) : { status: 0, bytes: Buffer.alloc(0) };
   const pazWorkerSeesAna = await carePhoto(A, anaInA, tPaz);
   const pazOwnAfter = await carePhoto(P, pazInP, tPaz);
   const ident = (await q<Json>(`SELECT (SELECT count(*) FROM users WHERE id = $1)::int u, (SELECT count(*) FROM workers WHERE user_id = $1)::int w,
       (SELECT count(*) FROM caregiver_profile_photos p JOIN workers w ON w.id = p.worker_id WHERE w.user_id = $1)::int f`, [paz.id])).rows[0];
-  check("F12. Paz sube su foto; en su práctica la ve como administradora (es ella) pero no ve la de Ana ni usa Network; la agencia la ve en su solicitud",
-    pazUp.status === 200 && pazOwn.status === 200 && pazOwn.bytes.equals(pazPhoto) && pazSeesAna.status === 404 && pazNet.status === 403 && nP1.status === 200 && nP1.bytes.equals(pazPhoto),
+  check("F12. Paz sube su foto; en su práctica no se muestra hasta que la autoriza para su práctica; no ve la de Ana ni usa Network; la agencia la ve en su solicitud",
+    pazUp.status === 200 && pazOwn0.status === 404 && pazOwn.status === 200 && pazOwn.bytes.equals(pazPhoto) && pazSeesAna.status === 404 && pazNet.status === 403 && nP1.status === 200 && nP1.bytes.equals(pazPhoto),
     { pazUp: pazUp.status, pazOwn: pazOwn.status, pazSeesAna: pazSeesAna.status, pazNet: pazNet.body, nP1: nP1.status });
-  check("F13. Contratada: la solicitud ya no da acceso por Network, pero administración de Brisa la ve por Care (trabaja allí), la misma foto; Paz en Brisa es cuidadora y no ve la de Ana; su práctica sigue igual; 1 usuario, 1 ficha y 1 foto",
-    hire.status === 200 && nP2.status === 404 && careP.status === 200 && careP.bytes.equals(pazPhoto) && pazWorkerSeesAna.status === 403 && pazOwnAfter.status === 200
-    && ident.u === 1 && ident.w === 1 && ident.f === 1, { hire: hire.body, nP2: nP2.status, careP: careP.status, pazWorkerSeesAna: pazWorkerSeesAna.status, ident });
+  check("F13. Contratada: la contratación NO concede la foto en Care (compartida en Network o no); Brisa aparece desmarcada y solo tras autorizarla la ve, la misma foto; Paz en Brisa es cuidadora y no ve la de Ana; su práctica sigue igual; 1 usuario, 1 ficha y 1 foto",
+    hire.status === 200 && nP2.status === 404 && careP0.status === 404
+    && pazGrants.some((g) => g.organizationId === A && g.granted === false) && careP.status === 200 && careP.bytes.equals(pazPhoto) && pazWorkerSeesAna.status === 403 && pazOwnAfter.status === 200
+    && ident.u === 1 && ident.w === 1 && ident.f === 1, { hire: hire.body, nP2: nP2.status, careP0: careP0.status, pazGrants, careP: careP.status, pazWorkerSeesAna: pazWorkerSeesAna.status, ident });
 
   // --- F14 · eliminar: revoca todo y borra el archivo; una foto nueva no reabre autorizaciones ----------------------------
   const appB = (await applyTo(offerB, tAna, { sharePhoto: true })).body.id as string;
@@ -315,10 +339,13 @@ async function main() {
   await call("POST", "/me/profile-photo", tAna, await png(800, 800, 30), "image/png");
   const afterNew = [await orgPhoto(B, appB, tB), await orgPhoto(C, appC, tC)];
   const careNew = await carePhoto(A, anaInA, tA);
-  check("F14. Eliminar: 204; ninguna agencia (Network ni Care) la ve, el archivo desaparece del almacenamiento y todas las autorizaciones quedan revocadas; una foto nueva NO reabre las solicitudes (Care sí la ve)",
+  const openCare = (await q<{ n: number }>(`SELECT count(*)::int n FROM care_profile_photo_grants WHERE worker_id = $1 AND revoked_at IS NULL`, [ana.worker])).rows[0].n;
+  await careGrant(A, tAna, true);
+  const careRegrant = await carePhoto(A, anaInA, tA);
+  check("F14. Eliminar: 204; ninguna agencia (Network ni Care) la ve, el archivo desaparece del almacenamiento y todas las autorizaciones quedan revocadas; una foto nueva NO reabre ni las solicitudes ni las agencias de Care (hay que volver a autorizar)",
     nB1.status === 200 && keysBefore.length === 1 && del.status === 204 && after.every((r) => r.status === 404) && keysAfter.length === 0 && openShares === 0
-    && del2.status === 404 && afterNew.every((r) => r.status === 404) && careNew.status === 200,
-    { nB1: nB1.status, del: del.status, after: after.map((r) => r.status), keysAfter, openShares, del2: del2.status, afterNew: afterNew.map((r) => r.status), careNew: careNew.status });
+    && del2.status === 404 && afterNew.every((r) => r.status === 404) && careNew.status === 404 && openCare === 0 && careRegrant.status === 200,
+    { nB1: nB1.status, del: del.status, after: after.map((r) => r.status), keysAfter, openShares, del2: del2.status, afterNew: afterNew.map((r) => r.status), careNew: careNew.status, openCare, careRegrant: careRegrant.status });
 
   // --- F15 · sin foto no se puede compartir; la solicitud no se envía a medias ------------------------------------------
   const zoeApps0 = Number((await q<{ n: string }>(`SELECT count(*) n FROM network_applications WHERE worker_id = $1`, [zoe.worker])).rows[0].n);
@@ -343,12 +370,12 @@ async function main() {
 
   // --- F18 · sin directorio y sin uso en otras decisiones --------------------------------------------------------------
   const users219 = (await q<{ p: string }>(`SELECT DISTINCT proname p FROM pg_proc WHERE pronamespace = 'public'::regnamespace
-      AND prosrc ~ 'caregiver_profile_photos|network_application_photo_shares' ORDER BY 1`)).rows.map((r) => r.p);
-  const expected = ["app_care_worker_profile_photo", "app_network_cg_photo_share", "app_network_cg_photo_shares", "app_network_org_application_photo",
-    "app_profile_photo_delete", "app_profile_photo_me", "app_profile_photo_set"];
+      AND prosrc ~ 'caregiver_profile_photos|network_application_photo_shares|care_profile_photo_grants' ORDER BY 1`)).rows.map((r) => r.p);
+  const expected = ["app_care_photo_grant_set", "app_care_photo_grants_me", "app_care_photo_revoke_on_work_end", "app_care_worker_profile_photo",
+    "app_network_cg_photo_share", "app_network_cg_photo_shares", "app_network_org_application_photo", "app_profile_photo_delete", "app_profile_photo_me", "app_profile_photo_set"];
   const listing = [await call("GET", `/organizations/${A}/workers/profile-photos`, tA), await call("GET", `/organizations/${A}/network/photos`, tA), await call("GET", "/platform/profile-photos", tCentral)];
   const offersNoPhoto = (await call("GET", "/me/network/offers", tZoe)).body.items as Json[];
-  check("F18. Sin directorio: solo las 7 funciones de la 219 leen las fotos (ninguna de SmartMatch, elegibilidad, ofertas ni listados) y no hay rutas de listado; sin foto se ven las mismas ofertas",
+  check("F18. Sin directorio: solo las 10 funciones de la 219 leen las fotos y sus autorizaciones (ninguna de SmartMatch, elegibilidad, ofertas ni listados) y no hay rutas de listado; sin foto se ven las mismas ofertas",
     dump(users219) === dump(expected) && listing.every((r) => r.status === 404 || r.status === 400 || r.status === 403) && offersNoPhoto.length === 7,
     { users219, listing: listing.map((r) => r.status), offers: offersNoPhoto.length });
 
@@ -368,8 +395,9 @@ async function main() {
   await setSwitch("CAREGIVER_PROFILE_PHOTO", false);
   const afterOff = [await orgPhoto(A, appP2, tA), await carePhoto(A, pazInA!, tA), await call("GET", "/me/profile-photo", tPaz)];
   const revokeOff = await call("POST", `/me/network/applications/${appP2}/withdraw`, tPaz, {});
-  check("F20. Apagar el interruptor corta al momento el acceso ya autorizado (Network y Care) y la propia vista; Network sigue funcionando (retirar responde 200)",
-    beforeOff.status === 200 && afterOff.every((r) => r.status === 404) && revokeOff.status === 200, { beforeOff: beforeOff.status, afterOff: afterOff.map((r) => r.status), revokeOff: revokeOff.status });
+  const careRevokeOff = await careGrant(A, tPaz, false);
+  check("F20. Apagar el interruptor corta al momento el acceso ya autorizado (Network y Care) y la propia vista; Network sigue funcionando y revocar Care también funciona apagado",
+    beforeOff.status === 200 && afterOff.every((r) => r.status === 404) && revokeOff.status === 200 && careRevokeOff.status === 200 && careRevokeOff.body.status === "REVOKED", { beforeOff: beforeOff.status, afterOff: afterOff.map((r) => r.status), revokeOff: revokeOff.status });
 
   // --- F21 · revisión independiente (hallazgo 1): compartir y eliminar a la vez no deja una autorización huérfana -------
   await setSwitch("CAREGIVER_PROFILE_PHOTO", true);
@@ -430,10 +458,37 @@ async function main() {
   // --- F25 · (hallazgo 6) las vistas se registran como mucho una vez por hora por persona y foto ------------------------
   const appF = (await applyTo(offerB, tFe)).body.id as string; void appF;
   await call("POST", "/me/profile-photo", tPaz, await png(600, 600, 77), "image/png");
+  await careGrant(A, tPaz, true);
   const viewsBefore = (await q<{ n: number }>(`SELECT count(*)::int n FROM caregiver_profile_photo_events WHERE worker_id = $1 AND event = 'VIEWED_CARE' AND actor_user_id = $2`, [paz.worker, supA.id])).rows[0].n;
   for (let i = 0; i < 4; i++) await carePhoto(A, pazInA!, tSup);
   const viewsAfter = (await q<{ n: number }>(`SELECT count(*)::int n FROM caregiver_profile_photo_events WHERE worker_id = $1 AND event = 'VIEWED_CARE' AND actor_user_id = $2`, [paz.worker, supA.id])).rows[0].n;
   check("F25. Cuatro vistas seguidas de la misma supervisora dejan un solo registro de vista", viewsBefore === 0 && viewsAfter === 1, { viewsBefore, viewsAfter });
+
+  // --- F26 · FOTO-219-A: terminar la relación laboral revoca la autorización; reactivarla no la devuelve ---------------
+  // (En F16 se alteró a propósito el archivo de Ana: sube una foto limpia; cambiarla conserva las autorizaciones.)
+  await call("POST", "/me/profile-photo", tAna, await png(640, 640, 180), "image/png");
+  await careGrant(D, tAna, true);
+  const dBefore = await carePhoto(D, anaInD, tD);
+  await q(`UPDATE organization_worker_memberships SET status = 'inactive', ended_at = now() WHERE id = $1`, [anaInD]);
+  const dEnded = await carePhoto(D, anaInD, tD);
+  const endRow = (await q<{ reason: string }>(`SELECT revoke_reason reason FROM care_profile_photo_grants WHERE worker_id = $1 AND organization_id = $2 ORDER BY granted_at DESC LIMIT 1`, [ana.worker, D])).rows[0];
+  const listEnded = (await careGrants(tAna)).map((g) => g.organizationId);
+  await q(`UPDATE organization_worker_memberships SET status = 'active', ended_at = NULL WHERE id = $1`, [anaInD]);
+  const dRehired = await carePhoto(D, anaInD, tD);
+  const listRehired = (await careGrants(tAna)).find((g) => g.organizationId === D);
+  const aUnaffected = await carePhoto(A, anaInA, tA);
+  check("F26. Terminar la relación con Delta revoca su autorización al momento (motivo WORK_RELATIONSHIP_ENDED) y Delta sale de la lista; al reactivarla vuelve desmarcada y sin acceso; Brisa no se ve afectada",
+    dBefore.status === 200 && dEnded.status === 404 && endRow?.reason === "WORK_RELATIONSHIP_ENDED" && !listEnded.includes(D)
+    && dRehired.status === 404 && listRehired?.granted === false && aUnaffected.status === 200,
+    { dBefore: dBefore.status, dEnded: dEnded.status, endRow, listEnded, dRehired: dRehired.status, listRehired, aUnaffected: aUnaffected.status });
+
+  // --- F27 · FOTO-219-A: identidad única y sin efecto en SmartMatch ni elegibilidad -------------------------------------
+  const identAna = (await q<Json>(`SELECT (SELECT count(*) FROM workers WHERE user_id = $1)::int w, (SELECT count(*) FROM caregiver_profile_photos p JOIN workers w ON w.id = p.worker_id WHERE w.user_id = $1)::int f,
+      (SELECT count(DISTINCT organization_id) FROM care_profile_photo_grants g JOIN workers w ON w.id = g.worker_id WHERE w.user_id = $1)::int agencias`, [ana.id])).rows[0];
+  const smartFns = (await q<{ p: string }>(`SELECT proname p FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+      AND (proname ~* 'smartmatch|eligib|match_score|ranking') AND prosrc ~ 'profile_photo|photo_shares|photo_grants'`)).rows.map((r) => r.p);
+  check("F27. Ana: 1 ficha y 1 foto para todas sus agencias (una autorización por agencia, sin duplicar identidad); ninguna función de SmartMatch ni de elegibilidad lee la foto ni sus autorizaciones",
+    identAna.w === 1 && identAna.f === 1 && identAna.agencias >= 2 && smartFns.length === 0, { identAna, smartFns });
 
   check("Z1. Ningún 500", errors500.length === 0, errors500.slice(0, 10));
   server.close(); await pool.end(); await rt.end(); await db.end();
