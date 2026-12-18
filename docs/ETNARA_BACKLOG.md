@@ -23,8 +23,8 @@
 - Discrepancia documental, sin corregir porque el commit está congelado: `docs/network/N5E_INTEGRACION.md` §4 dice que `scripts/verifyNetworkJobStatusN5E.ts` da 7/7, pero el verificador tiene 8 comprobaciones (J1, J2, J3, J4a, J4b, J5, J6, Z1) y da 8/8. Corregir en el próximo cambio autorizado sobre la rama de integración.
 
 ### FOTO-219-PENDIENTES — Foto de perfil profesional: pendientes registrados (Rafa, 18-dic-2026, 07:27 AST)
-- Contexto: borradores backend #365 `48f20df` y frontend #357 `b17db0d`; migración 219 en reserva. Interruptor `CAREGIVER_PROFILE_PHOTO` apagado.
-- **FOTO-219-A · Autorización independiente en Care (requisito de Rafa).** Tras la contratación, la foto se mostrará en Care solo si la cuidadora lo autoriza para esa agencia. Esa autorización es independiente del consentimiento de Network. Hoy, la administración y la supervisión de Care la ven sin esa autorización. Pendiente de diseño y de autorización antes de programarlo.
+- Contexto: borradores backend #365 (`10df2aa`) y frontend #357 (`380ab32`); migración 219 en reserva (#367, coordinación #368). Interruptor `CAREGIVER_PROFILE_PHOTO` apagado.
+- **FOTO-219-A · Autorización independiente en Care. Programado el 18-dic-2026** (autorizado por Rafa a las 07:35), en backend #365 `10df2aa` y frontend #357 `380ab32`, con la CI oficial en verde. La cuidadora autoriza y revoca su foto por agencia de Care, desmarcado por defecto e independiente de Network. La contratación no concede nada. Terminar la relación revoca la autorización y reactivarla no la devuelve. Dentro de la misma 219, sin número nuevo. Revisión independiente: M1, M2 y L1–L5 corregidos. No está desplegado en I1.
 - **FOTO-219-B · Limpieza periódica de archivos huérfanos.** Pueden quedar archivos en el prefijo `profile-photos/` sin fila en `caregiver_profile_photos` en estos casos:
   - un fallo al borrar después de confirmar;
   - una caída entre la subida y el registro;
