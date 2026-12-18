@@ -17,9 +17,10 @@
   - Interruptor `CAREGIVER_PROFILE_PHOTO` sembrado apagado. Ese interruptor amplía la restricción de códigos que escribieron 191, 193 y 194: la revisión final debe confirmar que ninguna migración intermedia añadió otro código.
   - Reversión `ops/219_caregiver_profile_photo.rollback.sql`.
   - Depende de 198 (Network). Es independiente de 212–218; sus verificadores revierten la 219 antes que la 218.
-- SHA finales registrados:
-  - backend #365 `48f20df`: CI oficial en verde (`validate-backend`, `validate-backend-pg18`, `tenant-isolation`, `migration-prefix-gate`);
-  - frontend #357 `b17db0d`: `validate-frontend` en verde.
+- SHA finales registrados (actualizados el 18-dic con FOTO-219-A):
+  - backend #365 `10df2aa`: CI oficial en verde (`validate-backend`, `validate-backend-pg18`, `tenant-isolation`, `migration-prefix-gate`);
+  - frontend #357 `380ab32`: `validate-frontend` en verde.
+  - Antes: `48f20df` y `b17db0d`. FOTO-219-A añadió a la misma 219 la autorización por agencia de Care, incluido un disparador aditivo sobre `organization_worker_memberships`.
 - Coordinación con la Auditoría Maestra: Issue aparte. La reserva queda pendiente de su confirmación escrita; esta entrada no la emite en su nombre.
 - Solo documentación: esta entrada no autoriza fusionar ni desplegar nada.
 
