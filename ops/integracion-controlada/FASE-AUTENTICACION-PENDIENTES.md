@@ -39,6 +39,31 @@ que no use nadie más durante la prueba, y **autorización para cambiar su contr
 | R8 | Buzón de dominio corporativo | Propietario | Recibido, o registrado como limitación si no hay cuenta demo de ese tipo (no se crean cuentas) |
 | R9 | Revisión de registros (Claude, solo lectura) | Claude | Ningún 5xx. Ninguna dirección, token, enlace, contraseña ni UUID. Un código de motivo por cada rechazo |
 
+### Estado al 17-dic (ejecución de DUET con cuenta demo de Gmail, autorizada a las 20:11 AST)
+
+Contraste de Claude con los registros de Railway (solo lectura, `railql-query`; horas UTC del 18-dic, AST = UTC−4).
+Sin direcciones, tokens, enlaces ni identificadores en esta tabla.
+
+| # | Registro (UTC) | Resultado |
+|---|---|---|
+| R1 | 00:27:44 `Password reset skipped` `ACCOUNT_NOT_FOUND` | ✓ |
+| R2 | 00:28:04 y 00:29:04 dos solicitudes aceptadas; 00:31:46 `TOKEN_SUPERSEDED` | ✓ |
+| R3 | 00:33:37 `TOKEN_UNKNOWN` | ✓ |
+| R6 | 01:03:26 `TOKEN_EXPIRED` (con el segundo enlace ya caducado, no con un tercer enlace aparte) | ✓ |
+| — | 01:04:16 nueva solicitud aceptada; inicios de sesión 200 a las 00:27:08 y 00:38:26; cierres a las 00:37 y 01:06 | sin 5xx |
+
+**Aprobadas y no se repiten:** R1, R2, R3, R6.
+
+**Pendientes (REC-PASO2-1 sigue abierto solo por ellas):**
+- **R4** — no hay `PASSWORD_FORMAT` en el servidor. La contraseña corta probablemente se rechazó en la pantalla, así que
+  no hay evidencia del servidor. Hace falta un envío que llegue al backend, o aceptar el rechazo en pantalla como
+  evidencia (decisión de GPT/Rafa).
+- **R5** — no aparecen `Password reset completed` ni `TOKEN_ALREADY_USED`. Falta el restablecimiento completo con
+  sesión abierta en un segundo dispositivo.
+- **R7** — capturas del panel de Resend (dominio y envíos del día).
+- **R8** — buzón de dominio corporativo, o registrarlo como limitación.
+- **R9** — se completa con la revisión de registros de R4/R5.
+
 **Cierre:** REC-PASO2-1 se cierra con R1–R9 en verde. Es la **condición 5**, obligatoria antes de las passkeys
 obligatorias y del lanzamiento comercial.
 
