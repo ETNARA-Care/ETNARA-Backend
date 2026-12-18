@@ -10,7 +10,10 @@
 --   3. Network: la cuidadora decide en CADA solicitud si comparte su foto (desmarcado por defecto) y puede revocarlo. La
 --      organización la ve solo con la solicitud activa (enviada, preseleccionada, seleccionada o aceptada) y la autorización
 --      vigente. Eliminar la foto revoca todas las autorizaciones; cambiarla mantiene las vigentes con la foto nueva.
---   4. Care: solo administración y supervisión de las agencias donde la persona trabaja (membresía de trabajadora activa).
+--   4. Care (FOTO-219-A, Rafa 18-dic-2026 07:35): la cuidadora autoriza y revoca la foto en CADA agencia de Care,
+--      independiente de Network y desmarcado por defecto. La contratación no concede nada. Solo administración y
+--      supervisión de esa agencia, con la relación laboral activa; terminar la relación revoca la autorización y una
+--      reactivación posterior no la devuelve. Eliminar la foto revoca todas las autorizaciones (Care y Network).
 --   5. Familias, Central y cualquier otra persona: sin acceso en esta fase. La foto no participa en SmartMatch, elegibilidad,
 --      ofertas ni ninguna decisión: ninguna función existente la lee. Sin reconocimiento facial ni análisis de la imagen.
 --   6. Registro inalterable de subidas, cambios, eliminaciones, autorizaciones, revocaciones y vistas (sin el archivo).
@@ -62,11 +65,29 @@ CREATE TABLE IF NOT EXISTS public.caregiver_profile_photo_events (
   organization_id uuid NULL,
   application_id  uuid NULL,
   event           text NOT NULL CHECK (event IN ('UPLOADED', 'REPLACED', 'DELETED', 'SHARED', 'SHARE_REVOKED',
-                                                 'VIEWED_NETWORK', 'VIEWED_CARE')),
+                                                 'VIEWED_NETWORK', 'VIEWED_CARE', 'CARE_GRANTED', 'CARE_REVOKED')),
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS caregiver_profile_photo_events_worker_idx ON public.caregiver_profile_photo_events (worker_id, created_at);
 ALTER TABLE public.caregiver_profile_photo_events ENABLE ROW LEVEL SECURITY;
+
+-- FOTO-219-A · Autorización por agencia de Care (como las autorizaciones de Wallet de la 192): una fila por concesión,
+-- con su revocación; nunca se reactiva una fila revocada (una nueva concesión es una fila nueva).
+CREATE TABLE IF NOT EXISTS public.care_profile_photo_grants (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  worker_id          uuid NOT NULL REFERENCES public.workers(id) ON DELETE CASCADE,
+  organization_id    uuid NOT NULL REFERENCES public.organizations(id) ON DELETE CASCADE,
+  granted_by_user_id uuid NOT NULL,
+  granted_at         timestamptz NOT NULL DEFAULT now(),
+  revoked_at         timestamptz NULL,
+  revoked_by_user_id uuid NULL,
+  revoke_reason      text NULL CHECK (revoke_reason IN ('CAREGIVER', 'PHOTO_DELETED', 'WORK_RELATIONSHIP_ENDED')),
+  CONSTRAINT care_profile_photo_grants_revocation_shape CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL)),
+  CHECK (revoked_at IS NULL OR revoked_at >= granted_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS care_profile_photo_grants_one_active
+  ON public.care_profile_photo_grants (worker_id, organization_id) WHERE revoked_at IS NULL;
+ALTER TABLE public.care_profile_photo_grants ENABLE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION public.app_profile_photo_events_append_only()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -80,11 +101,11 @@ CREATE TRIGGER caregiver_profile_photo_events_append_only
 
 -- app_runtime no toca las tablas: todo pasa por las funciones de abajo.
 REVOKE ALL ON public.caregiver_profile_photos, public.network_application_photo_shares,
-              public.caregiver_profile_photo_events FROM PUBLIC;
+              public.caregiver_profile_photo_events, public.care_profile_photo_grants FROM PUBLIC;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime') THEN
     EXECUTE 'REVOKE ALL ON public.caregiver_profile_photos, public.network_application_photo_shares, '
-            'public.caregiver_profile_photo_events FROM app_runtime';
+            'public.caregiver_profile_photo_events, public.care_profile_photo_grants FROM app_runtime';
     EXECUTE 'REVOKE ALL ON SEQUENCE public.caregiver_profile_photo_events_id_seq FROM app_runtime';
   END IF;
 END $$;
@@ -217,6 +238,9 @@ BEGIN
   DELETE FROM public.caregiver_profile_photos WHERE worker_id = v_worker RETURNING object_key INTO v_key;
   IF v_key IS NULL THEN RAISE EXCEPTION 'PROFILE_PHOTO_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
   UPDATE public.network_application_photo_shares SET revoked_at = now() WHERE worker_id = v_worker AND revoked_at IS NULL;
+  UPDATE public.care_profile_photo_grants
+     SET revoked_at = now(), revoked_by_user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid, revoke_reason = 'PHOTO_DELETED'
+   WHERE worker_id = v_worker AND revoked_at IS NULL;
   PERFORM public.app_profile_photo_log(v_worker, 'DELETED', NULL, NULL);
   RETURN v_key;
 END $$;
@@ -316,11 +340,97 @@ BEGIN
   SELECT owm.worker_id INTO v_worker FROM public.organization_worker_memberships owm
    WHERE owm.id = p_membership AND owm.organization_id = v_org AND owm.status = 'active';
   IF v_worker IS NULL THEN RETURN; END IF;
+  -- FOTO-219-A: solo si la cuidadora autorizó a ESTA agencia (la contratación no concede nada).
+  IF NOT EXISTS (SELECT 1 FROM public.care_profile_photo_grants g
+                  WHERE g.worker_id = v_worker AND g.organization_id = v_org AND g.revoked_at IS NULL) THEN
+    RETURN;
+  END IF;
   RETURN QUERY SELECT p.object_key, p.sha256, p.version FROM public.caregiver_profile_photos p
     JOIN public.workers w ON w.id = p.worker_id JOIN public.users u ON u.id = w.user_id AND u.status = 'active'
    WHERE p.worker_id = v_worker;
   IF FOUND THEN PERFORM public.app_profile_photo_log_view(v_worker, 'VIEWED_CARE', v_org, NULL); END IF;
 END $$;
+
+-- FOTO-219-A · Care · cuidadora: las agencias de Care donde trabaja ahora y si cada una puede ver su foto.
+CREATE OR REPLACE FUNCTION public.app_care_photo_grants_me()
+RETURNS TABLE (organization_id uuid, organization_name text, granted boolean, granted_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+-- Sin exigir el interruptor (revisión independiente L2): la persona siempre puede ver y revocar lo que autorizó.
+DECLARE v_worker uuid := public.app_profile_photo_self_worker_any();
+BEGIN
+  RETURN QUERY
+    SELECT o.id, o.name::text, g.id IS NOT NULL, g.granted_at
+      FROM public.organization_worker_memberships owm
+      JOIN public.organizations o ON o.id = owm.organization_id
+      LEFT JOIN public.care_profile_photo_grants g
+        ON g.worker_id = owm.worker_id AND g.organization_id = owm.organization_id AND g.revoked_at IS NULL
+     -- Agencias con Care, y también cualquiera con una autorización abierta aunque haya perdido Care (revisión M2):
+     -- así la persona la sigue viendo y puede revocarla.
+     WHERE owm.worker_id = v_worker AND owm.status = 'active' AND (public.app_org_has_product(o.id, 'CARE') OR g.id IS NOT NULL)
+     ORDER BY o.name;
+END $$;
+
+-- FOTO-219-A · Care · cuidadora: autorizar (con foto, relación activa y Care) o revocar (siempre, idempotente; también
+-- con la función apagada). Mismo candado que subir, eliminar y compartir en Network.
+CREATE OR REPLACE FUNCTION public.app_care_photo_grant_set(p_org uuid, p_grant boolean)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+  v_uid uuid := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
+  v_worker uuid;
+BEGIN
+  IF p_grant THEN v_worker := public.app_profile_photo_self_worker(); ELSE v_worker := public.app_profile_photo_self_worker_any(); END IF;
+  PERFORM 1 FROM public.workers WHERE id = v_worker FOR UPDATE;
+  IF p_grant THEN
+    -- FOR SHARE sobre la relación laboral (revisión M1): una terminación simultánea espera a que esta autorización se
+    -- confirme (y su disparador la revoca), o esta autorización espera a la terminación y entonces falla.
+    PERFORM 1 FROM public.organization_worker_memberships owm
+      WHERE owm.worker_id = v_worker AND owm.organization_id = p_org AND owm.status = 'active' FOR SHARE;
+    IF NOT FOUND OR NOT public.app_org_has_product(p_org, 'CARE') THEN
+      RAISE EXCEPTION 'PROFILE_PHOTO_CARE_RELATIONSHIP_REQUIRED' USING ERRCODE = 'P0002';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.caregiver_profile_photos WHERE worker_id = v_worker) THEN
+      RAISE EXCEPTION 'PROFILE_PHOTO_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.care_profile_photo_grants
+                    WHERE worker_id = v_worker AND organization_id = p_org AND revoked_at IS NULL) THEN
+      INSERT INTO public.care_profile_photo_grants (worker_id, organization_id, granted_by_user_id) VALUES (v_worker, p_org, v_uid);
+      PERFORM public.app_profile_photo_log(v_worker, 'CARE_GRANTED', p_org, NULL);
+    END IF;
+    RETURN 'GRANTED';
+  END IF;
+  UPDATE public.care_profile_photo_grants SET revoked_at = now(), revoked_by_user_id = v_uid, revoke_reason = 'CAREGIVER'
+   WHERE worker_id = v_worker AND organization_id = p_org AND revoked_at IS NULL;
+  IF FOUND THEN PERFORM public.app_profile_photo_log(v_worker, 'CARE_REVOKED', p_org, NULL); END IF;
+  RETURN 'REVOKED';
+END $$;
+
+-- FOTO-219-A · Terminar la relación laboral (dejar de estar activa o borrarse) revoca la autorización de esa agencia.
+-- Una reactivación posterior no la devuelve: la cuidadora tiene que volver a autorizar (igual que Wallet en la 192).
+CREATE OR REPLACE FUNCTION public.app_care_photo_revoke_on_work_end()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    -- Termina la relación de la pareja ANTERIOR si deja de estar activa o si la fila pasa a otra persona u organización
+    -- (revisión L1). Si antes ya no estaba activa, sus autorizaciones se revocaron entonces.
+    IF OLD.status IS DISTINCT FROM 'active' THEN RETURN NULL; END IF;
+    IF NEW.status = 'active' AND NEW.worker_id = OLD.worker_id AND NEW.organization_id = OLD.organization_id THEN RETURN NULL; END IF;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.organization_worker_memberships m
+              WHERE m.worker_id = OLD.worker_id AND m.organization_id = OLD.organization_id AND m.status = 'active') THEN
+    RETURN NULL;
+  END IF;
+  UPDATE public.care_profile_photo_grants SET revoked_at = now(), revoke_reason = 'WORK_RELATIONSHIP_ENDED'
+   WHERE worker_id = OLD.worker_id AND organization_id = OLD.organization_id AND revoked_at IS NULL;
+  IF FOUND THEN
+    INSERT INTO public.caregiver_profile_photo_events (worker_id, actor_user_id, organization_id, event)
+    VALUES (OLD.worker_id, NULLIF(current_setting('app.current_user_id', true), '')::uuid, OLD.organization_id, 'CARE_REVOKED');
+  END IF;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS organization_worker_memberships_revoke_profile_photo ON public.organization_worker_memberships;
+CREATE TRIGGER organization_worker_memberships_revoke_profile_photo
+  AFTER UPDATE OF status, worker_id, organization_id OR DELETE ON public.organization_worker_memberships
+  FOR EACH ROW EXECUTE FUNCTION public.app_care_photo_revoke_on_work_end();
 
 -- 4. Permisos: solo app_runtime ejecuta las funciones de entrada (self_worker solo devuelve la ficha de quien llama,
 --    la usa el backend para la clave del archivo); el registro y el interruptor interno, nadie --------------------------------
@@ -335,7 +445,8 @@ BEGIN
     'public.app_profile_photo_set(text, text, integer, integer, integer)', 'public.app_profile_photo_delete()',
     'public.app_network_cg_photo_share(uuid, boolean)', 'public.app_network_cg_photo_shares()',
     'public.app_network_org_application_photo(uuid)', 'public.app_care_worker_profile_photo(uuid)',
-    'public.app_profile_photo_events_append_only()']
+    'public.app_care_photo_grants_me()', 'public.app_care_photo_grant_set(uuid, boolean)',
+    'public.app_care_photo_revoke_on_work_end()', 'public.app_profile_photo_events_append_only()']
   LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
   END LOOP;
@@ -345,7 +456,8 @@ BEGIN
       'public.app_profile_photo_set(text, text, integer, integer, integer)',
       'public.app_profile_photo_delete()', 'public.app_network_cg_photo_share(uuid, boolean)',
       'public.app_network_cg_photo_shares()', 'public.app_network_org_application_photo(uuid)',
-      'public.app_care_worker_profile_photo(uuid)']
+      'public.app_care_worker_profile_photo(uuid)', 'public.app_care_photo_grants_me()',
+      'public.app_care_photo_grant_set(uuid, boolean)']
     LOOP
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO app_runtime', f);
     END LOOP;
@@ -362,6 +474,7 @@ BEGIN
        has_table_privilege('app_runtime', 'public.caregiver_profile_photos', 'SELECT')
     OR has_table_privilege('app_runtime', 'public.network_application_photo_shares', 'SELECT')
     OR has_table_privilege('app_runtime', 'public.caregiver_profile_photo_events', 'SELECT')
+    OR has_table_privilege('app_runtime', 'public.care_profile_photo_grants', 'SELECT')
     OR has_function_privilege('app_runtime', 'public.app_profile_photo_log(uuid, text, uuid, uuid)', 'EXECUTE')
     OR has_function_privilege('app_runtime', 'public.app_profile_photo_log_view(uuid, text, uuid, uuid)', 'EXECUTE')) THEN
     RAISE EXCEPTION '219 final check: app_runtime no debe leer las tablas de la foto ni registrar eventos directamente';

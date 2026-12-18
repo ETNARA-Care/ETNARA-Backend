@@ -2,6 +2,10 @@
 -- ATENCIÓN: borra las referencias a las fotos y su registro. Los ARCHIVOS del almacenamiento privado (prefijo
 -- profile-photos/) no se borran desde SQL: si se revierte con fotos subidas, hay que vaciar ese prefijo aparte.
 BEGIN;
+DROP TRIGGER IF EXISTS organization_worker_memberships_revoke_profile_photo ON public.organization_worker_memberships;
+DROP FUNCTION IF EXISTS public.app_care_photo_revoke_on_work_end();
+DROP FUNCTION IF EXISTS public.app_care_photo_grant_set(uuid, boolean);
+DROP FUNCTION IF EXISTS public.app_care_photo_grants_me();
 DROP FUNCTION IF EXISTS public.app_care_worker_profile_photo(uuid);
 DROP FUNCTION IF EXISTS public.app_network_org_application_photo(uuid);
 DROP FUNCTION IF EXISTS public.app_network_cg_photo_shares();
@@ -15,6 +19,7 @@ DROP FUNCTION IF EXISTS public.app_profile_photo_self_worker();
 DROP FUNCTION IF EXISTS public.app_profile_photo_require_enabled();
 DROP FUNCTION IF EXISTS public.app_profile_photo_log_view(uuid, text, uuid, uuid);
 DROP FUNCTION IF EXISTS public.app_profile_photo_log(uuid, text, uuid, uuid);
+DROP TABLE IF EXISTS public.care_profile_photo_grants;
 DROP TABLE IF EXISTS public.caregiver_profile_photo_events;
 DROP FUNCTION IF EXISTS public.app_profile_photo_events_append_only();
 DROP TABLE IF EXISTS public.network_application_photo_shares;
