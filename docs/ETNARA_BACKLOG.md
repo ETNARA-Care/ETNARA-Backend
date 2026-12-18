@@ -2,17 +2,41 @@
 
 ## In Progress
 
-### PERF-RLS-001 — Políticas RLS: evaluar `app_is_org_manager()` una vez por consulta
-- Hallazgo del laboratorio de rendimiento (18-dic): 108 políticas en 78 tablas la llaman fila por fila; es la primera
-  partida de tiempo de la base de datos. Propuesta: `(SELECT app_is_org_manager())` con migración nueva, pruebas RLS
-  completas y medición antes y después. Requiere autorización.
+### PERF-RLS-001 — Políticas RLS: evaluar funciones de permiso una vez por consulta — EN PR BORRADOR
+- PR A (rama `claude/perf-rls-initplan`): migración 220, 7 políticas de `shifts` y `assignments` elegidas por medición,
+  con equivalencia exacta demostrada. Pendiente: revisión de GPT y DUET. Opción documentada:
+  `shifts_admin_supervisor_full_tenant` (más beneficio en administración; un DELETE sin membresía pasa de error a 0
+  filas).
 
-### PERF-SHIFTS-002 — Lista de turnos de administración sin rango ni paginación
-- Devuelve todos los turnos de la agencia (1,3 s con 40 usuarios en el laboratorio) y crece con el historial.
-  Propuesta: rango por defecto o paginación en backend y frontend. Requiere autorización.
+### PERF-SHIFTS-002 — Lista de turnos de administración sin rango ni paginación — EN PR BORRADOR
+- PR B (backend `claude/perf-shifts-pagination`, frontend `claude/perf-shifts-pagination-frontend`): paginación
+  opcional, compatible. Pendiente: revisión de GPT y DUET.
 
 ### OBS-CE-003 — `POST …/care-events` responde 500 sin registro ni errorId
-- Usar `respondInternalError`. Revisar además que la asignación de `seedDemo` quede `accepted`.
+- Encontrado el 17/18-dic en el laboratorio: un rechazo de RLS al registrar un evento de cuidado devuelve 500
+  `INTERNAL_ERROR` sin escribir nada en el registro del servidor. En Railway sería invisible.
+- Propuesta: usar `respondInternalError` (con errorId) en esas rutas. **No se corrige en PR A ni en PR B**
+  (instrucción de Rafa, 18-dic).
+
+### SEED-DEMO-004 — Posible inconsistencia de la siembra demo (asignación `pending`)
+- `scripts/seedDemo.ts` crea la asignación demo sin `response_status`, que queda `pending` por defecto, y la política
+  RLS de eventos de cuidado exige `accepted`. Si el demo usa esa asignación, la cuidadora demo no podría registrar
+  eventos. **Por verificar** (no se consultó producción). No se corrige en PR A ni en PR B.
+
+### PERF-OPS-005 — Rendimiento del centro de operaciones
+- `buildOperationsCenter` (`operations.service.ts`): ~0,7–0,9 s por petición en el laboratorio con main. PR A lo baja
+  a ~0,25 s solo con la opción de 8 políticas; con las 7 elegidas, ~0,78 s (−11 %). Requiere revisar sus subconsultas
+  por fila. **No se corrige en PR A ni en PR B.**
+
+### AUTH-RLS-006 — Miembro activo sin rol lee las asignaciones de su agencia (preexistente)
+- Detectado por las comprobaciones por rol de PR A (igual en main): una membresía `active` sin ningún `user_roles`
+  ve las filas de `assignments` de su organización por `assignments_member_read`
+  (`app_has_active_membership()`). Hay que decidir si es intencional. Sin cambios en PR A.
+
+### PERF-SHIFTS-007 — `listShifts` evalúa `app_is_org_manager()` por fila en su propio WHERE
+- Además de RLS, la consulta de la lista filtra con `(app_is_org_manager() OR app_worker_has_shift_assignment(s.id))`.
+  Es un control de autorización funcional: no se tocó (instrucción de Rafa). Candidato para un cambio aparte con su
+  prueba de equivalencia.
 
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.

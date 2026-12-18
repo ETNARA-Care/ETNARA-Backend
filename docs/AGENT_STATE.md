@@ -1,5 +1,26 @@
 # ETNARA Agent State
 
+## 2026-12-18 — CHECKPOINT · Optimización controlada de rendimiento (PR A y PR B), mediciones en curso
+
+- Autorización de Rafa: 18-dic, 07:29 y 07:33 AST. Solo laboratorio local, datos sintéticos, sin producción ni
+  Railway, sin ETNARA Network/Connect, sin tocar el PR #357, sin merges, despliegues ni gastos.
+- **PR A** (#369, borrador, `claude/perf-rls-initplan`, 03c6c7d): migración 220, 7 políticas de shifts/assignments.
+  - Equivalencia: 48 750 comprobaciones con 0 diferencias y 294/294 comprobaciones por rol.
+  - Reversión exacta (hash de main); npm test 1141/1141.
+- **PR B** (#370 backend `claude/perf-shifts-pagination`, 4b99f38; ETNARAMVP #359 frontend
+  `claude/perf-shifts-pagination-frontend`, 527e6b1): paginación opcional.
+  - Verificador 71/71; npm test 1147/1147; frontend 640/640.
+- **Mediciones A/B/C/D** (herramientas en `claude/perf-lab-local`, en `/home/claude/wt-perf`; escenario D = rama local
+  `claude/perf-lab-combined-local` = main + PR A + PR B, sin publicar):
+  - Hechas: A r1 (40, 100, 250 detenido por saturación), B r1 (40, 100, 250), C r1 (40, 100).
+  - El entorno se reinició a las ~16:06 UTC; se reanudó C r1 250 sobre la misma base. Faltan: D r1 (40, 100, 250) y
+    la repetición r2 de D, C, B y A (40, 100).
+- Backlog actualizado (sin commit aún): OBS-CE-003, SEED-DEMO-004, PERF-OPS-005, AUTH-RLS-006, PERF-SHIFTS-007.
+- **Siguiente paso exacto:**
+  1. Al terminar, `python3 perf/scen_report.py perf/out/scen <informe>`.
+  2. Copiar la evidencia a `ops/integracion-controlada/` con SHA256SUMS.
+  3. Publicar las herramientas (`claude/perf-lab-local`), actualizar los PR y pedir la revisión de GPT y DUET.
+
 ## 2026-12-18 — Rendimiento en laboratorio local: 40, 100 y 250 usuarios (main frente a #357)
 
 - Autorizado por Rafa (17-dic, 21:44 AST). Solo laboratorio local, sin gastos, sin producción, sin merge ni despliegue.
