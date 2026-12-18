@@ -22,6 +22,7 @@ const BASE = __ENV.BASE_URL || "http://127.0.0.1:4001";
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) throw new Error("local lab only: BASE_URL must be loopback");
 const PW = __ENV.LAB_USER_PW;
 const LEVEL = Number(__ENV.LEVEL || 40);
+const PAGINATED = __ENV.PAGINATED === "1";
 
 const STAGES = {
   40: [{ duration: "2m", target: 40 }, { duration: "10m", target: 40 }, { duration: "30s", target: 0 }],
@@ -167,7 +168,8 @@ function admin(u) {
   const o = u.org;
   call("GET", `/organizations/${o}/operations/center`, "GET operations/center", u); think();
   call("GET", `/organizations/${o}/care-recipients`, "GET care-recipients", u); think();
-  call("GET", `/organizations/${o}/shifts`, "GET shifts (admin list)", u); think();
+  // PAGINATED=1 (scenarios C and D): the call the PR B frontend makes (first page of operational shifts).
+  call("GET", `/organizations/${o}/shifts${PAGINATED ? "?open=1&limit=50" : ""}`, "GET shifts (admin list)", u); think();
   call("GET", `/organizations/${o}/incidents`, "GET incidents", u); think();
   call("GET", `/organizations/${o}/observations`, "GET observations", u); think();
   call("GET", `/organizations/${o}/workers`, "GET workers", u); think();

@@ -34,18 +34,19 @@ def cpu_total():
     f = list(map(int, open("/proc/stat").readline().split()[1:]))
     return sum(f), f[3] + f[4]
 
-def db_stats():
+def db_stats():  # active, idle, idle in tx, waiting on a lock, total, active and waiting on anything but the client
     q = ("select count(*) filter (where state='active'), count(*) filter (where state='idle'), "
-         "count(*) filter (where state like 'idle in transaction%'), count(*) filter (where wait_event_type='Lock'), count(*) "
+         "count(*) filter (where state like 'idle in transaction%'), count(*) filter (where wait_event_type='Lock'), count(*), "
+         "count(*) filter (where state='active' and wait_event_type is not null and wait_event_type <> 'Client') "
          f"from pg_stat_activity where usename='app_runtime' and datname='{db}'")
     try:
         return subprocess.run(["psql", "-h", "localhost", "-U", "postgres", "-d", db, "-Atc", q], capture_output=True, text=True, timeout=4).stdout.strip().split("|")
-    except Exception: return ["", "", "", "", ""]
+    except Exception: return ["", "", "", "", "", ""]
 
 with open(out, "w", newline="") as fh:
     w = csv.writer(fh)
     w.writerow(["ts", "cpu_machine_pct", "cpu_backend_pct", "rss_backend_mb", "cpu_postgres_pct", "rss_postgres_mb", "cpu_k6_pct", "rss_k6_mb",
-                "db_active", "db_idle", "db_idle_in_tx", "db_lock_waits", "db_total"])
+                "db_active", "db_idle", "db_idle_in_tx", "db_lock_waits", "db_total", "db_waiting"])
     prev = None
     while not stop:
         g = procs(); now = time.time(); tot, idle = cpu_total()
