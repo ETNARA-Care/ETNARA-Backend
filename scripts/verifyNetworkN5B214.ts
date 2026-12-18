@@ -65,10 +65,12 @@ async function main() {
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) {
     // N5E: la reversión de la 216 exige revertir antes la 218; la 218 no depende de la 216 y se reaplica en seguida para que
     // las acciones de Central funcionen también en PostgreSQL 16 y 17.
+    if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '219_caregiver_profile_photo.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "219_caregiver_profile_photo.rollback.sql"), "utf8")); // 219 (foto de perfil) no depende de 212-216: se revierte antes que la 218
     if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
     await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
     const m218 = (await import("node:fs")).readFileSync(join(process.cwd(), "migrations", "218_network_disparador_auditoria_pg16.sql"), "utf8");
     await q(m218); await q(`INSERT INTO schema_migrations (filename) VALUES ('218_network_disparador_auditoria_pg16.sql') ON CONFLICT DO NOTHING`);
+    { const m219 = (await import("node:fs")).readFileSync(join(process.cwd(), "migrations", "219_caregiver_profile_photo.sql"), "utf8"); await q(m219); await q(`INSERT INTO schema_migrations (filename) VALUES ('219_caregiver_profile_photo.sql') ON CONFLICT DO NOTHING`); } // 219 se reaplica tras la 218
   }
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
@@ -539,6 +541,7 @@ async function main() {
       FROM network_identity_expiry_alerts WHERE verification_id = ANY($2::uuid[])`, [[C, D, E], [vC, vD, vE]])).rows[0];
   const r1 = await replayed();
   // Con N5C (215) aplicada, primero su reversión (orden 215 → 214); se reaplica abajo con las demás.
+  if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '219_caregiver_profile_photo.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "219_caregiver_profile_photo.rollback.sql"), "utf8")); // 219 (foto de perfil) no depende de 212-216: se revierte antes que la 218
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '215_network_liberacion_pausa.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"));
