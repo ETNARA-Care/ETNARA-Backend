@@ -10,7 +10,7 @@ import { ProfilePhotoError, type PhotoRef } from "./profilePhoto.service.js";
 
 /**
  * 219 · Foto de perfil profesional — rutas.
- *   /me/profile-photo                                         la propia persona (ver, subir o cambiar, eliminar)
+ *   /me/profile-photo                                         la propia persona (ver; POST sube o cambia; DELETE elimina)
  *   /me/network/photo-shares, /me/network/applications/:id/photo   compartir por solicitud o revocar
  *   /organizations/:id/network/applications/:id/photo         organización de Network con la solicitud activa y autorizada
  *   /organizations/:id/workers/:membershipId/profile-photo    administración o supervisión de Care donde trabaja
@@ -64,7 +64,7 @@ router.get("/me/profile-photo", requireAuth, route("profile-photo-me", async (re
   await sendPhoto(res, await svc.myPhotoRef(req.auth!.userId));
 }));
 
-router.put("/me/profile-photo", requireAuth, (req, res, next) => imageBody(req, res, (err?: unknown) => {
+router.post("/me/profile-photo", requireAuth, (req, res, next) => imageBody(req, res, (err?: unknown) => {
   if (err) {
     const e = err as { type?: string; status?: number };
     res.setHeader("Cache-Control", "no-store");

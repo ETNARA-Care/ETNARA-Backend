@@ -161,7 +161,7 @@ async function main() {
 
   // --- F0 · interruptor apagado: nada responde y Network funciona igual que antes ---------------------------------------
   const sw = (await q<{ enabled: boolean }>(`SELECT enabled FROM platform_feature_switches WHERE code = 'CAREGIVER_PROFILE_PHOTO'`)).rows[0];
-  const off = [await call("GET", "/me/profile-photo/status", tAna), await call("PUT", "/me/profile-photo", tAna, await jpegWithGps()),
+  const off = [await call("GET", "/me/profile-photo/status", tAna), await call("POST", "/me/profile-photo", tAna, await jpegWithGps()),
     await call("GET", "/me/profile-photo", tAna), await call("DELETE", "/me/profile-photo", tAna), await call("GET", "/me/network/photo-shares", tAna),
     await carePhoto(A, anaInA, tA)];
   const offApply = await applyTo(offersA[4], tZoe, { sharePhoto: true });
@@ -192,12 +192,12 @@ async function main() {
   // --- F3 · contenido real validado -------------------------------------------------------------------------------------
   const pdf = Buffer.from("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n", "latin1");
   const bad = [
-    await call("PUT", "/me/profile-photo", tAna, Buffer.from("<script>alert(1)</script> no es una imagen"), "image/jpeg"),
-    await call("PUT", "/me/profile-photo", tAna, pdf, "image/jpeg"),
-    await call("PUT", "/me/profile-photo", tAna, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(4000)]), "image/jpeg"),
-    await call("PUT", "/me/profile-photo", tAna, await png(60, 60), "image/png"),
-    await call("PUT", "/me/profile-photo", tAna, Buffer.alloc(9 * 1024 * 1024, 7), "image/jpeg"),
-    await call("PUT", "/me/profile-photo", tAna, Buffer.from("{}"), "application/json"),
+    await call("POST", "/me/profile-photo", tAna, Buffer.from("<script>alert(1)</script> no es una imagen"), "image/jpeg"),
+    await call("POST", "/me/profile-photo", tAna, pdf, "image/jpeg"),
+    await call("POST", "/me/profile-photo", tAna, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(4000)]), "image/jpeg"),
+    await call("POST", "/me/profile-photo", tAna, await png(60, 60), "image/png"),
+    await call("POST", "/me/profile-photo", tAna, Buffer.alloc(9 * 1024 * 1024, 7), "image/jpeg"),
+    await call("POST", "/me/profile-photo", tAna, Buffer.from("{}"), "application/json"),
   ];
   check("F3. Se valida el contenido real, no el tipo declarado: texto, PDF y JPEG falso con cabecera de imagen se rechazan, una imagen de 60 px es muy pequeña, más de 8 MB se rechaza y sin imagen también; nada se guarda",
     bad[0].status === 415 && bad[1].status === 415 && bad[2].status === 422 && bad[3].status === 422 && bad[3].body.error === "PROFILE_PHOTO_TOO_SMALL"
@@ -206,7 +206,7 @@ async function main() {
   // --- F4 · subir: metadatos y GPS eliminados, cuadrada, almacenamiento privado ----------------------------------------
   const original = await jpegWithGps();
   const origMeta = await sharp(original).metadata();
-  const up1 = await call("PUT", "/me/profile-photo", tAna, original, "image/jpeg");
+  const up1 = await call("POST", "/me/profile-photo", tAna, original, "image/jpeg");
   const keys1 = await objects();
   const mine1 = await call("GET", "/me/profile-photo", tAna);
   const m1 = await sharp(mine1.bytes).metadata();
@@ -221,7 +221,7 @@ async function main() {
     && !dump(up1.body).includes("profile-photos/") && !dump(up1.body).includes(endpoint), { ct: hdr.get("content-type"), cc: hdr.get("cache-control"), body: up1.body });
 
   // --- F6 · cambiar: versión nueva, el archivo anterior desaparece ------------------------------------------------------
-  const up2 = await call("PUT", "/me/profile-photo", tAna, await png(), "image/png");
+  const up2 = await call("POST", "/me/profile-photo", tAna, await png(), "image/png");
   const keys2 = await objects();
   const mine2 = await call("GET", "/me/profile-photo", tAna);
   check("F6. Cambiar: versión 2, el archivo anterior se borra (sigue habiendo uno solo) y la imagen nueva es otra",
@@ -277,7 +277,7 @@ async function main() {
     acc.status === 200 && n6.status === 200 && rev.status === 200 && n7.status === 404 && shareRow?.revoked === true, { acc: acc.body, n6: n6.status, rev: rev.body, n7: n7.status, shareRow });
 
   // --- F12 · Paz: independiente y empleada, una sola identidad y permisos separados -----------------------------------
-  const pazUp = await call("PUT", "/me/profile-photo", tPaz, await png(1000, 700, 90), "image/png");
+  const pazUp = await call("POST", "/me/profile-photo", tPaz, await png(1000, 700, 90), "image/png");
   const pazPhoto = (await call("GET", "/me/profile-photo", tPaz)).bytes;
   const pazOwn = await carePhoto(P, pazInP, tPaz);
   const pazSeesAna = await carePhoto(P, anaInA, tPaz);
@@ -310,7 +310,7 @@ async function main() {
   const keysAfter = await objects(`profile-photos/${ana.worker}/`);
   const openShares = (await q<{ n: number }>(`SELECT count(*)::int n FROM network_application_photo_shares WHERE worker_id = $1 AND revoked_at IS NULL`, [ana.worker])).rows[0].n;
   const del2 = await call("DELETE", "/me/profile-photo", tAna);
-  await call("PUT", "/me/profile-photo", tAna, await png(800, 800, 30), "image/png");
+  await call("POST", "/me/profile-photo", tAna, await png(800, 800, 30), "image/png");
   const afterNew = [await orgPhoto(B, appB, tB), await orgPhoto(C, appC, tC)];
   const careNew = await carePhoto(A, anaInA, tA);
   check("F14. Eliminar: 204; ninguna agencia (Network ni Care) la ve, el archivo desaparece del almacenamiento y todas las autorizaciones quedan revocadas; una foto nueva NO reabre las solicitudes (Care sí la ve)",
@@ -335,7 +335,7 @@ async function main() {
 
   // --- F17 · límite diario de cambios -----------------------------------------------------------------------------------
   await q(`INSERT INTO caregiver_profile_photo_events (worker_id, event) SELECT $1, 'REPLACED' FROM generate_series(1, 20)`, [zoe.worker]);
-  const limited = await call("PUT", "/me/profile-photo", tZoe, await png(), "image/png");
+  const limited = await call("POST", "/me/profile-photo", tZoe, await png(), "image/png");
   check("F17. Más de 20 subidas o cambios en 24 horas: 429 y el archivo no queda en el almacenamiento",
     limited.status === 429 && (await objects(`profile-photos/${zoe.worker}/`)).length === 0, { limited: limited.body });
 
@@ -360,7 +360,7 @@ async function main() {
     && appendOnly === "PROFILE_PHOTO_EVENTS_APPEND_ONLY" && leak.length === 0, { evMap, appendOnly, leak: leak.slice(0, 3) });
 
   // --- F20 · apagar el interruptor corta todo, también lo ya autorizado ------------------------------------------------
-  await call("PUT", "/me/profile-photo", tPaz, await png(700, 700, 10), "image/png");
+  await call("POST", "/me/profile-photo", tPaz, await png(700, 700, 10), "image/png");
   const appP2 = (await applyTo(offersA[4], tPaz, { sharePhoto: true })).body.id as string;
   const beforeOff = await orgPhoto(A, appP2, tA);
   await setSwitch("CAREGIVER_PROFILE_PHOTO", false);
