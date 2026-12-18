@@ -44,12 +44,31 @@ async function run<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+// Como mucho 2 imágenes procesándose a la vez y 8 en espera; más allá, 503 PROFILE_PHOTO_BUSY (decodificar es costoso).
+const MAX_ACTIVE = 2, MAX_QUEUED = 8;
+let active = 0;
+const queue: Array<() => void> = [];
+async function limited<T>(work: () => Promise<T>): Promise<T> {
+  if (active >= MAX_ACTIVE) {
+    if (queue.length >= MAX_QUEUED) throw new ProfilePhotoError("PROFILE_PHOTO_BUSY", 503);
+    await new Promise<void>((resolve) => queue.push(resolve));
+  }
+  active++;
+  try { return await work(); } finally { active--; queue.shift()?.(); }
+}
+
 export interface PhotoRef { objectKey: string; sha256: string; version: number }
 const MAX_STORED_BYTES = 2_000_000;
 
 /** Lee el archivo del almacenamiento y lo rechaza si su SHA-256 no es el registrado (o si es más grande de lo admitido). */
 export async function readVerified(ref: PhotoRef): Promise<Buffer> {
-  const { body } = await openPrivateObjectStream(ref.objectKey);
+  let body: Awaited<ReturnType<typeof openPrivateObjectStream>>["body"];
+  try { ({ body } = await openPrivateObjectStream(ref.objectKey)); } catch (e) {
+    // Borrada entre la autorización y la lectura (la persona la eliminó en ese instante): 404, no 500 (hallazgo 5).
+    const name = (e as { name?: string; Code?: string } | null)?.name ?? (e as { Code?: string } | null)?.Code;
+    if (name === "NoSuchKey" || name === "NotFound") throw new ProfilePhotoError("PROFILE_PHOTO_INTEGRITY", 404);
+    throw e;
+  }
   const chunks: Buffer[] = []; let total = 0;
   for await (const chunk of body as AsyncIterable<Buffer>) {
     total += chunk.length;
@@ -89,9 +108,10 @@ export function myPhotoRef(userId: string) {
  * 5) tras confirmar, se borra el archivo anterior. Si 4 falla, se borra el archivo recién subido.
  */
 export async function upload(userId: string, input: Buffer) {
+  // Interruptor, ficha y límite diario ANTES de procesar nada (revisión independiente, hallazgo 3).
   const workerId = await run(() => withUserContext(userId, async (trx) =>
-    (await sql<{ id: string }>`SELECT public.app_profile_photo_self_worker() AS id`.execute(trx)).rows[0].id));
-  const photo = await run(() => processProfilePhoto(input));
+    (await sql<{ id: string }>`SELECT public.app_profile_photo_upload_check() AS id`.execute(trx)).rows[0].id));
+  const photo = await run(() => limited(() => processProfilePhoto(input)));
   const key = `profile-photos/${workerId}/${randomUUID()}.jpg`;
   await run(() => uploadPrivateObject(key, "image/jpeg", photo.body));
   let result: { previous_key: string | null; version: number };
@@ -116,10 +136,6 @@ export async function remove(userId: string) {
 /** Dentro de la transacción de la solicitud: comparte la foto o revoca. */
 export async function sharePhotoInTrx(trx: Transaction<Database>, applicationId: string, share: boolean) {
   return (await sql<{ status: string }>`SELECT public.app_network_cg_photo_share(${applicationId}::uuid, ${share}) AS status`.execute(trx)).rows[0].status;
-}
-
-export async function photoFeatureEnabledInTrx(trx: Transaction<Database>) {
-  return (await sql<{ on: boolean }>`SELECT public.app_platform_feature_enabled('CAREGIVER_PROFILE_PHOTO') AS on`.execute(trx)).rows[0]?.on === true;
 }
 
 export function setApplicationPhotoShare(userId: string, applicationId: string, share: boolean) {

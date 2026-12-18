@@ -96,6 +96,20 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public 
   VALUES (p_worker, NULLIF(current_setting('app.current_user_id', true), '')::uuid, p_org, p_application, p_event)
 $$;
 
+-- Vistas: como mucho un registro por hora por (quién mira, foto, organización, solicitud): la lista no infla el registro.
+CREATE OR REPLACE FUNCTION public.app_profile_photo_log_view(p_worker uuid, p_event text, p_org uuid, p_application uuid)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE v_actor uuid := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.caregiver_profile_photo_events e
+              WHERE e.worker_id = p_worker AND e.event = p_event AND e.actor_user_id IS NOT DISTINCT FROM v_actor
+                AND e.organization_id IS NOT DISTINCT FROM p_org AND e.application_id IS NOT DISTINCT FROM p_application
+                AND e.created_at > now() - interval '1 hour') THEN
+    RETURN;
+  END IF;
+  PERFORM public.app_profile_photo_log(p_worker, p_event, p_org, p_application);
+END $$;
+
 CREATE OR REPLACE FUNCTION public.app_profile_photo_require_enabled()
 RETURNS void LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
@@ -118,6 +132,35 @@ BEGIN
   SELECT w.id INTO v_worker FROM public.workers w JOIN public.users u ON u.id = w.user_id AND u.status = 'active'
    WHERE w.user_id = v_uid;
   IF v_worker IS NULL THEN RAISE EXCEPTION 'PROFILE_PHOTO_WORKER_REQUIRED' USING ERRCODE = '42501'; END IF;
+  RETURN v_worker;
+END $$;
+
+-- Lo mismo SIN exigir el interruptor: solo para retirar (eliminar la foto, revocar), que siempre debe poder hacerse,
+-- también si la función se apagó después de compartir (revisión independiente, hallazgo 2).
+CREATE OR REPLACE FUNCTION public.app_profile_photo_self_worker_any()
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+  v_uid uuid := NULLIF(current_setting('app.current_user_id', true), '')::uuid;
+  v_worker uuid;
+BEGIN
+  IF v_uid IS NULL OR public.app_is_superadmin() THEN
+    RAISE EXCEPTION 'PROFILE_PHOTO_FORBIDDEN' USING ERRCODE = '42501';
+  END IF;
+  SELECT w.id INTO v_worker FROM public.workers w JOIN public.users u ON u.id = w.user_id AND u.status = 'active'
+   WHERE w.user_id = v_uid;
+  IF v_worker IS NULL THEN RAISE EXCEPTION 'PROFILE_PHOTO_WORKER_REQUIRED' USING ERRCODE = '42501'; END IF;
+  RETURN v_worker;
+END $$;
+
+-- Antes de procesar una imagen (costoso): interruptor, ficha y límite diario. Devuelve la ficha (para la clave).
+CREATE OR REPLACE FUNCTION public.app_profile_photo_upload_check()
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE v_worker uuid := public.app_profile_photo_self_worker();
+BEGIN
+  IF (SELECT count(*) FROM public.caregiver_profile_photo_events e
+       WHERE e.worker_id = v_worker AND e.event IN ('UPLOADED', 'REPLACED') AND e.created_at > now() - interval '24 hours') >= 20 THEN
+    RAISE EXCEPTION 'PROFILE_PHOTO_RATE_LIMITED' USING ERRCODE = 'P0001';
+  END IF;
   RETURN v_worker;
 END $$;
 
@@ -167,7 +210,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_profile_photo_delete()
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
-  v_worker uuid := public.app_profile_photo_self_worker();
+  v_worker uuid := public.app_profile_photo_self_worker_any();  -- eliminar funciona aunque la función esté apagada
   v_key text;
 BEGIN
   PERFORM 1 FROM public.workers WHERE id = v_worker FOR UPDATE;
@@ -185,8 +228,11 @@ DECLARE
   v_worker uuid;
   a record;
 BEGIN
-  PERFORM public.app_profile_photo_require_enabled();
+  -- Revocar siempre se puede (también con la función apagada); compartir exige el interruptor.
+  IF p_share THEN PERFORM public.app_profile_photo_require_enabled(); END IF;
   v_worker := public.app_network_require_caregiver();
+  -- Mismo candado que subir y eliminar: compartir y eliminar a la vez no deja una autorización huérfana (hallazgo 1).
+  PERFORM 1 FROM public.workers WHERE id = v_worker FOR UPDATE;
   SELECT * INTO a FROM public.network_applications WHERE id = p_application AND worker_id = v_worker FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'NETWORK_APPLICATION_NOT_FOUND' USING ERRCODE = 'P0002'; END IF;
   IF p_share THEN
@@ -240,8 +286,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.network_application_photo_shares s WHERE s.application_id = a.id AND s.revoked_at IS NULL) THEN
     RETURN;
   END IF;
-  RETURN QUERY SELECT p.object_key, p.sha256, p.version FROM public.caregiver_profile_photos p WHERE p.worker_id = a.worker_id;
-  IF FOUND THEN PERFORM public.app_profile_photo_log(a.worker_id, 'VIEWED_NETWORK', v_org, a.id); END IF;
+  RETURN QUERY SELECT p.object_key, p.sha256, p.version FROM public.caregiver_profile_photos p
+    JOIN public.workers w ON w.id = p.worker_id JOIN public.users u ON u.id = w.user_id AND u.status = 'active'
+   WHERE p.worker_id = a.worker_id;
+  IF FOUND THEN PERFORM public.app_profile_photo_log_view(a.worker_id, 'VIEWED_NETWORK', v_org, a.id); END IF;
 END $$;
 
 -- Care · organización: administración o supervisión activa de la organización del contexto, y la persona trabaja en ella.
@@ -254,7 +302,7 @@ DECLARE
   v_worker uuid;
 BEGIN
   PERFORM public.app_profile_photo_require_enabled();
-  IF v_org IS NULL OR v_uid IS NULL OR public.app_is_superadmin() THEN
+  IF v_org IS NULL OR v_uid IS NULL OR public.app_is_superadmin() OR NOT public.app_org_has_product(v_org, 'CARE') THEN
     RAISE EXCEPTION 'PROFILE_PHOTO_FORBIDDEN' USING ERRCODE = '42501';
   END IF;
   IF NOT EXISTS (
@@ -268,8 +316,10 @@ BEGIN
   SELECT owm.worker_id INTO v_worker FROM public.organization_worker_memberships owm
    WHERE owm.id = p_membership AND owm.organization_id = v_org AND owm.status = 'active';
   IF v_worker IS NULL THEN RETURN; END IF;
-  RETURN QUERY SELECT p.object_key, p.sha256, p.version FROM public.caregiver_profile_photos p WHERE p.worker_id = v_worker;
-  IF FOUND THEN PERFORM public.app_profile_photo_log(v_worker, 'VIEWED_CARE', v_org, NULL); END IF;
+  RETURN QUERY SELECT p.object_key, p.sha256, p.version FROM public.caregiver_profile_photos p
+    JOIN public.workers w ON w.id = p.worker_id JOIN public.users u ON u.id = w.user_id AND u.status = 'active'
+   WHERE p.worker_id = v_worker;
+  IF FOUND THEN PERFORM public.app_profile_photo_log_view(v_worker, 'VIEWED_CARE', v_org, NULL); END IF;
 END $$;
 
 -- 4. Permisos: solo app_runtime ejecuta las funciones de entrada (self_worker solo devuelve la ficha de quien llama,
@@ -278,7 +328,9 @@ DO $$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
-    'public.app_profile_photo_log(uuid, text, uuid, uuid)', 'public.app_profile_photo_require_enabled()',
+    'public.app_profile_photo_log(uuid, text, uuid, uuid)', 'public.app_profile_photo_log_view(uuid, text, uuid, uuid)',
+    'public.app_profile_photo_require_enabled()', 'public.app_profile_photo_self_worker_any()',
+    'public.app_profile_photo_upload_check()',
     'public.app_profile_photo_self_worker()', 'public.app_profile_photo_me()',
     'public.app_profile_photo_set(text, text, integer, integer, integer)', 'public.app_profile_photo_delete()',
     'public.app_network_cg_photo_share(uuid, boolean)', 'public.app_network_cg_photo_shares()',
@@ -289,7 +341,7 @@ BEGIN
   END LOOP;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_runtime') THEN
     FOREACH f IN ARRAY ARRAY[
-      'public.app_profile_photo_self_worker()', 'public.app_profile_photo_me()',
+      'public.app_profile_photo_self_worker()', 'public.app_profile_photo_upload_check()', 'public.app_profile_photo_me()',
       'public.app_profile_photo_set(text, text, integer, integer, integer)',
       'public.app_profile_photo_delete()', 'public.app_network_cg_photo_share(uuid, boolean)',
       'public.app_network_cg_photo_shares()', 'public.app_network_org_application_photo(uuid)',
@@ -310,7 +362,8 @@ BEGIN
        has_table_privilege('app_runtime', 'public.caregiver_profile_photos', 'SELECT')
     OR has_table_privilege('app_runtime', 'public.network_application_photo_shares', 'SELECT')
     OR has_table_privilege('app_runtime', 'public.caregiver_profile_photo_events', 'SELECT')
-    OR has_function_privilege('app_runtime', 'public.app_profile_photo_log(uuid, text, uuid, uuid)', 'EXECUTE')) THEN
+    OR has_function_privilege('app_runtime', 'public.app_profile_photo_log(uuid, text, uuid, uuid)', 'EXECUTE')
+    OR has_function_privilege('app_runtime', 'public.app_profile_photo_log_view(uuid, text, uuid, uuid)', 'EXECUTE')) THEN
     RAISE EXCEPTION '219 final check: app_runtime no debe leer las tablas de la foto ni registrar eventos directamente';
   END IF;
 END $$;

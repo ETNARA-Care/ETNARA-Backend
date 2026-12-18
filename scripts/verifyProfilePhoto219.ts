@@ -166,8 +166,10 @@ async function main() {
     await carePhoto(A, anaInA, tA)];
   const offApply = await applyTo(offersA[4], tZoe, { sharePhoto: true });
   const plainApply = await applyTo(offersA[4], tZoe);
-  check("F0. Interruptor APAGADO al migrar: todas las rutas de la foto responden 404 NOT_AVAILABLE, compartir al solicitar se rechaza y solicitar sin foto funciona igual",
-    sw?.enabled === false && off.every((r) => r.status === 404 && r.body.error === "NOT_AVAILABLE") && offApply.status === 409 && plainApply.status === 201
+  check("F0. Interruptor APAGADO al migrar: todas las rutas de la foto responden 404 NOT_AVAILABLE (eliminar: «no hay foto»), compartir al solicitar se rechaza y solicitar sin foto funciona igual",
+    // Eliminar funciona aunque la función esté apagada (revisión independiente, hallazgo 2): sin foto responde «no hay foto».
+    sw?.enabled === false && off.every((r, i) => r.status === 404 && r.body.error === (i === 3 ? "PROFILE_PHOTO_NOT_FOUND" : "NOT_AVAILABLE"))
+    && offApply.status === 409 && plainApply.status === 201
     && (await objects()).length === 0, { sw, off: off.map((r) => r.status), offApply: offApply.body, plain: plainApply.status });
 
   // --- F1 · permisos de la base ----------------------------------------------------------------------------------------
@@ -368,6 +370,70 @@ async function main() {
   const revokeOff = await call("POST", `/me/network/applications/${appP2}/withdraw`, tPaz, {});
   check("F20. Apagar el interruptor corta al momento el acceso ya autorizado (Network y Care) y la propia vista; Network sigue funcionando (retirar responde 200)",
     beforeOff.status === 200 && afterOff.every((r) => r.status === 404) && revokeOff.status === 200, { beforeOff: beforeOff.status, afterOff: afterOff.map((r) => r.status), revokeOff: revokeOff.status });
+
+  // --- F21 · revisión independiente (hallazgo 1): compartir y eliminar a la vez no deja una autorización huérfana -------
+  await setSwitch("CAREGIVER_PROFILE_PHOTO", true);
+  const eva = await caregiver("eva", "Eva Ficticia"); const tEva = await login(eva.email);
+  await call("POST", "/me/profile-photo", tEva, await png(700, 700, 140), "image/png");
+  const appE = (await applyTo(offerB, tEva)).body.id as string;
+  const rt2 = new pg.Client({ connectionString: u.toString() }); await rt2.connect();
+  const ctxSql = `SELECT set_config('app.current_user_id', $1, true), set_config('app.current_org_id', '', true), set_config('app.is_superadmin', 'false', true)`;
+  await rt.query("BEGIN"); await rt.query(ctxSql, [eva.id]);
+  await rt.query(`SELECT public.app_profile_photo_delete()`);                       // borra y retiene el candado sin confirmar
+  await rt2.query("BEGIN"); await rt2.query(ctxSql, [eva.id]);
+  let blocked = true;
+  const racing = rt2.query(`SELECT public.app_network_cg_photo_share($1, true)`, [appE]).then(() => "SHARED", (e) => (e as Error).message).finally(() => { blocked = false; });
+  await new Promise((r) => setTimeout(r, 400));
+  const waited = blocked;
+  await rt.query("COMMIT");
+  const raceResult = await racing; await rt2.query("ROLLBACK").catch(() => undefined);
+  const orphan = (await q<{ n: number }>(`SELECT count(*)::int n FROM network_application_photo_shares WHERE application_id = $1 AND revoked_at IS NULL`, [appE])).rows[0].n;
+  await rt2.end();
+  check("F21. Compartir mientras se elimina espera al candado y, tras eliminar, falla (sin foto); no queda ninguna autorización activa",
+    waited && raceResult === "PROFILE_PHOTO_NOT_FOUND" && orphan === 0, { waited, raceResult, orphan });
+
+  // --- F22 · (hallazgo 2) con la función APAGADA se puede eliminar, revocar y retirar el consentimiento ----------------
+  await call("POST", "/me/profile-photo", tEva, await png(700, 700, 60), "image/png");
+  const appE2 = (await applyTo(offersA[4], tEva, { sharePhoto: true })).body.id as string;
+  const appE3 = (await applyTo(offerC, tEva, { sharePhoto: true })).body.id as string;
+  await call("POST", `/organizations/${C}/network/applications/${appE3}/decision`, tC, { action: "SELECT" });
+  const accE = await call("POST", `/me/network/applications/${appE3}/respond`, tEva, { accept: true, sharePhone: true });
+  await setSwitch("CAREGIVER_PROFILE_PHOTO", false);
+  const offRevokeConsent = await call("POST", `/me/network/applications/${appE3}/revoke-consent`, tEva, {});
+  const offRevoke = await share(appE2, tEva, false);
+  const offShare = await share(appE2, tEva, true);
+  const evaKey = (await q<{ k: string }>(`SELECT object_key k FROM caregiver_profile_photos WHERE worker_id = $1`, [eva.worker])).rows[0]?.k;
+  const offDelete = await call("DELETE", "/me/profile-photo", tEva);
+  // (En F21 la eliminación se hizo directamente en SQL, sin el almacenamiento: ese archivo se ignora aquí.)
+  const evaKeys = (await objects(`profile-photos/${eva.worker}/`)).filter((k) => k === evaKey);
+  await setSwitch("CAREGIVER_PROFILE_PHOTO", true);
+  const onAgain = [await orgPhoto(A, appE2, tA), await orgPhoto(C, appE3, tC)];
+  const evaOpen = (await q<{ n: number }>(`SELECT count(*)::int n FROM network_application_photo_shares WHERE worker_id = $1 AND revoked_at IS NULL`, [eva.worker])).rows[0].n;
+  check("F22. Con la función APAGADA: retirar el consentimiento revoca la foto, «dejar de compartir» funciona, compartir no; eliminar funciona y borra el archivo; al volver a encenderla nadie la ve",
+    accE.status === 200 && offRevokeConsent.status === 200 && offRevoke.status === 200 && offRevoke.body.status === "REVOKED" && offShare.status === 404
+    && offDelete.status === 204 && !!evaKey && evaKeys.length === 0 && onAgain.every((r) => r.status === 404) && evaOpen === 0,
+    { accE: accE.status, offRevokeConsent: offRevokeConsent.body, offRevoke: offRevoke.body, offShare: offShare.status, offDelete: offDelete.status, evaKeys, onAgain: onAgain.map((r) => r.status), evaOpen });
+
+  // --- F23 · (hallazgo 3) el límite diario se comprueba ANTES de procesar la imagen ------------------------------------
+  const preLimited = await call("POST", "/me/profile-photo", tZoe, Buffer.from("no es una imagen"), "image/jpeg");
+  check("F23. Con el límite diario alcanzado, la subida se rechaza (429) antes de procesar el archivo (aunque ni siquiera sea una imagen)",
+    preLimited.status === 429 && preLimited.body.error === "PROFILE_PHOTO_RATE_LIMITED", preLimited.body);
+
+  // --- F24 · (hallazgo 5) archivo borrado entre la autorización y la lectura: 404, no 500 -----------------------------
+  const fe = await caregiver("fe", "Fe Ficticia"); const tFe = await login(fe.email);
+  await call("POST", "/me/profile-photo", tFe, await png(700, 700, 200), "image/png");
+  const { DeleteObjectCommand } = await import("@aws-sdk/client-s3");
+  for (const key of await objects(`profile-photos/${fe.worker}/`)) await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  const gone = await call("GET", "/me/profile-photo", tFe);
+  check("F24. Si el archivo ya no está en el almacenamiento, la respuesta es 404 (no 500)", gone.status === 404, gone.status);
+
+  // --- F25 · (hallazgo 6) las vistas se registran como mucho una vez por hora por persona y foto ------------------------
+  const appF = (await applyTo(offerB, tFe)).body.id as string; void appF;
+  await call("POST", "/me/profile-photo", tPaz, await png(600, 600, 77), "image/png");
+  const viewsBefore = (await q<{ n: number }>(`SELECT count(*)::int n FROM caregiver_profile_photo_events WHERE worker_id = $1 AND event = 'VIEWED_CARE' AND actor_user_id = $2`, [paz.worker, supA.id])).rows[0].n;
+  for (let i = 0; i < 4; i++) await carePhoto(A, pazInA!, tSup);
+  const viewsAfter = (await q<{ n: number }>(`SELECT count(*)::int n FROM caregiver_profile_photo_events WHERE worker_id = $1 AND event = 'VIEWED_CARE' AND actor_user_id = $2`, [paz.worker, supA.id])).rows[0].n;
+  check("F25. Cuatro vistas seguidas de la misma supervisora dejan un solo registro de vista", viewsBefore === 0 && viewsAfter === 1, { viewsBefore, viewsAfter });
 
   check("Z1. Ningún 500", errors500.length === 0, errors500.slice(0, 10));
   server.close(); await pool.end(); await rt.end(); await db.end();

@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { db } from "../../config/db.js";
 import { withPlatformContext, withTenantContext, withUserContext } from "../../context/tenantContext.js";
-import { photoFeatureEnabledInTrx, sharePhotoInTrx } from "../profilePhoto/profilePhoto.service.js";
+import { sharePhotoInTrx } from "../profilePhoto/profilePhoto.service.js";
 
 /**
  * 198 · ETNARA Network N1: ofertas de trabajo. Toda regla vive en la base (funciones SECURITY DEFINER de la 198):
@@ -120,8 +120,8 @@ export function revokeConsent(userId: string, applicationId: string) {
   return run(() => withUserContext(userId, async (trx) => {
     const status = (await sql<{ status: string }>`
       SELECT public.app_network_cg_revoke_consent(${applicationId}::uuid) AS status`.execute(trx)).rows[0].status;
-    // 219: revocar el consentimiento también retira la foto de esa solicitud (si la función está encendida).
-    if (await photoFeatureEnabledInTrx(trx)) await sharePhotoInTrx(trx, applicationId, false);
+    // 219: revocar el consentimiento también retira la foto de esa solicitud, aunque la función esté apagada.
+    await sharePhotoInTrx(trx, applicationId, false);
     return status;
   }));
 }
