@@ -36,7 +36,7 @@
 - **FOTO-219-D · Fallo intermitente de teléfonos ficticios.** `scripts/verifyNetworkAudit212.ts` (línea 130) y otros verificadores generan teléfonos ficticios con solo 4 dígitos aleatorios: `939000${Math.floor(1000 + Math.random() * 8999)}`. Dos pueden coincidir y violar `users_phone_key`. Así falló una vez la CI de PostgreSQL 18 de #365 (`48f20df`), y al repetirla pasó. Propuesta: números únicos por ejecución, por ejemplo un contador o un sufijo derivado del UUID.
 - **Congelado por Rafa el 18-dic-2026, 08:39 AST (cierre técnico de FOTO-219-A):** backend #365 `10df2aa` y frontend #357 `380ab32`. No modificar esos commits.
 - **Actualización de I1 autorizada con condiciones** (`i1-backend` → `e440727`, `i1-acceso` → `f181d8b`, con `CAREGIVER_PROFILE_PHOTO` apagado). Antes de ejecutar:
-  1. Confirmación de la Auditoría Maestra sobre la 219 en #368. **Pendiente**: el 18-dic a las 12:4x UTC no había respuesta.
+  1. Confirmación de la Auditoría Maestra sobre la 219 en #368. **Pendiente**: el 18-dic a las 08:45 AST no había respuesta.
   2. SHA finales y CI oficial. **Cumplida**: los dos PR siguen en borrador en esos SHA y toda la CI está en verde.
   3. Contenido exacto. **Cumplida**: `e440727` es `10df2aa` más solo `scripts/i1/*`, idéntico a `419ce17`; `f181d8b` es `380ab32` más solo `ops/i1/*`, idéntico a `89c7dce`.
   4. Respaldo recuperable solo de `i1-postgres`. **Pendiente**: se hará justo antes de actualizar, una vez cumplida la 1.
