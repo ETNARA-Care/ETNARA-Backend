@@ -1,0 +1,15 @@
+1235.7	1549.4	61	SELECT s.id, s.organization_id, s.care_recipient_id, CASE WHEN app_is_technical_room(s.room_id) THEN $2 ELSE s.room_id END AS room_id, s.scheduled_start, s.scheduled_end, s.required_role, s.service_location_id, s.status,
+708.8	954.0	62	SELECT s.id, s.scheduled_start, s.scheduled_end, COALESCE(NULLIF(trim(cr.preferred_name), $2), trim(concat_ws($3, cr.first_name, cr.last_name))) recipient, EXISTS ( SELECT $4 FROM assignments a WHERE a.shift_id = s.id AN
+263.1	413.7	90	SELECT s.id, s.scheduled_start, s.scheduled_end, s.status, (SELECT min(ve.occurred_at) FROM verification_events ve WHERE ve.shift_id = s.id AND ve.event_type = $7) as checked_in_at, (SELECT max(ve.occurred_at) FROM verif
+140.6	209.8	62	SELECT id, organization_id, first_name, last_name, preferred_name, date_of_birth, allergies, preferences, routines, status, room_id, created_at, updated_at, archived_at FROM care_recipients WHERE organization_id = $1 AND
+96.8	200.6	186	SELECT s.id, s.organization_id, s.care_recipient_id, CASE WHEN app_is_technical_room(s.room_id) THEN $3 ELSE s.room_id END AS room_id, s.scheduled_start, s.scheduled_end, s.required_role, s.status, s.created_at, s.update
+68.2	351.2	184	SELECT ce.id, ce.organization_id, ce.shift_id, ce.care_recipient_id, ce.organization_worker_membership_id, ce.care_event_type_id, ce.occurred_at, ce.note_text, ce.structured_data, ce.created_at, cet.code as type_code FRO
+43.6	113.6	146	WITH my_recipients AS MATERIALIZED ( SELECT id, COALESCE(NULLIF(btrim(preferred_name), $3), btrim(first_name || $4 || COALESCE(left(last_name, $5) || $6, $7))) AS short_name FROM app_my_message_recipients() ) SELECT mt.i
+30.5	83.9	146	SELECT cr.id, cr.first_name::text, cr.last_name::text, cr.preferred_name::text FROM public.care_recipients cr WHERE cr.organization_id = NULLIF(current_setting($1, $2), $3)::uuid AND cr.status = $4 AND public.app_user_ca
+29.2	79.1	182	INSERT INTO care_events ( organization_id, shift_id, care_recipient_id, organization_worker_membership_id, care_event_type_id, note_text, structured_data, client_event_id, occurred_at ) VALUES ( $1, $2, $3, $4, $5, $6, $
+26.6	39.7	87	SELECT id, organization_id, message_thread_id, sender_user_id, body, created_at FROM messages WHERE organization_id = $1 AND message_thread_id = $2 ORDER BY created_at DESC, id DESC LIMIT $3
+22.0	22.0	1	select c.relname from pg_policy pol join pg_class c on c.oid=pol.polrelid where pg_get_expr(pol.polqual,pol.polrelid) ~ $1 and pg_get_expr(pol.polqual,pol.polrelid) !~ $2 order by 1
+20.6	54.3	90	SELECT id FROM care_recipients WHERE id = $1 AND organization_id = $2 LIMIT $3
+19.2	19.2	1	select count(*), count(distinct polrelid) from pg_policy pol where pg_get_expr(pol.polqual,pol.polrelid) ~ $1
+18.9	49.5	90	SELECT first_name, last_name, preferred_name FROM care_recipients WHERE id = $1 AND organization_id = $2 LIMIT $3
+18.1	18.1	1	select c.relname, count(*) from pg_policy pol join pg_class c on c.oid=pol.polrelid where pg_get_expr(pol.polqual,pol.polrelid) like $1 and pg_get_expr(pol.polqual,pol.polrelid) not like $2 group by 1 order by 1

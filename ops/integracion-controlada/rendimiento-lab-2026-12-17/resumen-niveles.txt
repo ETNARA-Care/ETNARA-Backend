@@ -1,0 +1,112 @@
+== perf/out/main-r-40
+  reqs=2299 rps=2.9 failed=0.00% leaks=0 probes_denied=45/45 429=0
+  read  med=35 p95=753 p99=1287 max=1544 ms
+  write med=82 p95=110 p99=186 max=193 ms
+  login med=58 p95=68 ms
+  cpu_machine_pct   mean=  17.5 p95=  34.0 max=  49.2
+  cpu_backend_pct   mean=   2.1 p95=   3.6 max=   5.6
+  cpu_postgres_pct  mean=  29.7 p95=  59.4 max=  92.2
+  cpu_k6_pct        mean=   1.4 p95=   1.8 max=   2.8
+  rss_backend_mb    mean= 294.1 p95= 303.0 max= 303.0
+  db_active         mean=   0.3 p95=   1.0 max=   2.0
+  db_total          mean=   3.6 p95=   5.0 max=   5.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=224 last=303 MB
+== perf/out/main-r-100
+  reqs=8462 rps=7.4 failed=0.00% leaks=0 probes_denied=207/207 429=0
+  read  med=46 p95=783 p99=1578 max=4110 ms
+  write med=82 p95=194 p99=292 max=367 ms
+  login med=55 p95=100 ms
+  cpu_machine_pct   mean=  42.9 p95=  67.0 max=  93.4
+  cpu_backend_pct   mean=   3.9 p95=   5.6 max=   7.0
+  cpu_postgres_pct  mean=  77.8 p95= 126.4 max= 178.1
+  cpu_k6_pct        mean=   2.2 p95=   3.0 max=   3.2
+  rss_backend_mb    mean= 306.9 p95= 308.0 max= 308.0
+  db_active         mean=   1.0 p95=   3.0 max=   6.0
+  db_total          mean=   6.1 p95=   9.0 max=  10.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=303 last=308 MB
+== perf/out/main-250
+  reqs=6236 rps=12.2 failed=0.00% leaks=0 probes_denied=142/142 429=0
+  read  med=2999 p95=6219 p99=11399 max=13484 ms
+  write med=3136 p95=5076 p99=5594 max=6444 ms
+  login med=113 p95=3292 ms
+  cpu_machine_pct   mean=  79.8 p95= 100.0 max= 100.0
+  cpu_backend_pct   mean=   8.0 p95=  11.4 max=  12.7
+  cpu_postgres_pct  mean= 146.4 p95= 189.0 max= 189.7
+  cpu_k6_pct        mean=   3.0 p95=   4.5 max=   6.2
+  rss_backend_mb    mean= 336.4 p95= 399.0 max= 399.0
+  db_active         mean=   5.3 p95=   9.0 max=  10.0
+  db_total          mean=   8.7 p95=  10.0 max=  10.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=308 last=399 MB
+== perf/out/pr357-40
+  reqs=2353 rps=3.0 failed=0.00% leaks=0 probes_denied=60/60 429=0
+  read  med=36 p95=724 p99=1250 max=1569 ms
+  write med=81 p95=100 p99=148 max=225 ms
+  login med=58 p95=72 ms
+  cpu_machine_pct   mean=  17.2 p95=  35.2 max=  45.6
+  cpu_backend_pct   mean=   2.1 p95=   4.0 max=   6.0
+  cpu_postgres_pct  mean=  29.5 p95=  64.5 max=  86.6
+  cpu_k6_pct        mean=   1.4 p95=   1.8 max=   1.8
+  rss_backend_mb    mean= 311.3 p95= 317.0 max= 317.0
+  db_active         mean=   0.3 p95=   1.0 max=   2.0
+  db_total          mean=   3.7 p95=   5.0 max=   7.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=235 last=317 MB
+== perf/out/pr357-100
+  reqs=8446 rps=7.4 failed=0.00% leaks=0 probes_denied=222/222 429=0
+  read  med=48 p95=812 p99=1654 max=3885 ms
+  write med=85 p95=222 p99=313 max=545 ms
+  login med=56 p95=85 ms
+  cpu_machine_pct   mean=  43.6 p95=  69.9 max=  96.5
+  cpu_backend_pct   mean=   4.2 p95=   6.0 max=   8.1
+  cpu_postgres_pct  mean=  78.8 p95= 131.3 max= 180.7
+  cpu_k6_pct        mean=   2.2 p95=   2.9 max=   3.2
+  rss_backend_mb    mean= 319.5 p95= 321.0 max= 321.0
+  db_active         mean=   1.0 p95=   4.0 max=   6.0
+  db_total          mean=   6.4 p95=  10.0 max=  10.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=317 last=321 MB
+== perf/out/pr357-250
+  reqs=6093 rps=12.1 failed=0.00% leaks=0 probes_denied=114/114 429=0
+  read  med=2970 p95=7398 p99=11517 max=17481 ms
+  write med=3183 p95=6426 p99=7486 max=7947 ms
+  login med=118 p95=3270 ms
+  cpu_machine_pct   mean=  79.1 p95= 100.0 max= 100.0
+  cpu_backend_pct   mean=   8.1 p95=  11.6 max=  13.0
+  cpu_postgres_pct  mean= 144.8 p95= 187.9 max= 188.2
+  cpu_k6_pct        mean=   2.9 p95=   4.4 max=   6.4
+  rss_backend_mb    mean= 334.9 p95= 386.0 max= 386.0
+  db_active         mean=   5.2 p95=   9.0 max=  10.0
+  db_total          mean=   8.8 p95=  10.0 max=  10.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=321 last=386 MB
+== perf/out/main-40
+  reqs=2310 rps=3.0 failed=0.00% leaks=0 probes_denied=57/57 429=0
+  read  med=37 p95=735 p99=1269 max=1882 ms
+  write med=82 p95=115 p99=152 max=217 ms
+  login med=59 p95=76 ms
+  cpu_machine_pct   mean=  17.2 p95=  36.9 max=  53.2
+  cpu_backend_pct   mean=   2.1 p95=   3.8 max=   5.4
+  cpu_postgres_pct  mean=   1.4 p95=  59.3 max=  99.8
+  cpu_k6_pct        mean=   1.4 p95=   1.8 max=   2.0
+  rss_backend_mb    mean= 292.1 p95= 305.0 max= 306.0
+  db_active         mean=   0.3 p95=   1.0 max=   4.0
+  db_total          mean=   3.8 p95=   6.0 max=   7.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=223 last=305 MB
+== perf/out/main-100
+  reqs=8478 rps=7.4 failed=0.00% leaks=0 probes_denied=219/219 429=0
+  read  med=51 p95=846 p99=1837 max=4324 ms
+  write med=91 p95=248 p99=376 max=601 ms
+  login med=59 p95=162 ms
+  cpu_machine_pct   mean=  46.2 p95=  74.1 max=  95.9
+  cpu_backend_pct   mean=   4.4 p95=   6.4 max=   8.5
+  cpu_postgres_pct  mean=   4.8 p95= 138.0 max= 176.4
+  cpu_k6_pct        mean=   2.3 p95=   3.2 max=   3.8
+  rss_backend_mb    mean= 307.5 p95= 308.0 max= 308.0
+  db_active         mean=   1.0 p95=   4.0 max=   7.0
+  db_total          mean=   6.6 p95=  10.0 max=  10.0
+  db_lock_waits     mean=   0.0 p95=   0.0 max=   0.0
+  rss_backend first=305 last=308 MB

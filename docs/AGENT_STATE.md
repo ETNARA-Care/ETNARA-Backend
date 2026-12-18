@@ -1,5 +1,22 @@
 # ETNARA Agent State
 
+## 2026-12-18 — Rendimiento en laboratorio local: 40, 100 y 250 usuarios (main frente a #357)
+
+- Autorizado por Rafa (17-dic, 21:44 AST). Solo laboratorio local, sin gastos, sin producción, sin merge ni despliegue.
+  #357 congelado en 511329c.
+- Herramientas: PR borrador #366 (rama `claude/perf-lab-local`, af9d4cc, solo `perf/`).
+- Informe y evidencia: `ops/integracion-controlada/RENDIMIENTO-LAB-2026-12-17.md` y la carpeta
+  `rendimiento-lab-2026-12-17/` (SHA256SUMS).
+- Resultado:
+  - 0 errores y 0 fugas en todos los niveles;
+  - lecturas p95 fuera de criterio ya con 40 usuarios, por la lista de turnos de administración y el centro de
+    operaciones;
+  - a 250 la CPU de Postgres se satura (detenido a los ~8 min);
+  - #357 frente a main, sin diferencia significativa.
+- Causa principal: 108 políticas RLS en 78 tablas llaman a `app_is_org_manager()` fila por fila. Recomendado
+  `(SELECT …)`, en un PR aparte.
+- Siguiente: revisión de GPT y DUET. Sin cambios de código hasta autorización.
+
 ## 2026-12-08 — 196 · ningún consentimiento sin documento publicado (rama claude/196-legales-publicados, sobre la 195)
 
 - Pedido por Rafa: no completar el registro ni aceptar consentimientos si el documento legal no está publicado. 196 añade published_url (https) a caregiver_legal_document_versions y el CHECK «aprobada ⇒ publicada»; como TODA aceptación exige la versión vigente aprobada, ninguna puede aceptarse sin documento publicado (registro, alta desde cuenta, novedades, cartera). app_caregiver_approved_legal_url(kind) da la dirección; las rutas legal-versions la devuelven (termsUrl, privacyUrl, marketingUrl).

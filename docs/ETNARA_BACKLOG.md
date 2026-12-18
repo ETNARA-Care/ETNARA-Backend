@@ -2,6 +2,18 @@
 
 ## In Progress
 
+### PERF-RLS-001 — Políticas RLS: evaluar `app_is_org_manager()` una vez por consulta
+- Hallazgo del laboratorio de rendimiento (18-dic): 108 políticas en 78 tablas la llaman fila por fila; es la primera
+  partida de tiempo de la base de datos. Propuesta: `(SELECT app_is_org_manager())` con migración nueva, pruebas RLS
+  completas y medición antes y después. Requiere autorización.
+
+### PERF-SHIFTS-002 — Lista de turnos de administración sin rango ni paginación
+- Devuelve todos los turnos de la agencia (1,3 s con 40 usuarios en el laboratorio) y crece con el historial.
+  Propuesta: rango por defecto o paginación en backend y frontend. Requiere autorización.
+
+### OBS-CE-003 — `POST …/care-events` responde 500 sin registro ni errorId
+- Usar `respondInternalError`. Revisar además que la asignación de `seedDemo` quede `accepted`.
+
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
 - Alcance propuesto: una foto opcional en Perfil → Datos; cambiar/borrar; incluida en «Descargar mis datos»; privada (solo su dueña). Compartirla con organizaciones requeriría aprobación aparte y consentimiento, como la Wallet.
