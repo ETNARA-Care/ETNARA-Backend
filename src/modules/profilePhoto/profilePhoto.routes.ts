@@ -48,7 +48,6 @@ async function sendPhoto(res: Response, ref: PhotoRef | null) {
   const body = await svc.readVerified(ref);
   res.setHeader("Content-Type", "image/jpeg");
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Content-Disposition", "inline");
   res.status(200).send(body);
 }
 
