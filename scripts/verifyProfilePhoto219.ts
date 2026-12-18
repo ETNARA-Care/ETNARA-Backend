@@ -490,6 +490,59 @@ async function main() {
   check("F27. Ana: 1 ficha y 1 foto para todas sus agencias (una autorización por agencia, sin duplicar identidad); ninguna función de SmartMatch ni de elegibilidad lee la foto ni sus autorizaciones",
     identAna.w === 1 && identAna.f === 1 && identAna.agencias >= 2 && smartFns.length === 0, { identAna, smartFns });
 
+  // --- F28 · revisión M1: autorizar y terminar la relación a la vez, en los dos órdenes -----------------------------------
+  const rtA = new pg.Client({ connectionString: u.toString() }); await rtA.connect();
+  const adm = new pg.Client({ connectionString: adminUrl }); await adm.connect();
+  const ctxSql2 = `SELECT set_config('app.current_user_id', $1, true), set_config('app.current_org_id', '', true), set_config('app.is_superadmin', 'false', true)`;
+  // Orden 1: la autorización va primero (sin confirmar); la terminación espera y, al confirmar, su disparador la revoca.
+  await rtA.query("BEGIN"); await rtA.query(ctxSql2, [ana.id]); await rtA.query(`SELECT public.app_care_photo_grant_set($1, true)`, [D]);
+  let endWaited = true;
+  const ending = adm.query(`UPDATE organization_worker_memberships SET status = 'inactive', ended_at = now() WHERE id = $1`, [anaInD]).finally(() => { endWaited = false; });
+  await new Promise((r) => setTimeout(r, 400)); const waited1 = endWaited;
+  await rtA.query("COMMIT"); await ending;
+  const open1 = (await q<{ n: number }>(`SELECT count(*)::int n FROM care_profile_photo_grants WHERE worker_id = $1 AND organization_id = $2 AND revoked_at IS NULL`, [ana.worker, D])).rows[0].n;
+  await q(`UPDATE organization_worker_memberships SET status = 'active', ended_at = NULL WHERE id = $1`, [anaInD]);
+  const after1 = await carePhoto(D, anaInD, tD);
+  // Orden 2: la terminación va primero (sin confirmar); la autorización espera y, al confirmar la terminación, falla.
+  await adm.query("BEGIN"); await adm.query(`UPDATE organization_worker_memberships SET status = 'inactive', ended_at = now() WHERE id = $1`, [anaInD]);
+  await rtA.query("BEGIN"); await rtA.query(ctxSql2, [ana.id]);
+  let grantWaited = true;
+  const granting = rtA.query(`SELECT public.app_care_photo_grant_set($1, true)`, [D]).then(() => "GRANTED", (e) => (e as Error).message).finally(() => { grantWaited = false; });
+  await new Promise((r) => setTimeout(r, 400)); const waited2 = grantWaited;
+  await adm.query("COMMIT"); const res2 = await granting; await rtA.query("ROLLBACK").catch(() => undefined);
+  await q(`UPDATE organization_worker_memberships SET status = 'active', ended_at = NULL WHERE id = $1`, [anaInD]);
+  const after2 = await carePhoto(D, anaInD, tD);
+  await rtA.end(); await adm.end();
+  check("F28. Autorizar y terminar a la vez: en un orden la terminación espera y revoca la autorización recién confirmada; en el otro la autorización espera y falla. Tras reactivar, nunca hay acceso",
+    waited1 && open1 === 0 && after1.status === 404 && waited2 && res2 === "PROFILE_PHOTO_CARE_RELATIONSHIP_REQUIRED" && after2.status === 404,
+    { waited1, open1, after1: after1.status, waited2, res2, after2: after2.status });
+
+  // --- F29 · revisión L5 y M2: ruta real de terminación, borrado de la relación, cambiar la foto y quitar Care --------
+  await careGrant(D, tAna, true);
+  const patchEnd = await call("PATCH", `/organizations/${D}/workers/${anaInD}`, tD, { status: "inactive" });
+  const viaApi = await carePhoto(D, anaInD, tD);
+  const reasonApi = (await q<{ r: string }>(`SELECT revoke_reason r FROM care_profile_photo_grants WHERE worker_id = $1 AND organization_id = $2 ORDER BY granted_at DESC LIMIT 1`, [ana.worker, D])).rows[0]?.r;
+  await call("PATCH", `/organizations/${D}/workers/${anaInD}`, tD, { status: "active" });
+  await careGrant(D, tAna, true);
+  const newPhoto = await png(660, 660, 25);
+  await call("POST", "/me/profile-photo", tAna, newPhoto, "image/png");
+  const mineNow = (await call("GET", "/me/profile-photo", tAna)).bytes;
+  const keptD = await carePhoto(D, anaInD, tD);
+  await q(`DELETE FROM organization_worker_memberships WHERE id = $1`, [anaInD]);
+  const delReason = (await q<{ r: string; open: number }>(`SELECT (SELECT revoke_reason FROM care_profile_photo_grants WHERE worker_id = $1 AND organization_id = $2 ORDER BY granted_at DESC LIMIT 1) r,
+      (SELECT count(*)::int FROM care_profile_photo_grants WHERE worker_id = $1 AND organization_id = $2 AND revoked_at IS NULL) open`, [ana.worker, D])).rows[0];
+  const prodOff = await call("PUT", `/platform/organizations/${A}/products`, tCentral, { care: false, network: true, reason: "Prueba 219: Care retirado temporalmente" });
+  const listNoCare = (await careGrants(tAna)).find((g) => g.organizationId === A);
+  const viewNoCare = await carePhoto(A, anaInA, tA);
+  const revokeNoCare = await careGrant(A, tAna, false);
+  const prodOn = await call("PUT", `/platform/organizations/${A}/products`, tCentral, { care: true, network: true, reason: "Prueba 219: Care restituido" });
+  const viewBack = await carePhoto(A, anaInA, tA);
+  check("F29. La ruta real de la agencia (PATCH status inactive) revoca; cambiar la foto conserva la autorización y la agencia ve la NUEVA; borrar la relación revoca; si la agencia pierde Care la autorización sigue visible y revocable para Ana, y al recuperar Care no hay acceso",
+    patchEnd.status === 200 && viaApi.status === 404 && reasonApi === "WORK_RELATIONSHIP_ENDED" && keptD.status === 200 && keptD.bytes.equals(mineNow)
+    && delReason?.r === "WORK_RELATIONSHIP_ENDED" && delReason.open === 0
+    && prodOff.status === 200 && listNoCare?.granted === true && viewNoCare.status !== 200 && revokeNoCare.body.status === "REVOKED" && prodOn.status === 200 && viewBack.status === 404,
+    { patchEnd: patchEnd.status, viaApi: viaApi.status, reasonApi, keptD: keptD.status, delReason, prodOff: prodOff.status, listNoCare, viewNoCare: viewNoCare.status, revokeNoCare: revokeNoCare.body, prodOn: prodOn.status, viewBack: viewBack.status });
+
   check("Z1. Ningún 500", errors500.length === 0, errors500.slice(0, 10));
   server.close(); await pool.end(); await rt.end(); await db.end();
   await srv.query(`DROP DATABASE ${own} WITH (FORCE)`); await srv.end();

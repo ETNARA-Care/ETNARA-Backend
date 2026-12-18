@@ -355,7 +355,8 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_care_photo_grants_me()
 RETURNS TABLE (organization_id uuid, organization_name text, granted boolean, granted_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
-DECLARE v_worker uuid := public.app_profile_photo_self_worker();
+-- Sin exigir el interruptor (revisión independiente L2): la persona siempre puede ver y revocar lo que autorizó.
+DECLARE v_worker uuid := public.app_profile_photo_self_worker_any();
 BEGIN
   RETURN QUERY
     SELECT o.id, o.name::text, g.id IS NOT NULL, g.granted_at
@@ -363,7 +364,9 @@ BEGIN
       JOIN public.organizations o ON o.id = owm.organization_id
       LEFT JOIN public.care_profile_photo_grants g
         ON g.worker_id = owm.worker_id AND g.organization_id = owm.organization_id AND g.revoked_at IS NULL
-     WHERE owm.worker_id = v_worker AND owm.status = 'active' AND public.app_org_has_product(o.id, 'CARE')
+     -- Agencias con Care, y también cualquiera con una autorización abierta aunque haya perdido Care (revisión M2):
+     -- así la persona la sigue viendo y puede revocarla.
+     WHERE owm.worker_id = v_worker AND owm.status = 'active' AND (public.app_org_has_product(o.id, 'CARE') OR g.id IS NOT NULL)
      ORDER BY o.name;
 END $$;
 
@@ -378,9 +381,11 @@ BEGIN
   IF p_grant THEN v_worker := public.app_profile_photo_self_worker(); ELSE v_worker := public.app_profile_photo_self_worker_any(); END IF;
   PERFORM 1 FROM public.workers WHERE id = v_worker FOR UPDATE;
   IF p_grant THEN
-    IF NOT EXISTS (SELECT 1 FROM public.organization_worker_memberships owm
-                    WHERE owm.worker_id = v_worker AND owm.organization_id = p_org AND owm.status = 'active')
-       OR NOT public.app_org_has_product(p_org, 'CARE') THEN
+    -- FOR SHARE sobre la relación laboral (revisión M1): una terminación simultánea espera a que esta autorización se
+    -- confirme (y su disparador la revoca), o esta autorización espera a la terminación y entonces falla.
+    PERFORM 1 FROM public.organization_worker_memberships owm
+      WHERE owm.worker_id = v_worker AND owm.organization_id = p_org AND owm.status = 'active' FOR SHARE;
+    IF NOT FOUND OR NOT public.app_org_has_product(p_org, 'CARE') THEN
       RAISE EXCEPTION 'PROFILE_PHOTO_CARE_RELATIONSHIP_REQUIRED' USING ERRCODE = 'P0002';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM public.caregiver_profile_photos WHERE worker_id = v_worker) THEN
@@ -404,8 +409,11 @@ END $$;
 CREATE OR REPLACE FUNCTION public.app_care_photo_revoke_on_work_end()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 BEGIN
-  IF TG_OP = 'UPDATE' AND (NEW.status = 'active' OR OLD.status IS DISTINCT FROM 'active') THEN
-    RETURN NULL;
+  IF TG_OP = 'UPDATE' THEN
+    -- Termina la relación de la pareja ANTERIOR si deja de estar activa o si la fila pasa a otra persona u organización
+    -- (revisión L1). Si antes ya no estaba activa, sus autorizaciones se revocaron entonces.
+    IF OLD.status IS DISTINCT FROM 'active' THEN RETURN NULL; END IF;
+    IF NEW.status = 'active' AND NEW.worker_id = OLD.worker_id AND NEW.organization_id = OLD.organization_id THEN RETURN NULL; END IF;
   END IF;
   IF EXISTS (SELECT 1 FROM public.organization_worker_memberships m
               WHERE m.worker_id = OLD.worker_id AND m.organization_id = OLD.organization_id AND m.status = 'active') THEN
@@ -421,7 +429,7 @@ BEGIN
 END $$;
 DROP TRIGGER IF EXISTS organization_worker_memberships_revoke_profile_photo ON public.organization_worker_memberships;
 CREATE TRIGGER organization_worker_memberships_revoke_profile_photo
-  AFTER UPDATE OF status OR DELETE ON public.organization_worker_memberships
+  AFTER UPDATE OF status, worker_id, organization_id OR DELETE ON public.organization_worker_memberships
   FOR EACH ROW EXECUTE FUNCTION public.app_care_photo_revoke_on_work_end();
 
 -- 4. Permisos: solo app_runtime ejecuta las funciones de entrada (self_worker solo devuelve la ficha de quien llama,
