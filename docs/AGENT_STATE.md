@@ -1,5 +1,15 @@
 # ETNARA Agent State
 
+## 2026-12-18 — Optimización controlada de rendimiento: mediciones A/B/C/D terminadas
+
+- Informe: `ops/integracion-controlada/RENDIMIENTO-OPTIMIZACION-2026-12-18.md`. Evidencia:
+  `optimizacion-rendimiento-2026-12-18/` (251 archivos, SHA256SUMS).
+- 20 ejecuciones: 0 errores, 0 tiempos agotados, 0 fugas y todos los sondeos a otra agencia denegados.
+- Con 40 usuarios, lecturas p95: A 641, B 603, C 520 y D 464 ms. Ningún escenario cumple ≤ 300 ms (centro de
+  operaciones y lista de turnos). Con 250, A se saturó; B y D sostienen un 25 % más de peticiones por segundo.
+- PR A #369, PR B #370 y ETNARAMVP #359 en borrador. Opción de 8 políticas, para decidir.
+- Siguiente: revisión de GPT y DUET. Sin merge, despliegue ni producción.
+
 ## 2026-12-18 — CHECKPOINT · Optimización controlada de rendimiento (PR A y PR B), mediciones en curso
 
 - Autorización de Rafa: 18-dic, 07:29 y 07:33 AST. Solo laboratorio local, datos sintéticos, sin producción ni

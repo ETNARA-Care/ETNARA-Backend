@@ -1,0 +1,79 @@
+[
+ {
+  "name": "app_family_only_member",
+  "args": 0,
+  "volatility": "STABLE",
+  "set_returning": false,
+  "returns": "boolean",
+  "security_definer": true,
+  "settings_read": [
+   "app.current_org_id",
+   "app.current_user_id"
+  ],
+  "tables_read": [
+   "ctx",
+   "organization_memberships",
+   "organization_worker_memberships",
+   "roles",
+   "user_roles",
+   "workers"
+  ],
+  "calls_other_functions": [
+   "app_is_superadmin"
+  ],
+  "references_row": false
+ },
+ {
+  "name": "app_has_active_membership",
+  "args": 0,
+  "volatility": "STABLE",
+  "set_returning": false,
+  "returns": "boolean",
+  "security_definer": true,
+  "settings_read": [
+   "app.current_org_id",
+   "app.current_user_id"
+  ],
+  "tables_read": [
+   "organization_memberships"
+  ],
+  "calls_other_functions": [],
+  "references_row": false
+ },
+ {
+  "name": "app_is_org_manager",
+  "args": 0,
+  "volatility": "STABLE",
+  "set_returning": false,
+  "returns": "boolean",
+  "security_definer": false,
+  "settings_read": [
+   "app.current_org_id",
+   "app.current_user_id"
+  ],
+  "tables_read": [
+   "organization_memberships",
+   "roles",
+   "user_roles"
+  ],
+  "calls_other_functions": [],
+  "references_row": false
+ },
+ {
+  "name": "app_is_superadmin",
+  "args": 0,
+  "volatility": "STABLE",
+  "set_returning": false,
+  "returns": "boolean",
+  "security_definer": false,
+  "settings_read": [
+   "app.current_user_id",
+   "app.is_superadmin"
+  ],
+  "tables_read": [
+   "platform_admins"
+  ],
+  "calls_other_functions": [],
+  "references_row": false
+ }
+]

@@ -1,0 +1,446 @@
+{
+ "/organizations/:org/me/shifts": {
+  "s0": {
+   "median": 109.4,
+   "p90": 124.1,
+   "mean": 114.6,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 18464
+  },
+  "s1": {
+   "median": 102.8,
+   "p90": 125.3,
+   "mean": 110.3,
+   "paired_median_diff_vs_s0": -6.5,
+   "bytes": 18464
+  },
+  "s2": {
+   "median": 64.5,
+   "p90": 86.8,
+   "mean": 70.5,
+   "paired_median_diff_vs_s0": -43.4,
+   "bytes": 18464
+  },
+  "s3": {
+   "median": 51.5,
+   "p90": 59.3,
+   "mean": 49.8,
+   "paired_median_diff_vs_s0": -62.8,
+   "bytes": 18464
+  },
+  "s4": {
+   "median": 50.2,
+   "p90": 59.8,
+   "mean": 51.0,
+   "paired_median_diff_vs_s0": -58.5,
+   "bytes": 18464
+  }
+ },
+ "/organizations/:org/shifts/:shift": {
+  "s0": {
+   "median": 26.3,
+   "p90": 32.3,
+   "mean": 25.8,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 490
+  },
+  "s1": {
+   "median": 24.6,
+   "p90": 31.2,
+   "mean": 25.7,
+   "paired_median_diff_vs_s0": -0.3,
+   "bytes": 490
+  },
+  "s2": {
+   "median": 22.9,
+   "p90": 29.8,
+   "mean": 24.5,
+   "paired_median_diff_vs_s0": -0.5,
+   "bytes": 490
+  },
+  "s3": {
+   "median": 24.5,
+   "p90": 30.3,
+   "mean": 26.3,
+   "paired_median_diff_vs_s0": -0.3,
+   "bytes": 490
+  },
+  "s4": {
+   "median": 26.1,
+   "p90": 34.6,
+   "mean": 26.9,
+   "paired_median_diff_vs_s0": 1.4,
+   "bytes": 490
+  }
+ },
+ "/organizations/:org/shifts/:shift/care-events": {
+  "s0": {
+   "median": 13.7,
+   "p90": 17.5,
+   "mean": 14.2,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 13
+  },
+  "s1": {
+   "median": 14.7,
+   "p90": 16.3,
+   "mean": 14.8,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 13
+  },
+  "s2": {
+   "median": 13.0,
+   "p90": 15.8,
+   "mean": 13.6,
+   "paired_median_diff_vs_s0": -0.4,
+   "bytes": 13
+  },
+  "s3": {
+   "median": 13.8,
+   "p90": 15.9,
+   "mean": 13.9,
+   "paired_median_diff_vs_s0": -0.1,
+   "bytes": 13
+  },
+  "s4": {
+   "median": 14.5,
+   "p90": 16.9,
+   "mean": 14.8,
+   "paired_median_diff_vs_s0": 0.8,
+   "bytes": 13
+  }
+ },
+ "/me/care-recipients": {
+  "s0": {
+   "median": 53.7,
+   "p90": 70.8,
+   "mean": 55.1,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 246
+  },
+  "s1": {
+   "median": 52.6,
+   "p90": 66.1,
+   "mean": 54.3,
+   "paired_median_diff_vs_s0": 1.3,
+   "bytes": 246
+  },
+  "s2": {
+   "median": 53.5,
+   "p90": 66.5,
+   "mean": 54.1,
+   "paired_median_diff_vs_s0": 2.1,
+   "bytes": 246
+  },
+  "s3": {
+   "median": 55.6,
+   "p90": 79.9,
+   "mean": 57.5,
+   "paired_median_diff_vs_s0": 1.8,
+   "bytes": 246
+  },
+  "s4": {
+   "median": 55.6,
+   "p90": 64.7,
+   "mean": 57.0,
+   "paired_median_diff_vs_s0": 4.6,
+   "bytes": 246
+  }
+ },
+ "/organizations/:org/care-recipients/:rcp/timeline": {
+  "s0": {
+   "median": 44.8,
+   "p90": 54.2,
+   "mean": 46.6,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 4404
+  },
+  "s1": {
+   "median": 45.9,
+   "p90": 50.8,
+   "mean": 46.0,
+   "paired_median_diff_vs_s0": -0.5,
+   "bytes": 4404
+  },
+  "s2": {
+   "median": 44.6,
+   "p90": 49.5,
+   "mean": 46.1,
+   "paired_median_diff_vs_s0": -0.2,
+   "bytes": 4404
+  },
+  "s3": {
+   "median": 76.8,
+   "p90": 84.2,
+   "mean": 79.1,
+   "paired_median_diff_vs_s0": 30.1,
+   "bytes": 4404
+  },
+  "s4": {
+   "median": 78.6,
+   "p90": 98.1,
+   "mean": 81.9,
+   "paired_median_diff_vs_s0": 31.4,
+   "bytes": 4404
+  }
+ },
+ "/organizations/:org/care-recipients/:rcp/family-shifts": {
+  "s0": {
+   "median": 219.3,
+   "p90": 250.5,
+   "mean": 225.7,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 10266
+  },
+  "s1": {
+   "median": 159.2,
+   "p90": 201.6,
+   "mean": 166.2,
+   "paired_median_diff_vs_s0": -61.3,
+   "bytes": 10266
+  },
+  "s2": {
+   "median": 123.5,
+   "p90": 134.2,
+   "mean": 125.6,
+   "paired_median_diff_vs_s0": -99.1,
+   "bytes": 10266
+  },
+  "s3": {
+   "median": 117.5,
+   "p90": 141.7,
+   "mean": 123.3,
+   "paired_median_diff_vs_s0": -100.7,
+   "bytes": 10266
+  },
+  "s4": {
+   "median": 117.3,
+   "p90": 160.3,
+   "mean": 126.0,
+   "paired_median_diff_vs_s0": -96.2,
+   "bytes": 10266
+  }
+ },
+ "/organizations/:org/conversations": {
+  "s0": {
+   "median": 26.5,
+   "p90": 47.4,
+   "mean": 31.8,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 2219
+  },
+  "s1": {
+   "median": 26.1,
+   "p90": 51.1,
+   "mean": 33.3,
+   "paired_median_diff_vs_s0": -0.7,
+   "bytes": 2219
+  },
+  "s2": {
+   "median": 29.3,
+   "p90": 50.0,
+   "mean": 32.4,
+   "paired_median_diff_vs_s0": -0.1,
+   "bytes": 2219
+  },
+  "s3": {
+   "median": 25.6,
+   "p90": 47.4,
+   "mean": 31.2,
+   "paired_median_diff_vs_s0": -0.1,
+   "bytes": 2219
+  },
+  "s4": {
+   "median": 30.5,
+   "p90": 49.4,
+   "mean": 33.2,
+   "paired_median_diff_vs_s0": 1.0,
+   "bytes": 2219
+  }
+ },
+ "/organizations/:org/conversations/:thread/messages": {
+  "s0": {
+   "median": 46.5,
+   "p90": 56.3,
+   "mean": 47.8,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 5883
+  },
+  "s1": {
+   "median": 47.1,
+   "p90": 62.4,
+   "mean": 48.5,
+   "paired_median_diff_vs_s0": 0.6,
+   "bytes": 5883
+  },
+  "s2": {
+   "median": 46.3,
+   "p90": 55.0,
+   "mean": 47.2,
+   "paired_median_diff_vs_s0": 1.8,
+   "bytes": 5883
+  },
+  "s3": {
+   "median": 46.4,
+   "p90": 52.8,
+   "mean": 46.6,
+   "paired_median_diff_vs_s0": 0.1,
+   "bytes": 5883
+  },
+  "s4": {
+   "median": 48.3,
+   "p90": 57.8,
+   "mean": 50.0,
+   "paired_median_diff_vs_s0": 1.9,
+   "bytes": 5883
+  }
+ },
+ "/organizations/:org/operations/center": {
+  "s0": {
+   "median": 669.1,
+   "p90": 835.2,
+   "mean": 690.9,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 110
+  },
+  "s1": {
+   "median": 264.4,
+   "p90": 357.6,
+   "mean": 282.4,
+   "paired_median_diff_vs_s0": -405.0,
+   "bytes": 110
+  },
+  "s2": {
+   "median": 270.4,
+   "p90": 329.7,
+   "mean": 278.5,
+   "paired_median_diff_vs_s0": -413.4,
+   "bytes": 110
+  },
+  "s3": {
+   "median": 268.0,
+   "p90": 321.8,
+   "mean": 274.5,
+   "paired_median_diff_vs_s0": -426.0,
+   "bytes": 110
+  },
+  "s4": {
+   "median": 247.7,
+   "p90": 315.5,
+   "mean": 256.4,
+   "paired_median_diff_vs_s0": -416.8,
+   "bytes": 110
+  }
+ },
+ "/organizations/:org/care-recipients": {
+  "s0": {
+   "median": 127.8,
+   "p90": 159.8,
+   "mean": 133.2,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 9491
+  },
+  "s1": {
+   "median": 130.6,
+   "p90": 147.7,
+   "mean": 134.2,
+   "paired_median_diff_vs_s0": 0.6,
+   "bytes": 9491
+  },
+  "s2": {
+   "median": 130.1,
+   "p90": 163.6,
+   "mean": 137.2,
+   "paired_median_diff_vs_s0": 1.2,
+   "bytes": 9491
+  },
+  "s3": {
+   "median": 134.1,
+   "p90": 151.9,
+   "mean": 138.3,
+   "paired_median_diff_vs_s0": 8.4,
+   "bytes": 9491
+  },
+  "s4": {
+   "median": 120.7,
+   "p90": 140.6,
+   "mean": 126.2,
+   "paired_median_diff_vs_s0": -4.7,
+   "bytes": 9491
+  }
+ },
+ "/organizations/:org/shifts": {
+  "s0": {
+   "median": 1157.2,
+   "p90": 1450.6,
+   "mean": 1228.4,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 232542
+  },
+  "s1": {
+   "median": 806.8,
+   "p90": 977.4,
+   "mean": 835.1,
+   "paired_median_diff_vs_s0": -303.1,
+   "bytes": 232542
+  },
+  "s2": {
+   "median": 407.6,
+   "p90": 517.5,
+   "mean": 427.7,
+   "paired_median_diff_vs_s0": -784.7,
+   "bytes": 232542
+  },
+  "s3": {
+   "median": 425.5,
+   "p90": 561.9,
+   "mean": 446.5,
+   "paired_median_diff_vs_s0": -701.4,
+   "bytes": 232542
+  },
+  "s4": {
+   "median": 415.8,
+   "p90": 516.6,
+   "mean": 440.8,
+   "paired_median_diff_vs_s0": -723.8,
+   "bytes": 232542
+  }
+ },
+ "/organizations/:org/workers": {
+  "s0": {
+   "median": 27.6,
+   "p90": 38.6,
+   "mean": 28.7,
+   "paired_median_diff_vs_s0": 0.0,
+   "bytes": 5147
+  },
+  "s1": {
+   "median": 27.7,
+   "p90": 35.3,
+   "mean": 29.5,
+   "paired_median_diff_vs_s0": 0.5,
+   "bytes": 5147
+  },
+  "s2": {
+   "median": 28.2,
+   "p90": 34.9,
+   "mean": 28.5,
+   "paired_median_diff_vs_s0": 0.7,
+   "bytes": 5147
+  },
+  "s3": {
+   "median": 17.5,
+   "p90": 21.8,
+   "mean": 18.2,
+   "paired_median_diff_vs_s0": -8.8,
+   "bytes": 5147
+  },
+  "s4": {
+   "median": 17.6,
+   "p90": 24.8,
+   "mean": 18.8,
+   "paired_median_diff_vs_s0": -8.5,
+   "bytes": 5147
+  }
+ }
+}

@@ -1,0 +1,1770 @@
+{
+ "summary": {
+  "contexts": 75,
+  "rlsTables": 189,
+  "tablesWithRows": 31,
+  "probes": 48750,
+  "select": 14175,
+  "update": 14175,
+  "delete": 14175,
+  "insert": 5925,
+  "visibleRowsBefore": 97501992,
+  "policies": 531,
+  "selected": 8,
+  "policiesWrapped": 8,
+  "selectedStillPerRow": 0,
+  "structuralDifferences": 0,
+  "empiricalDifferences": 37,
+  "differencesInRowsVisibleOrAffected": 0,
+  "differencesOnlyInDenialForm": 37,
+  "denialFormByTableOp": [
+   [
+    "shifts delete err:42501→ok:0",
+    37
+   ]
+  ],
+  "secondsBefore": 64,
+  "secondsAfter": 69,
+  "probesHash": "3904d5c314fa7efb609781ff9ade3ec3ed6dbd6a6bbf42022bfb94a81e7dc329",
+  "roleRegressionChecks": 294,
+  "roleRegressionFailures": 0
+ },
+ "structural": [],
+ "stillPerRow": [],
+ "regressions": [
+  {
+   "name": "+ adminA@A sees all shifts of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ adminA@A sees all assignments of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ adminA@A sees all care_events of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ adminA@A sees all care_recipients of A",
+   "pass": true,
+   "detail": "before ok (2/2), after ok (2/2)"
+  },
+  {
+   "name": "+ supervisorA@A sees all shifts of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ supervisorA@A sees all assignments of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ supervisorA@A sees all care_events of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ supervisorA@A sees all care_recipients of A",
+   "pass": true,
+   "detail": "before ok (2/2), after ok (2/2)"
+  },
+  {
+   "name": "+ adminA_workerB@A sees all shifts of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ adminA_workerB@A sees all assignments of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ adminA_workerB@A sees all care_events of A",
+   "pass": true,
+   "detail": "before ok (4/4), after ok (4/4)"
+  },
+  {
+   "name": "+ adminA_workerB@A sees all care_recipients of A",
+   "pass": true,
+   "detail": "before ok (2/2), after ok (2/2)"
+  },
+  {
+   "name": "+ workerA_accepted@A sees its assigned shifts",
+   "pass": true,
+   "detail": "before ok (1), after ok (1)"
+  },
+  {
+   "name": "- workerA_accepted@A does not see every shift of A",
+   "pass": true,
+   "detail": "before ok (1/4), after ok (1/4)"
+  },
+  {
+   "name": "- adminA_workerB@B (worker there) does not see every shift of B",
+   "pass": true,
+   "detail": "before ok (1/1), after ok (1/1)"
+  },
+  {
+   "name": "+ familyA@A sees its relative's record",
+   "pass": true,
+   "detail": "before ok (1), after ok (1)"
+  },
+  {
+   "name": "- familyA@A does not see every resident of A",
+   "pass": true,
+   "detail": "before ok (1/2), after ok (1/2)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no shifts",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no assignments",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no care_events",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no care_recipients",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no shifts",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no assignments",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no care_events",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no care_recipients",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@A sees no shifts",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@A sees no care_events",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@A sees no care_recipients",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@A sees no care_events",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@A sees no care_recipients",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A+superadmin sees no shifts",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none+superadmin sees no shifts",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A+superadmin sees no assignments",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none+superadmin sees no assignments",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A+superadmin sees no care_events",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none+superadmin sees no care_events",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A+superadmin sees no care_recipients",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none+superadmin sees no care_recipients",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- supervisorA@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_accepted@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_pending@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- workerA_inactiveOwm@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_workerB@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_workerA@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyA_revokedRel@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- familyAB@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_revokedMembership@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminA_invited@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- memberA_noRole@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- adminC_suspended@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdmin@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@A sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@A sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@A sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@A sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@B sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@B sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@B sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@B sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@C sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@C sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@C sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@C sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@none sees no shifts of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@none sees no assignments of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@none sees no care_events of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  },
+  {
+   "name": "- platformAdminRevoked@none sees no care_recipients of another organization",
+   "pass": true,
+   "detail": "before ok (0), after ok (0)"
+  }
+ ],
+ "diffs": [
+  {
+   "k": "adminA@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "supervisorA@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "supervisorA@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "workerA_accepted@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "workerA_accepted@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "workerA_pending@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "workerA_pending@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "workerA_inactiveOwm@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "workerA_inactiveOwm@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA_workerB@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "familyA_workerA@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "familyA_workerA@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "familyA@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "familyA@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "familyA_revokedRel@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "familyA_revokedRel@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "familyAB@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA_revokedMembership@A|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA_revokedMembership@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA_revokedMembership@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA_invited@A|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA_invited@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminA_invited@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "memberA_noRole@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "memberA_noRole@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminC_suspended@A|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "adminC_suspended@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdmin@A|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdmin@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdmin@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdminRevoked@A|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdminRevoked@A+superadmin|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdminRevoked@B|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdminRevoked@B+superadmin|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdminRevoked@C|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  },
+  {
+   "k": "platformAdminRevoked@C+superadmin|shifts|delete",
+   "before": "err:42501",
+   "after": "ok:0"
+  }
+ ],
+ "contexts": [
+  "adminA@A",
+  "adminA@B",
+  "adminA@C",
+  "adminA@none",
+  "supervisorA@A",
+  "supervisorA@B",
+  "supervisorA@C",
+  "supervisorA@none",
+  "workerA_accepted@A",
+  "workerA_accepted@B",
+  "workerA_accepted@C",
+  "workerA_accepted@none",
+  "workerA_pending@A",
+  "workerA_pending@B",
+  "workerA_pending@C",
+  "workerA_pending@none",
+  "workerA_inactiveOwm@A",
+  "workerA_inactiveOwm@B",
+  "workerA_inactiveOwm@C",
+  "workerA_inactiveOwm@none",
+  "adminA_workerB@A",
+  "adminA_workerB@B",
+  "adminA_workerB@C",
+  "adminA_workerB@none",
+  "familyA_workerA@A",
+  "familyA_workerA@B",
+  "familyA_workerA@C",
+  "familyA_workerA@none",
+  "familyA@A",
+  "familyA@B",
+  "familyA@C",
+  "familyA@none",
+  "familyA_revokedRel@A",
+  "familyA_revokedRel@B",
+  "familyA_revokedRel@C",
+  "familyA_revokedRel@none",
+  "familyAB@A",
+  "familyAB@B",
+  "familyAB@C",
+  "familyAB@none",
+  "adminA_revokedMembership@A",
+  "adminA_revokedMembership@B",
+  "adminA_revokedMembership@C",
+  "adminA_revokedMembership@none",
+  "adminA_invited@A",
+  "adminA_invited@B",
+  "adminA_invited@C",
+  "adminA_invited@none",
+  "memberA_noRole@A",
+  "memberA_noRole@B",
+  "memberA_noRole@C",
+  "memberA_noRole@none",
+  "adminC_suspended@A",
+  "adminC_suspended@B",
+  "adminC_suspended@C",
+  "adminC_suspended@none",
+  "platformAdmin@A",
+  "platformAdmin@A+superadmin",
+  "platformAdmin@B",
+  "platformAdmin@B+superadmin",
+  "platformAdmin@C",
+  "platformAdmin@C+superadmin",
+  "platformAdmin@none",
+  "platformAdmin@none+superadmin",
+  "platformAdminRevoked@A",
+  "platformAdminRevoked@A+superadmin",
+  "platformAdminRevoked@B",
+  "platformAdminRevoked@B+superadmin",
+  "platformAdminRevoked@C",
+  "platformAdminRevoked@C+superadmin",
+  "platformAdminRevoked@none",
+  "platformAdminRevoked@none+superadmin",
+  "seeded-FAMILY",
+  "seeded-ORGANIZATION_ADMIN",
+  "seeded-WORKER"
+ ]
+}

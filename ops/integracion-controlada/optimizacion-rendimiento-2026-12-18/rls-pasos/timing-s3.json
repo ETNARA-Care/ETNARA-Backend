@@ -1,0 +1,552 @@
+[
+ {
+  "role": "caregiver",
+  "route": "GET /me",
+  "status": 200,
+  "ms": 24,
+  "times": [
+   24,
+   20,
+   12,
+   12,
+   13,
+   11,
+   10
+  ],
+  "median": 12,
+  "calls": {
+   "app_is_superadmin": 5,
+   "app_has_active_membership": 5,
+   "app_is_org_admin": 4,
+   "app_residential_family_only": 2,
+   "app_family_only_member": 2,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_self_has_active_worker_access": 1,
+   "app_is_org_manager_definer": 1,
+   "app_my_org_features": 1
+  }
+ },
+ {
+  "role": "caregiver",
+  "route": "GET /organizations/:org/me/shifts",
+  "status": 200,
+  "ms": 63,
+  "times": [
+   63,
+   69,
+   58,
+   48,
+   42,
+   39,
+   38
+  ],
+  "median": 48,
+  "calls": {
+   "app_is_superadmin": 61,
+   "app_is_own_worker_membership": 31,
+   "app_worker_own_shift": 31,
+   "app_my_shift_preview": 30,
+   "app_is_technical_room": 30,
+   "app_residential_shift_punch_mode": 30,
+   "app_residential_punch_mode_internal": 30,
+   "app_has_active_membership": 13,
+   "app_residential_family_only": 7,
+   "app_family_only_member": 7,
+   "app_is_org_admin": 6,
+   "app_org_is_residential": 6,
+   "app_is_org_manager_definer": 4,
+   "app_is_org_manager": 2,
+   "app_worker_has_shift_assignment": 1,
+   "app_establishment_admin_for_recipient": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "caregiver",
+  "route": "GET /organizations/:org/shifts/:shift",
+  "status": 200,
+  "ms": 30,
+  "times": [
+   30,
+   47,
+   25,
+   20,
+   22,
+   26,
+   20
+  ],
+  "median": 25,
+  "calls": {
+   "app_is_superadmin": 19,
+   "app_has_active_membership": 10,
+   "app_is_org_admin": 6,
+   "app_residential_family_only": 4,
+   "app_family_only_member": 4,
+   "app_is_org_manager_definer": 3,
+   "app_org_is_residential": 3,
+   "app_is_org_manager": 2,
+   "app_assert_background_job": 2,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_is_own_worker_membership": 1,
+   "app_worker_has_shift_assignment": 1,
+   "app_notify_shifts_not_en_route": 1,
+   "app_smartmatch_expire_opportunities": 1,
+   "app_worker_own_shift": 1,
+   "app_is_technical_room": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "caregiver",
+  "route": "GET /organizations/:org/shifts/:shift/care-events",
+  "status": 200,
+  "ms": 16,
+  "times": [
+   16,
+   22,
+   11,
+   7,
+   9,
+   9,
+   12
+  ],
+  "median": 11,
+  "calls": {
+   "app_is_superadmin": 2,
+   "app_is_org_admin": 2,
+   "app_has_active_membership": 2,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "caregiver",
+  "route": "GET /organizations/:org/caregiver-conversations",
+  "status": 200,
+  "ms": 35,
+  "times": [
+   35,
+   20,
+   14,
+   13,
+   12,
+   11,
+   13
+  ],
+  "median": 13,
+  "calls": {
+   "app_is_superadmin": 2,
+   "app_is_org_admin": 2,
+   "app_has_active_membership": 2,
+   "app_notify_late_shift_arrivals": 1,
+   "app_assert_background_job": 1,
+   "app_shift_reports_generate_pending": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "caregiver",
+  "route": "GET /me/notifications",
+  "status": 200,
+  "ms": 15,
+  "times": [
+   15,
+   20,
+   9,
+   6,
+   7,
+   5,
+   9
+  ],
+  "median": 9,
+  "calls": {
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1
+  }
+ },
+ {
+  "role": "family",
+  "route": "GET /me/care-recipients",
+  "status": 200,
+  "ms": 62,
+  "times": [
+   62,
+   99,
+   85,
+   69,
+   71,
+   68,
+   66
+  ],
+  "median": 69,
+  "calls": {
+   "app_is_superadmin": 8,
+   "app_has_active_membership": 4,
+   "app_worker_has_recipient_assignment": 2,
+   "app_is_org_admin": 2,
+   "app_residential_user_has_recipient_now": 2,
+   "app_residential_worker_has_recipient": 2,
+   "app_org_is_residential": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1
+  }
+ },
+ {
+  "role": "family",
+  "route": "GET /organizations/:org/care-recipients/:rcp/timeline",
+  "status": 200,
+  "ms": 86,
+  "times": [
+   86,
+   163,
+   96,
+   90,
+   107,
+   77,
+   77
+  ],
+  "median": 90,
+  "calls": {
+   "app_family_has_recipient": 1263,
+   "app_family_recipient_shift": 437,
+   "app_is_superadmin": 108,
+   "app_is_own_worker_membership": 90,
+   "app_worker_has_shift_assignment": 90,
+   "app_family_visible_membership": 17,
+   "app_has_active_membership": 8,
+   "app_org_is_residential": 4,
+   "app_residential_family_only": 4,
+   "app_family_only_member": 4,
+   "app_assert_background_job": 3,
+   "app_is_org_admin": 2,
+   "app_is_org_manager_definer": 2,
+   "app_worker_has_recipient_assignment": 1,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_notify_late_shift_arrivals": 1,
+   "app_notify_shifts_not_en_route": 1,
+   "app_smartmatch_expire_opportunities": 1,
+   "app_shift_reports_generate_pending": 1,
+   "app_residential_user_has_recipient_now": 1,
+   "app_residential_worker_has_recipient": 1,
+   "app_family_visible_worker": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "family",
+  "route": "GET /organizations/:org/care-recipients/:rcp/family-shifts",
+  "status": 200,
+  "ms": 168,
+  "times": [
+   168,
+   137,
+   115,
+   118,
+   113,
+   113,
+   116
+  ],
+  "median": 116,
+  "calls": {
+   "app_family_has_recipient": 1354,
+   "app_family_recipient_shift": 995,
+   "app_family_visible_membership": 77,
+   "app_is_superadmin": 45,
+   "app_is_own_worker_membership": 35,
+   "app_worker_has_shift_assignment": 33,
+   "app_worker_own_shift": 33,
+   "app_family_visible_worker": 31,
+   "app_has_active_membership": 17,
+   "app_org_is_residential": 8,
+   "app_residential_family_only": 8,
+   "app_family_only_member": 8,
+   "app_is_org_admin": 6,
+   "app_user_authorized_for_recipient": 5,
+   "app_is_org_manager_definer": 4,
+   "app_is_org_manager": 1,
+   "app_recipient_room_id": 1,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_org_feature_enabled": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "family",
+  "route": "GET /organizations/:org/conversations",
+  "status": 200,
+  "ms": 115,
+  "times": [
+   115,
+   78,
+   71,
+   57,
+   62,
+   58,
+   59
+  ],
+  "median": 62,
+  "calls": {
+   "app_is_superadmin": 93,
+   "app_user_can_message_recipient": 28,
+   "app_org_is_residential": 24,
+   "app_worker_messaging_window": 24,
+   "app_has_active_membership": 11,
+   "app_is_org_admin": 8,
+   "app_is_org_manager": 3,
+   "app_is_org_manager_definer": 3,
+   "app_my_message_recipients": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "family",
+  "route": "GET /organizations/:org/conversations/:thread/messages",
+  "status": 200,
+  "ms": 37,
+  "times": [
+   37,
+   49,
+   40,
+   33,
+   36,
+   36,
+   58
+  ],
+  "median": 37,
+  "calls": {
+   "app_is_superadmin": 141,
+   "app_has_active_membership": 71,
+   "app_is_org_admin": 48,
+   "app_is_org_manager": 23,
+   "app_is_org_manager_definer": 23,
+   "app_user_can_message_recipient": 23,
+   "app_is_caregiver_thread": 20,
+   "app_thread_direct_guard": 20,
+   "app_assert_background_job": 2,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_notify_shifts_not_en_route": 1,
+   "app_smartmatch_expire_opportunities": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "admin",
+  "route": "GET /organizations/:org/operations/center",
+  "status": 200,
+  "ms": 260,
+  "times": [
+   260,
+   276,
+   282,
+   239,
+   224,
+   218,
+   218
+  ],
+  "median": 239,
+  "calls": {
+   "app_is_own_worker_membership": 495,
+   "app_worker_has_shift_assignment": 480,
+   "app_worker_own_shift": 480,
+   "app_establishment_admin_for_recipient": 480,
+   "app_has_active_membership": 103,
+   "app_is_superadmin": 42,
+   "app_is_org_admin": 38,
+   "app_is_org_manager": 34,
+   "app_is_org_manager_definer": 34,
+   "app_worker_has_recipient_assignment": 15,
+   "app_residential_user_has_recipient_now": 15,
+   "app_residential_worker_has_recipient": 15,
+   "app_residential_family_only": 5,
+   "app_family_only_member": 5,
+   "app_org_is_residential": 3,
+   "app_org_is_independent": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "admin",
+  "route": "GET /organizations/:org/care-recipients",
+  "status": 200,
+  "ms": 150,
+  "times": [
+   150,
+   136,
+   123,
+   121,
+   140,
+   124,
+   123
+  ],
+  "median": 124,
+  "calls": {
+   "app_has_active_membership": 127,
+   "app_is_org_admin": 52,
+   "app_is_org_manager": 50,
+   "app_is_org_manager_definer": 50,
+   "app_is_superadmin": 25,
+   "app_worker_has_recipient_assignment": 25,
+   "app_residential_user_has_recipient_now": 25,
+   "app_residential_worker_has_recipient": 25,
+   "app_notify_late_shift_arrivals": 1,
+   "app_assert_background_job": 1,
+   "app_shift_reports_generate_pending": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "admin",
+  "route": "GET /organizations/:org/shifts",
+  "status": 200,
+  "ms": 441,
+  "times": [
+   441,
+   596,
+   610,
+   590,
+   601,
+   628,
+   590
+  ],
+  "median": 596,
+  "calls": {
+   "app_has_active_membership": 939,
+   "app_is_org_admin": 470,
+   "app_is_org_manager": 468,
+   "app_is_org_manager_definer": 468,
+   "app_is_own_worker_membership": 465,
+   "app_worker_has_shift_assignment": 465,
+   "app_worker_own_shift": 465,
+   "app_establishment_admin_for_recipient": 465,
+   "app_is_technical_room": 465,
+   "app_is_superadmin": 8,
+   "app_residential_family_only": 3,
+   "app_family_only_member": 3,
+   "app_org_is_residential": 2,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "admin",
+  "route": "GET /organizations/:org/incidents",
+  "status": 200,
+  "ms": 28,
+  "times": [
+   28,
+   29,
+   19,
+   17,
+   18,
+   14,
+   13
+  ],
+  "median": 18,
+  "calls": {
+   "app_has_active_membership": 4,
+   "app_is_org_admin": 3,
+   "app_is_org_manager": 1,
+   "app_is_org_manager_definer": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "admin",
+  "route": "GET /organizations/:org/observations",
+  "status": 200,
+  "ms": 12,
+  "times": [
+   12,
+   28,
+   15,
+   18,
+   12,
+   9,
+   10
+  ],
+  "median": 12,
+  "calls": {
+   "app_has_active_membership": 4,
+   "app_is_org_admin": 3,
+   "app_assert_background_job": 2,
+   "app_is_org_manager": 1,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_is_org_manager_definer": 1,
+   "app_notify_shifts_not_en_route": 1,
+   "app_smartmatch_expire_opportunities": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "admin",
+  "route": "GET /organizations/:org/workers",
+  "status": 200,
+  "ms": 38,
+  "times": [
+   38,
+   36,
+   20,
+   18,
+   18,
+   17,
+   17
+  ],
+  "median": 18,
+  "calls": {
+   "app_is_superadmin": 9,
+   "app_has_active_membership": 7,
+   "app_residential_family_only": 4,
+   "app_family_only_member": 4,
+   "app_is_org_admin": 3,
+   "app_is_org_manager_definer": 3,
+   "app_org_is_residential": 3,
+   "app_is_org_manager": 1,
+   "app_advance_due_coverage_campaigns": 1,
+   "app_org_has_product": 1
+  }
+ },
+ {
+  "role": "admin",
+  "route": "GET /organizations/:org/conversations",
+  "status": 200,
+  "ms": 51,
+  "times": [
+   51,
+   36,
+   29,
+   26,
+   24,
+   24,
+   24
+  ],
+  "median": 26,
+  "calls": {
+   "app_is_superadmin": 73,
+   "app_has_active_membership": 50,
+   "app_is_org_admin": 26,
+   "app_user_can_message_recipient": 25,
+   "app_is_org_manager": 24,
+   "app_is_org_manager_definer": 24,
+   "app_notify_late_shift_arrivals": 1,
+   "app_assert_background_job": 1,
+   "app_shift_reports_generate_pending": 1,
+   "app_my_message_recipients": 1,
+   "app_residential_family_only": 1,
+   "app_family_only_member": 1,
+   "app_org_has_product": 1
+  }
+ }
+]

@@ -1,0 +1,72 @@
+PASS P1 legacy body has only { shifts } — ["shifts"]
+PASS P1 legacy returns all 60 shifts of A, none of B — 60
+PASS P2 admin all limit=1 — status 200, 60/60 rows, 60 pages, dups 0, ordered true, same true, content true
+PASS P2 admin all limit=2 — status 200, 60/60 rows, 30 pages, dups 0, ordered true, same true, content true
+PASS P2 admin all limit=3 — status 200, 60/60 rows, 20 pages, dups 0, ordered true, same true, content true
+PASS P2 admin all limit=7 — status 200, 60/60 rows, 9 pages, dups 0, ordered true, same true, content true
+PASS P2 admin all limit=50 — status 200, 60/60 rows, 2 pages, dups 0, ordered true, same true, content true
+PASS P2 admin all limit=200 — status 200, 60/60 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 status limit=1 — status 200, 18/18 rows, 18 pages, dups 0, ordered true, same true, content true
+PASS P3 status limit=2 — status 200, 18/18 rows, 9 pages, dups 0, ordered true, same true, content true
+PASS P3 status limit=3 — status 200, 18/18 rows, 6 pages, dups 0, ordered true, same true, content true
+PASS P3 status limit=7 — status 200, 18/18 rows, 3 pages, dups 0, ordered true, same true, content true
+PASS P3 status limit=50 — status 200, 18/18 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 status limit=200 — status 200, 18/18 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 recipient limit=1 — status 200, 33/33 rows, 33 pages, dups 0, ordered true, same true, content true
+PASS P3 recipient limit=2 — status 200, 33/33 rows, 17 pages, dups 0, ordered true, same true, content true
+PASS P3 recipient limit=3 — status 200, 33/33 rows, 11 pages, dups 0, ordered true, same true, content true
+PASS P3 recipient limit=7 — status 200, 33/33 rows, 5 pages, dups 0, ordered true, same true, content true
+PASS P3 recipient limit=50 — status 200, 33/33 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 recipient limit=200 — status 200, 33/33 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 covered limit=1 — status 200, 13/13 rows, 13 pages, dups 0, ordered true, same true, content true
+PASS P3 covered limit=2 — status 200, 13/13 rows, 7 pages, dups 0, ordered true, same true, content true
+PASS P3 covered limit=3 — status 200, 13/13 rows, 5 pages, dups 0, ordered true, same true, content true
+PASS P3 covered limit=7 — status 200, 13/13 rows, 2 pages, dups 0, ordered true, same true, content true
+PASS P3 covered limit=50 — status 200, 13/13 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 covered limit=200 — status 200, 13/13 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 uncovered limit=1 — status 200, 40/40 rows, 40 pages, dups 0, ordered true, same true, content true
+PASS P3 uncovered limit=2 — status 200, 40/40 rows, 20 pages, dups 0, ordered true, same true, content true
+PASS P3 uncovered limit=3 — status 200, 40/40 rows, 14 pages, dups 0, ordered true, same true, content true
+PASS P3 uncovered limit=7 — status 200, 40/40 rows, 6 pages, dups 0, ordered true, same true, content true
+PASS P3 uncovered limit=50 — status 200, 40/40 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 uncovered limit=200 — status 200, 40/40 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 dates limit=1 — status 200, 31/31 rows, 31 pages, dups 0, ordered true, same true, content true
+PASS P3 dates limit=2 — status 200, 31/31 rows, 16 pages, dups 0, ordered true, same true, content true
+PASS P3 dates limit=3 — status 200, 31/31 rows, 11 pages, dups 0, ordered true, same true, content true
+PASS P3 dates limit=7 — status 200, 31/31 rows, 5 pages, dups 0, ordered true, same true, content true
+PASS P3 dates limit=50 — status 200, 31/31 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 dates limit=200 — status 200, 31/31 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 status+recipient limit=1 — status 200, 5/5 rows, 5 pages, dups 0, ordered true, same true, content true
+PASS P3 status+recipient limit=2 — status 200, 5/5 rows, 3 pages, dups 0, ordered true, same true, content true
+PASS P3 status+recipient limit=3 — status 200, 5/5 rows, 2 pages, dups 0, ordered true, same true, content true
+PASS P3 status+recipient limit=7 — status 200, 5/5 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 status+recipient limit=50 — status 200, 5/5 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P3 status+recipient limit=200 — status 200, 5/5 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P4 open=1 limit=1 — status 200, 30/30 rows, 30 pages, dups 0, ordered true, same true, content true
+PASS P4 open=1 limit=2 — status 200, 30/30 rows, 15 pages, dups 0, ordered true, same true, content true
+PASS P4 open=1 limit=3 — status 200, 30/30 rows, 10 pages, dups 0, ordered true, same true, content true
+PASS P4 open=1 limit=7 — status 200, 30/30 rows, 5 pages, dups 0, ordered true, same true, content true
+PASS P4 open=1 limit=50 — status 200, 30/30 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P4 open=1 limit=200 — status 200, 30/30 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P5 caregiver (assigned only) limit=1 — status 200, 8/8 rows, 8 pages, dups 0, ordered true, same true, content true
+PASS P5 caregiver (assigned only) limit=2 — status 200, 8/8 rows, 4 pages, dups 0, ordered true, same true, content true
+PASS P5 caregiver (assigned only) limit=3 — status 200, 8/8 rows, 3 pages, dups 0, ordered true, same true, content true
+PASS P5 caregiver (assigned only) limit=7 — status 200, 8/8 rows, 2 pages, dups 0, ordered true, same true, content true
+PASS P5 caregiver (assigned only) limit=50 — status 200, 8/8 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P5 caregiver (assigned only) limit=200 — status 200, 8/8 rows, 1 pages, dups 0, ordered true, same true, content true
+PASS P5 caregiver legacy sees some but not all shifts of A — 8
+PASS P5 family refused in both modes, same status — 403/403
+PASS P5 other agency admin refused in both modes — 403/403
+PASS P5 B's admin pages only B (all 10, none of A) — 200 10
+PASS P6 limit=0 → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 limit=201 → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 limit=abc → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 limit twice → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 bad cursor → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 forged cursor → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 bad dateFrom → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 open=maybe → 400 — 400 {"error":"INVALID_PAGINATION"}
+PASS P6 limit=200 allowed, ≤ 200 rows — 200
+PASS P7 insert before cursor: 60 existing rows, no duplicate, none missing — 60
+PASS P8 room_id identical to legacy in every page (covered by content comparison)
+71/71 passed
