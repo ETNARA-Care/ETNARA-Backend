@@ -2,6 +2,16 @@
 -- de schema_migrations, para que un despliegue posterior la vuelva a aplicar. Ejecutar como dueño de la base, de una
 -- vez (tiene su propio BEGIN/COMMIT: no usar psql -1).
 BEGIN;
+-- A-008: vuelve a permitir periodos solapados. La columna late se conserva si alguna línea de ajuste la usa (borrarla
+-- perdería qué hojas entraron tarde); si ninguna la usa, se quita.
+DROP TRIGGER IF EXISTS pay_periods_no_overlap ON pay_periods;
+DROP FUNCTION IF EXISTS public.trg_pay_period_no_overlap();
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pay_period_timesheets WHERE late) THEN
+    ALTER TABLE pay_period_timesheets DROP COLUMN IF EXISTS late;
+  END IF;
+END $$;
 -- A-010: vuelve a permitir en la base la tarifa y la aprobación propias (el backend sigue rechazándolas).
 DROP TRIGGER IF EXISTS timesheets_no_self_review ON timesheets;
 DROP TRIGGER IF EXISTS worker_financial_rates_not_own ON worker_financial_rates;

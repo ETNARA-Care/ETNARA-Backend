@@ -77,3 +77,35 @@ DROP TRIGGER IF EXISTS worker_financial_rates_not_own ON worker_financial_rates;
 CREATE TRIGGER worker_financial_rates_not_own
   BEFORE INSERT OR UPDATE ON worker_financial_rates
   FOR EACH ROW EXECUTE FUNCTION public.trg_financial_rate_not_own();
+
+-- DUET-A-008 (hoja aprobada tras el cierre; periodos solapados).
+-- 1. Ningún periodo de pago se solapa con otro de la misma agencia. Un disparador (no una restricción de exclusión,
+--    que exigiría la extensión btree_gist) lo comprueba con un bloqueo por agencia, para que dos cierres a la vez no
+--    se cuelen. Los periodos que ya existan no se tocan: solo se impide crear o mover uno que se solape.
+-- 2. Una hoja aprobada después del cierre de su periodo entra en el siguiente cierre como línea de ajuste
+--    (pay_period_timesheets.late = true); el backend la incluye y la vista previa la muestra antes.
+ALTER TABLE pay_period_timesheets ADD COLUMN IF NOT EXISTS late boolean NOT NULL DEFAULT false;
+
+CREATE OR REPLACE FUNCTION public.trg_pay_period_no_overlap()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('pay_periods:' || NEW.organization_id::text, 0));
+  IF EXISTS (
+    SELECT 1 FROM pay_periods p
+    WHERE p.organization_id = NEW.organization_id AND p.id <> NEW.id
+      AND p.date_from <= NEW.date_to AND p.date_to >= NEW.date_from
+  ) THEN
+    RAISE EXCEPTION 'PAY_PERIOD_OVERLAP' USING ERRCODE = '23P01';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION public.trg_pay_period_no_overlap() FROM PUBLIC;
+DROP TRIGGER IF EXISTS pay_periods_no_overlap ON pay_periods;
+CREATE TRIGGER pay_periods_no_overlap
+  BEFORE INSERT OR UPDATE OF organization_id, date_from, date_to ON pay_periods
+  FOR EACH ROW EXECUTE FUNCTION public.trg_pay_period_no_overlap();

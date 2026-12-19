@@ -8,7 +8,12 @@
  *   A-010 (T9.3): an admin who is also a caregiver of the agency: own rate → 403; own timesheet approval → 403 (and
  *          dispute → 403); the database refuses both directly; another admin can do both; 2880 min over 180
  *          recorded → 400 (kept from B-007).
- *   A-008 (T9.2): see the A-008 block below.
+ *   A-008 (T9.2): a sheet of a closed day approved after the close is not lost: the preview of the closed day shows
+ *          what was saved and, apart, what is in no period; closing the same day again → 409 ALREADY_EXISTS; any
+ *          range that touches it → 409 OVERLAP (also a 1-day range over a closed period with no sheets, the D-009
+ *          nuance), and the database refuses a direct overlapping period; the preview of the next range shows the
+ *          late sheet and the next close takes it as an adjustment line (late = true), exactly once; two
+ *          overlapping closes at the same time → exactly one 201.
  */
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -150,6 +155,77 @@ async function main() {
       big.status === 400 && big.body.error === "APPROVED_EXCEEDS_RECORDED" && ok.status === 200, `${big.status} ${big.raw} / ${ok.status}`);
     const rateOther = await call("PUT", `/organizations/${org}/financial-rates/${owm}`, admin, { payRateCents: 2100, billRateCents: 3100, currency: "USD" });
     check("A-010: fijar la tarifa de otra persona sigue funcionando → 200", rateOther.status === 200, `${rateOther.status} ${rateOther.raw}`);
+
+    // ============================================================ DUET-A-008 (T9.2)
+    // A free stretch of days (no period of this agency within D-5..D+20), so the run never depends on earlier runs.
+    let D = "";
+    for (let i = 0; i < 50 && !D; i++) {
+      const cand = new Date(Date.UTC(2023, 0, 10) + Math.floor(Math.random() * 330) * 86_400_000).toISOString().slice(0, 10);
+      const busy = (await db.query(`SELECT 1 FROM pay_periods WHERE organization_id=$1 AND date_from <= $2::date + 20 AND date_to >= $2::date - 5`, [org, cand])).rowCount;
+      if (!busy) D = cand;
+    }
+    const day = (n: number) => new Date(Date.parse(`${D}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    async function sheetOn(date: string, startHourUtc: number, status: "approved" | "pending") {
+      const sid = (await db.query(`INSERT INTO shifts (organization_id, care_recipient_id, scheduled_start, scheduled_end, status)
+        VALUES ($1,$2,($3::date + make_interval(hours => $4)) AT TIME ZONE 'UTC',($3::date + make_interval(hours => $4 + 4)) AT TIME ZONE 'UTC','completed') RETURNING id`, [org, recipient, date, startHourUtc])).rows[0].id as string;
+      const asg = (await db.query(`INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, response_status) VALUES ($1,$2,$3,'accepted') RETURNING id`, [org, sid, owm])).rows[0].id;
+      return (await db.query(`INSERT INTO timesheets (organization_id, shift_id, assignment_id, organization_worker_membership_id, care_recipient_id, check_in_at, check_out_at, actual_check_in_at, actual_check_out_at, recorded_minutes, approved_minutes, pay_rate_cents_snapshot, bill_rate_cents_snapshot, pay_amount_cents, bill_amount_cents, status, reviewed_by_user_id, reviewed_at)
+        SELECT organization_id, id, $2, $3, care_recipient_id, scheduled_start, scheduled_end, scheduled_start, scheduled_end, 240,
+          CASE WHEN $4 = 'approved' THEN 240 END, 2000, 3000, CASE WHEN $4 = 'approved' THEN 8000 END, CASE WHEN $4 = 'approved' THEN 12000 END,
+          $4, CASE WHEN $4 = 'approved' THEN $5::uuid END, CASE WHEN $4 = 'approved' THEN now() END FROM shifts WHERE id = $1 RETURNING id`, [sid, asg, owm, status, adminId])).rows[0].id as string;
+    }
+    const PP = `/organizations/${org}/pay-periods`;
+    const close = (from: string, to: string) => call("POST", `${PP}/close`, admin, { dateFrom: from, dateTo: to, cadence: "custom" });
+    const preview = (from: string, to: string) => call("GET", `${PP}/preview?dateFrom=${from}&dateTo=${to}&cadence=custom`, admin);
+    const periodOf = async (sheetId: string) => (await db.query(`SELECT pay_period_id, late FROM pay_period_timesheets WHERE timesheet_id=$1`, [sheetId])).rows;
+
+    const s12 = await sheetOn(day(0), 14, "approved");
+    const c1 = await close(day(0), day(0));
+    check("A-008: cierre del día D con la hoja S12 aprobada → 201, 240 min",
+      c1.status === 201 && c1.body.period?.approved_minutes === 240, `${c1.status} ${c1.raw}`);
+    const p1 = c1.body.period?.id as string;
+    const s13 = await sheetOn(day(0), 19, "pending");
+    const approveLate = await call("POST", `/organizations/${org}/timesheets/${s13}/review`, admin, { decision: "approved" });
+    check("A-008: la hoja tardía S13 (mismo día, ya cerrado) se aprueba → 200", approveLate.status === 200, `${approveLate.status} ${approveLate.raw}`);
+    const pvClosed = await preview(day(0), day(0));
+    const cp = pvClosed.body.closedPeriods?.[0];
+    check("A-008: la vista previa del día cerrado muestra lo guardado (240 min, 1 hoja) y, aparte, lo que no está en ningún periodo (240 min, 1 hoja)",
+      pvClosed.status === 200 && pvClosed.body.closedPeriods?.length === 1 && cp?.id === p1 && cp?.approvedMinutes === 240 && cp?.timesheets === 1
+        && pvClosed.body.summary?.approvedMinutes === 240 && pvClosed.body.notInAnyPeriod?.timesheets === 1 && pvClosed.body.notInAnyPeriod?.approvedMinutes === 240,
+      `${pvClosed.status} ${JSON.stringify({ c: pvClosed.body.closedPeriods, s: pvClosed.body.summary, n: pvClosed.body.notInAnyPeriod })}`);
+    const again = await close(day(0), day(0));
+    const wider = await close(day(-1), day(0));
+    const around = await close(day(-2), day(2));
+    check("A-008: volver a cerrar D → 409 PAY_PERIOD_ALREADY_EXISTS; D-1..D y D-2..D+2 → 409 PAY_PERIOD_OVERLAP",
+      again.status === 409 && again.body.error === "PAY_PERIOD_ALREADY_EXISTS" && wider.status === 409 && wider.body.error === "PAY_PERIOD_OVERLAP"
+        && around.status === 409 && around.body.error === "PAY_PERIOD_OVERLAP", `${again.status} ${again.raw} / ${wider.status} ${wider.raw} / ${around.status} ${around.raw}`);
+    check("A-008: la base rechaza también un periodo solapado escrito directamente",
+      await dbRefuses(`INSERT INTO pay_periods (organization_id, date_from, date_to, cadence, status) VALUES ($1,$2::date,$3::date,'custom','closed')`, [org, day(-1), day(1)], "PAY_PERIOD_OVERLAP"));
+    const pvNext = await preview(day(1), day(3));
+    check("A-008: la vista previa del rango siguiente muestra la hoja tardía (1 hoja, 240 min) y la suma",
+      pvNext.status === 200 && pvNext.body.lateFromClosedPeriods?.timesheets === 1 && pvNext.body.lateFromClosedPeriods?.approvedMinutes === 240
+        && pvNext.body.summary?.approvedMinutes === 240 && (pvNext.body.closedPeriods ?? []).length === 0,
+      `${pvNext.status} ${JSON.stringify({ l: pvNext.body.lateFromClosedPeriods, s: pvNext.body.summary })}`);
+    const c2 = await close(day(1), day(3));
+    const link13 = await periodOf(s13);
+    const link12 = await periodOf(s12);
+    check("A-008 (T9.2): el siguiente cierre toma S13 como línea de ajuste (late) y S12 sigue en su periodo; los importes del periodo la incluyen",
+      c2.status === 201 && c2.body.period?.late_timesheets === 1 && c2.body.period?.approved_minutes === 240 && link13.length === 1 && link13[0].pay_period_id === c2.body.period?.id
+        && link13[0].late === true && link12.length === 1 && link12[0].pay_period_id === p1 && link12[0].late === false,
+      `${c2.status} ${c2.raw} ${JSON.stringify({ link13, link12 })}`);
+    // D-009 nuance: an empty closed period used to let an overlapping close through (201) and pick the late sheet.
+    const empty = await close(day(5), day(5));
+    const overEmpty = await close(day(4), day(5));
+    check("A-008 (matiz D-009): un periodo cerrado sin hojas tampoco admite un cierre que lo solape → 409 PAY_PERIOD_OVERLAP",
+      empty.status === 201 && overEmpty.status === 409 && overEmpty.body.error === "PAY_PERIOD_OVERLAP", `${empty.status} / ${overEmpty.status} ${overEmpty.raw}`);
+    const c3 = await close(day(6), day(7));
+    check("A-008: una hoja tardía entra una sola vez (el cierre posterior no la vuelve a tomar)",
+      c3.status === 201 && c3.body.period?.late_timesheets === 0 && (await periodOf(s13)).length === 1, `${c3.status} ${c3.raw}`);
+    const [x, y] = await Promise.all([close(day(10), day(12)), close(day(11), day(13))]);
+    const ok201 = [x, y].filter((r) => r.status === 201).length;
+    const overlap409 = [x, y].filter((r) => r.status === 409 && r.body.error === "PAY_PERIOD_OVERLAP").length;
+    check("A-008: dos cierres solapados a la vez → exactamente uno 201 y el otro 409 PAY_PERIOD_OVERLAP",
+      ok201 === 1 && overlap409 === 1, `${x.status} ${x.raw} / ${y.status} ${y.raw}`);
   } finally {
     for (const c of cleanups.reverse()) await c().catch(() => undefined);
     await db.end();

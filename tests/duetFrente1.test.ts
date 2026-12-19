@@ -69,3 +69,29 @@ describe("DUET-A-010: separation of duties in finance", () => {
     }
   });
 });
+
+const payPeriods = read("src/modules/timesheets/payPeriods.service.ts");
+
+describe("DUET-A-008: late timesheets and non-overlapping pay periods", () => {
+  it("the database refuses overlapping periods with a per-agency lock, without btree_gist", () => {
+    expect(m225).toContain("BEFORE INSERT OR UPDATE OF organization_id, date_from, date_to ON pay_periods");
+    expect(m225).toContain("PERFORM pg_advisory_xact_lock(hashtextextended('pay_periods:' || NEW.organization_id::text, 0));");
+    expect(m225).toContain("AND p.date_from <= NEW.date_to AND p.date_to >= NEW.date_from");
+    expect(m225).not.toMatch(/btree_gist/i);
+    expect(r225).toContain("DROP TRIGGER IF EXISTS pay_periods_no_overlap ON pay_periods;");
+  });
+
+  it("the close takes the same lock, answers 409 for the same range and for overlaps, and takes late sheets once as adjustment lines", () => {
+    expect(payPeriods).toContain('await sql`SELECT pg_advisory_xact_lock(hashtextextended(${"pay_periods:"+organizationId},0))`.execute(trx);');
+    expect(payPeriods).toContain('throw new RangeError("PAY_PERIOD_ALREADY_EXISTS")');
+    expect(payPeriods).toContain('if(/PAY_PERIOD_OVERLAP/.test((e as {message?:string}).message??""))throw new RangeError("PAY_PERIOD_OVERLAP");');
+    expect(payPeriods).toContain("AND NOT EXISTS(SELECT 1 FROM pay_period_timesheets lp WHERE lp.timesheet_id=${sql.raw(t)}.id)");
+    expect(payPeriods).toMatch(/,true FROM timesheets t WHERE t\.organization_id=\$\{organizationId\} AND \$\{lateSheet\("t"\)\}/);
+    expect(m225).toContain("ADD COLUMN IF NOT EXISTS late boolean NOT NULL DEFAULT false");
+  });
+
+  it("the preview of a closed range shows what was saved and, apart, what is in no period", () => {
+    expect(payPeriods).toContain("closedPeriods,...(closed.length?{notInAnyPeriod}:{})");
+    expect(payPeriods).toContain("lateFromClosedPeriods:");
+  });
+});
