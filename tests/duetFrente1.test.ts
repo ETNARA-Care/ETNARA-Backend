@@ -36,3 +36,36 @@ describe("DUET-B-010: a location reading is an indication, never proof", () => {
     expect(verification).toContain("if (!CAREGIVER_CHECK_IN_METHODS.has(input.verificationMethodCode)) throw new InvalidVerificationMethodError();");
   });
 });
+
+const noComments = (text: string) => text.replace(/--.*$/gm, "");
+const m225 = noComments(read("migrations/225_duet_frente1_finance_separation_pay_periods.sql"));
+const r225 = noComments(read("ops/225_duet_frente1_finance_separation_pay_periods.rollback.sql"));
+const timesheets = read("src/modules/timesheets/timesheets.service.ts");
+
+describe("DUET-B-010: the database accepts a NEAR arrival held for review only for an implausible precision", () => {
+  it("replaces the 101 rule with the same rule plus that case, and the rollback restores it (refusing if it would fail)", () => {
+    expect(m225).toContain("ALTER TABLE shift_arrivals DROP CONSTRAINT IF EXISTS shift_arrivals_check1;");
+    expect(m225).toContain("OR (proximity = 'NEAR' AND (accuracy_m IS NULL OR accuracy_m < 3))");
+    expect(r225).toContain("CHECK (needs_review = (proximity IN ('FAR','NO_CONSENT','UNAVAILABLE')))");
+    expect(r225).toContain("WHERE proximity = 'NEAR' AND needs_review");
+  });
+});
+
+describe("DUET-A-010: separation of duties in finance", () => {
+  it("own rate and own timesheet review are 403 in the service, whatever the role and the decision", () => {
+    expect(timesheets).toContain('if (membership.rows[0].worker_user_id === userId) throw new SelfFinanceActionForbiddenError("FINANCIAL_RATE_SELF_FORBIDDEN");');
+    expect(timesheets).toContain('if (current.worker_user_id === userId) throw new SelfFinanceActionForbiddenError("TIMESHEET_SELF_REVIEW_FORBIDDEN");');
+    // The check comes before the decision branch, so it covers approve and dispute alike.
+    expect(timesheets.indexOf('"TIMESHEET_SELF_REVIEW_FORBIDDEN"')).toBeLessThan(timesheets.indexOf('if (input.decision === "disputed")'));
+  });
+
+  it("the database enforces the same rule with triggers (SECURITY DEFINER, fixed search_path), and the rollback removes them", () => {
+    expect(m225).toContain("BEFORE INSERT OR UPDATE OF status, reviewed_by_user_id ON timesheets");
+    expect(m225).toContain("BEFORE INSERT OR UPDATE ON worker_financial_rates");
+    expect(m225.match(/SET search_path = public, pg_temp/g)?.length).toBeGreaterThanOrEqual(3);
+    for (const f of ["trg_timesheet_no_self_review", "trg_financial_rate_not_own", "app_worker_user_of_membership"]) {
+      expect(m225).toContain(`REVOKE ALL ON FUNCTION public.${f}(`);
+      expect(r225).toContain(`DROP FUNCTION IF EXISTS public.${f}(`);
+    }
+  });
+});

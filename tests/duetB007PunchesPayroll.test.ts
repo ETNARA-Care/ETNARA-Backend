@@ -121,7 +121,8 @@ describe("migration 200: the timesheet only counts time inside the shift", () =>
 describe("review, finance and payroll", () => {
   it("approving more than the recorded minutes needs a note, another approver and never beyond the real visit", () => {
     expect(timesheets).toContain('throw new RangeError("APPROVED_EXCEEDS_RECORDED");');
-    expect(timesheets).toContain('if (current.worker_user_id === userId) throw new RangeError("EXTRA_MINUTES_NEED_ANOTHER_APPROVER");');
+    // DUET-A-010 (frente 1) widened «another approver» from extra minutes to every review of one's own sheet.
+    expect(timesheets).toContain('if (current.worker_user_id === userId) throw new SelfFinanceActionForbiddenError("TIMESHEET_SELF_REVIEW_FORBIDDEN");');
     expect(timesheets).toContain('throw new RangeError("ADJUSTMENT_NOTE_REQUIRED");');
   });
 
