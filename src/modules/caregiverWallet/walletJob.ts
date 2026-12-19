@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { db } from "../../config/db.js";
 import { env } from "../../config/env.js";
-import { loadEmailConfig, sendCaregiverCredentialExpiryEmail, type WalletExpiryThreshold } from "../email/email.service.js";
+import { idempotencyKeyFor, loadEmailConfig, sendCaregiverCredentialExpiryEmail, type WalletExpiryThreshold } from "../email/email.service.js";
 import { StorageNotConfiguredError, deletePrivateObject } from "../storage/objectStorage.js";
 
 /**
@@ -46,7 +46,15 @@ export async function runWalletCycle(): Promise<WalletCycleResult> {
   for (const a of alerts.rows) {
     let status: "sent" | "failed" | "skipped";
     if (!emailConfig.apiKey) status = "skipped";
-    else status = (await sendCaregiverCredentialExpiryEmail(a.email, a.threshold, emailConfig)).status === "sent" ? "sent" : "failed";
+    else {
+      // R07-RESTO: one key per alert (credential, threshold and the alert's creation time, 227). A retry in a later
+      // cycle, or a second instance running the job at the same time, reuses it, so the provider never delivers the same
+      // alert twice (24 h window); an alert recreated after a date change gets a new key. Each send has a time limit,
+      // so a provider that hangs cannot stop the job.
+      const created = (await sql<{ at: string | null }>`SELECT public.app_wallet_job_alert_created_at(${a.credential_id}::uuid, ${a.threshold})::text AS at`.execute(db)).rows[0]?.at ?? "";
+      const key = idempotencyKeyFor("wallet-expiry", `${a.credential_id}:${a.threshold}:${created}`);
+      status = (await sendCaregiverCredentialExpiryEmail(a.email, a.threshold, emailConfig, key)).status === "sent" ? "sent" : "failed";
+    }
     await sql`SELECT public.app_wallet_job_alert_email_result(${a.credential_id}::uuid, ${a.threshold}, ${status})`.execute(db);
     if (status === "sent") result.alertsEmailed++; else if (status === "failed") result.alertsFailed++; else result.alertsSkipped++;
   }
@@ -68,11 +76,16 @@ export async function runWalletCycle(): Promise<WalletCycleResult> {
 
 export function startCaregiverWalletWorker(): () => void {
   if (env.CAREGIVER_WALLET_JOB !== "on") return () => undefined;
+  // R07-RESTO: one cycle at a time in this process (a slow cycle never overlaps the next tick).
+  let running = false;
   const tick = async () => {
+    if (running) return;
+    running = true;
     try {
       const r = await runWalletCycle();
       if (Object.values(r).some((n) => n > 0)) console.log("Caregiver wallet job", r);
     } catch (err) { console.error("Caregiver wallet job failed", { name: errName(err) }); }
+    finally { running = false; }
   };
   void tick();
   const timer = setInterval(() => void tick(), env.CAREGIVER_WALLET_JOB_INTERVAL_MINUTES * 60_000);
