@@ -1542,3 +1542,14 @@ Verify actual deployment configuration before changing deployment behavior.
 - Backend TypeScript build passes; 11 tests pass.
 - Exact next step: publish the isolated PR and merge only with user approval,
   then deploy the paired V23 care-actions PR.
+
+## 19-dic-2026 · DUET-B-013 (documentos de residentes y establecimientos)
+
+Rama `claude/duet-b013-documentos`, PR en borrador (frontend: ETNARAMVP, rama del mismo nombre).
+
+- **Tipos.** Lista cerrada: PDF, JPEG y PNG. El tipo se comprueba por los bytes iniciales y debe coincidir con el declarado. Lo demás recibe 415 `UNSUPPORTED_DOCUMENT_TYPE`.
+- **Metadatos.** Viajan en la cabecera `X-Document-Metadata` (JSON en base64url, permitida en CORS). Durante la transición se sigue aceptando la query.
+- **Claves de los objetos.** Las nuevas son `<prefijo>/<id>/file`, sin nombre original. Las antiguas se siguen leyendo desde `storage_key`.
+- **Descargas.** Siempre `attachment`, con el nombre neutro `documento-<id8>.<ext>`. Si el tipo guardado está fuera de la lista, se sirve como octet-stream.
+- **Pruebas.** `tests/duetB013Documents.test.ts` (13 pruebas). Hoy la suite completa da 1153/1154. El fallo es `edgeSecurityHttp` H18 por tiempo de espera local, y también falla sobre `main` limpio.
+- **Pendiente.** Quitar la lectura de la query cuando el frontend con la cabecera esté publicado.
