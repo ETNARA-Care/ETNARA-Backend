@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { deriveEmailCode, emailCodeIdempotencyKey as idempotencyKeyFor, hashEmailCode as keyedEmailCodeHash, isCurrentEmailCodeHash, sameEmailCodeHash } from "../../security/mfaEmailCode.js";
 import { sql, type Transaction } from "kysely";
 import { db, type Database } from "../../config/db.js";
 import { env } from "../../config/env.js";
@@ -263,29 +264,24 @@ async function accountEmail(trx: Trx, userId: string): Promise<string | null> {
 }
 
 /**
- * 3B-1 (R-07): the email code is DERIVED (HMAC with a subkey of MFA_ENCRYPTION_KEY) from the account and the
- * moment it expires. Only its hash is stored, as before; deriving it lets a re-send inside the 60 s window
- * repeat exactly the same email body, which Resend's Idempotency-Key requires to deduplicate.
+ * 3B-1 (R-07): the email code is DERIVED from the account and the moment it expires. Only a keyed hash of it is
+ * stored. Deriving it lets a re-send inside the 60 s window repeat exactly the same email body, which Resend's
+ * Idempotency-Key requires to deduplicate.
+ *
+ * 3B1-HKDF: subkeys through HKDF and a keyed stored hash (src/security/mfaEmailCode.ts). A pending code stored by
+ * the previous version counts as expired; MFA is off in production with 0 rows (P1), so nothing in use is lost.
  */
-function emailCodeSubkey(): Buffer {
-  return createHmac("sha256", requireKey()).update("etnara-mfa-email-code-v1").digest();
-}
 function derivedEmailCode(userId: string, nonce: string): string {
-  const mac = createHmac("sha256", emailCodeSubkey()).update(`code:${userId}:${nonce}`).digest();
-  return String(mac.readBigUInt64BE(0) % 100_000_000n).padStart(8, "0");
+  return deriveEmailCode(requireKey(), userId, nonce);
 }
-/** Idempotency-Key for one email code: opaque, no personal data, not reversible to the code. */
 function emailCodeIdempotencyKey(userId: string, nonce: string): string {
-  return `mfa-code/${createHmac("sha256", emailCodeSubkey()).update(`idem:${userId}:${nonce}`).digest("hex").slice(0, 40)}`;
+  return idempotencyKeyFor(requireKey(), userId, nonce);
 }
 function hashEmailCode(userId: string, code: string): string {
-  return createHash("sha256").update(`etnara-mfa-email:${userId}:${code.trim()}`).digest("hex");
+  return keyedEmailCodeHash(requireKey(), userId, code);
 }
-function sameHash(a: string, b: string): boolean {
-  const x = Buffer.from(a, "hex");
-  const y = Buffer.from(b, "hex");
-  return x.length === y.length && timingSafeEqual(x, y);
-}
+const sameHash = sameEmailCodeHash;
+const currentFormat = isCurrentEmailCodeHash;
 /** "ad***@example.com": enough for the person to recognise the mailbox, not to read it out. */
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf("@");
@@ -293,7 +289,7 @@ export function maskEmail(email: string): string {
   return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
 }
 function emailCodeOpen(row: MfaRow): boolean {
-  return !!row.email_code_hash && !!row.email_code_expires_at
+  return currentFormat(row.email_code_hash) && !!row.email_code_expires_at
     && new Date(row.email_code_expires_at).getTime() > Date.now()
     && row.email_code_attempts < MFA_EMAIL_CODE_MAX_ATTEMPTS;
 }
