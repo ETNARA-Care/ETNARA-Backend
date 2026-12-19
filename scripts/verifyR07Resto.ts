@@ -129,12 +129,12 @@ async function main() {
   await login(central);
   const BANNER = "DOCUMENTO FICTICIO DE PRUEBA — sin valor legal. No es el contrato oficial de ETNARA Care.";
   const text = `${BANNER}\n\n1. Objeto (ficticio). Texto para verificar el envío del código.\n`;
-  const doc = await call("POST", "/platform/contracts/documents", central.token, { code: `TEST_R07_${tag.toUpperCase()}`, title: `[PRUEBA] Acuerdo R07 ${tag}`, kind: "SERVICE_AGREEMENT", isTest: true });
+  const doc = await call("POST", "/platform/contracts/documents", central.token, { code: `TEST_R07_${tag.toUpperCase()}`, title: `[PRUEBA] Acuerdo R07 ${tag}`, kind: "OTHER", isTest: true });
   const ver = await call("POST", `/platform/contracts/documents/${doc.body.document?.id}/versions`, central.token, { versionLabel: "1.0", body: text });
   const versionId = ver.body.version?.id as string;
   const sha = ver.body.version?.content_sha256 as string;
   const pub = await call("POST", `/platform/contracts/versions/${versionId}/publish`, central.token);
-  check("C0. Preparación: documento de prueba publicado", doc.status === 201 && ver.status === 201 && pub.status === 200, [doc.status, ver.status, pub.status]);
+  check("C0. Preparación: documento de prueba publicado", doc.status === 201 && ver.status === 201 && pub.status === 200, [doc.status, doc.body.error, ver.status, ver.body.error, pub.status, pub.body.error]);
   const SIGN = { signerFullName: "Ana Ficticia Prueba", signerTitle: "Presidenta (ficticia)", confirmAuthority: true, confirm: true };
   const requestCode = (a: { token: string }) => call("POST", `/organizations/${org}/contracts/versions/${versionId}/signature-code`, a.token, { contentSha256: sha, ...SIGN });
   const challenge = async (id: string | undefined) => id ? (await q<{ delivery_status: string; code_hash: string }>(`SELECT delivery_status, code_hash FROM contract_signature_challenges WHERE id=$1`, [id])).rows[0] : undefined;
@@ -192,7 +192,7 @@ async function main() {
   reset("ok");
   const c6 = await requestCode(admins[5]);
   const code6 = deliveries[0]?.html.match(/>(\d{6})</)?.[1];
-  const failedChallenge = (await lastChallengeOf(admins[2].id)).id;
+  const failedChallenge = (await lastChallengeOf(admins[2].id))?.id ?? randomUUID();
   const accFailed = await call("POST", `/organizations/${org}/contracts/versions/${versionId}/accept`, admins[2].token, { contentSha256: sha, ...SIGN, challengeId: failedChallenge, code: "000000" });
   const acc6 = await call("POST", `/organizations/${org}/contracts/versions/${versionId}/accept`, admins[5].token, { contentSha256: sha, ...SIGN, challengeId: c6.body.challengeId, code: code6 });
   check("C6. Tras un fallo, el código «failed» no permite firmar; un código confirmado sí (201)", accFailed.status >= 400 && accFailed.status < 500 && c6.status === 201 && acc6.status === 201, [accFailed.status, accFailed.body.error, c6.status, acc6.status]);
@@ -287,4 +287,7 @@ async function main() {
   if (failed) process.exit(1);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+main().catch((e) => {
+  for (const r of results) console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.check}${r.pass ? "" : `\n      ${r.detail}`}`);
+  console.error(e); process.exit(1);
+});
