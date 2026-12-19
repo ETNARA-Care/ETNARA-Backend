@@ -10,7 +10,10 @@
  * Para cada uno: ninguna transacción abierta mientras responde el proveedor, tiempo límite, reintento sin duplicar
  * y estado coherente cuando el proveedor falla.
  *
- *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db>
+ *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db> \
+ *     npx tsx scripts/verifyR07Resto.ts [all|contracts|caregivers]
+ * En la CI la parte «contracts» corre junto a las verificaciones del módulo contractual (antes de que otras
+ * verificaciones reviertan migraciones de la base compartida) y la parte «caregivers» tras las de la cartera.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -66,6 +69,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 process.env.RESEND_API_KEY = "test-only-not-a-key";
 process.env.TURNSTILE_SECRET_KEY = "test-turnstile-secret-only";
 process.env.CAREGIVER_SIGNUP_HMAC_SECRET = "test-only-hmac-secret-0123456789abcdef";
+const PART = process.argv[2] ?? "all";
+if (!["all", "contracts", "caregivers"].includes(PART)) throw new Error("usage: verifyR07Resto.ts [all|contracts|caregivers]");
 const reset = (m: Mode = "ok") => { mode = m; posts.length = 0; deliveries.length = 0; onRequest = null; };
 
 async function main() {
@@ -112,6 +117,7 @@ async function main() {
   };
   const keyLeaks = (key: string | undefined, secrets: string[]) => !key || secrets.some((s) => s && key.includes(s));
 
+  if (PART !== "caregivers") {
   // ================================================================ C. Código para firmar un contrato
   const org = (await q<{ id: string }>(`INSERT INTO organizations (name,organization_type,status) VALUES ($1,'HOME_CARE_AGENCY','active') RETURNING id`, [`Agencia Ficticia R07 ${tag}`])).rows[0].id;
   const admins = [] as Array<{ email: string; id: string; token: string }>;
@@ -198,6 +204,10 @@ async function main() {
   const acc6 = await call("POST", `/organizations/${org}/contracts/versions/${versionId}/accept`, admins[5].token, { contentSha256: sha, ...SIGN, challengeId: c6.body.challengeId, code: code6 });
   check("C6. Tras un fallo, el código «failed» no permite firmar; un código confirmado sí (201)", accFailed.status >= 400 && accFailed.status < 500 && c6.status === 201 && acc6.status === 201, [accFailed.status, accFailed.body.error, c6.status, acc6.status]);
 
+    await call("PUT", `/platform/organizations/${org}/features/CONTRACTS`, central.token, { enabled: false, reason: "Fin del ensayo R07-RESTO (ficticio)" });
+  }
+  if (PART !== "contracts") {
+    const existing = await user("existing");
   // ================================================================ S. Autorregistro de cuidadores
   // El alta exige el interruptor y versiones legales aprobadas. Se guarda el estado del catálogo y se restaura al final.
   const legalBefore = (await q<{ document_kind: string; version: string; published_url: string | null; legal_approved: boolean; approved_by: string | null; approved_at: string | null }>(
@@ -214,7 +224,7 @@ async function main() {
     { posts: posts.length, deliveries: deliveries.length, key: posts[0]?.key });
   reset("hang");
   const tS = Date.now();
-  await processSignupRequest(admins[6].email, "turnstile-ok", "203.0.113.8");
+  await processSignupRequest(existing.email, "turnstile-ok", "203.0.113.8");
   const sMs = Date.now() - tS;
   check(`S2. «Ya tienes cuenta» con el proveedor colgado: termina en ≤ 2 × ${RESEND_TIMEOUT_MS / 1000} s, sin lanzar y sin transacciones abiertas`,
     posts.length === 2 && posts[0].key === posts[1].key && sMs < 2 * RESEND_TIMEOUT_MS + 3000 && (await openRuntimeTx()) === 0, { posts: posts.length, ms: sMs });
@@ -274,11 +284,11 @@ async function main() {
   check("W4. Aviso recreado tras cambiar la fecha (mismo umbral, dentro de 24 h): clave nueva y correo entregado",
     posts.length === 1 && posts[0].key !== wKey && deliveries.length === 1 && rows4[0]?.email_status === "sent", { posts: posts.map((p) => p.key), deliveries: deliveries.length, rows4 });
 
+    for (const sw of switchBefore) await q(`UPDATE platform_feature_switches SET enabled = $2 WHERE code = $1`, [sw.code, sw.enabled]);
+    for (const l of legalBefore) await q(`UPDATE caregiver_legal_document_versions SET legal_approved = $3, approved_by = $4, approved_at = $5, published_url = $6 WHERE document_kind = $1 AND version = $2`,
+      [l.document_kind, l.version, l.legal_approved, l.approved_by, l.approved_at, l.published_url]);
+  }
   // ---------------------------------------------------------------- limpieza y resultado
-  for (const sw of switchBefore) await q(`UPDATE platform_feature_switches SET enabled = $2 WHERE code = $1`, [sw.code, sw.enabled]);
-  for (const l of legalBefore) await q(`UPDATE caregiver_legal_document_versions SET legal_approved = $3, approved_by = $4, approved_at = $5, published_url = $6 WHERE document_kind = $1 AND version = $2`,
-    [l.document_kind, l.version, l.legal_approved, l.approved_by, l.approved_at, l.published_url]);
-  await call("PUT", `/platform/organizations/${org}/features/CONTRACTS`, central.token, { enabled: false, reason: "Fin del ensayo R07-RESTO (ficticio)" });
   server.close();
   await pool.end();
   await db.end();
