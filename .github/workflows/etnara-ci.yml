@@ -877,6 +877,10 @@ jobs:
           # cancelled shifts out of payroll. Both modes.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB007.ts
           npx tsx scripts/verifyDuetB007.ts
+          # 225 (auditoría Duet, frente 1: B-010, A-010, A-008): precisión inverosímil a revisión, separación de
+          # funciones en finanzas (tarifa y hoja propias), hojas tardías y periodos sin solaparse. Both modes.
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetFrente1.ts
+          npx tsx scripts/verifyDuetFrente1.ts
 
       - name: PostgreSQL 190 Perfil Profesional PR 1 (switch and legal versions validated by the database, uniform answer, Turnstile and honeypot, request limits, sign-up without organization, membership or role, single-use token and races, one account per e-mail, access kept with the switch off, owner-only profile, limits under concurrency, marketing consent, isolation from agencies, homes and sensitive tables, later invitation joins the same profile)
         env:
