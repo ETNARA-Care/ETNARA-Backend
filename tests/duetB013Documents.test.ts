@@ -123,6 +123,9 @@ describe("DUET-B-013 storage keys and downloads", () => {
     }
   });
   it("CORS allows the metadata header", () => {
-    expect(readFileSync(new URL("../src/security/cors.ts", import.meta.url), "utf8")).toContain("Content-Type, Authorization, X-Document-Metadata");
+    // Token by token, not the exact string: #357 adds X-ETNARA-Device to the same list, and both must survive together.
+    const src = readFileSync(new URL("../src/security/cors.ts", import.meta.url), "utf8");
+    const allowed = /"Access-Control-Allow-Headers",\s*"([^"]+)"/.exec(src)?.[1].split(",").map((h) => h.trim()) ?? [];
+    expect(allowed).toEqual(expect.arrayContaining(["Content-Type", "Authorization", "X-Document-Metadata"]));
   });
 });
