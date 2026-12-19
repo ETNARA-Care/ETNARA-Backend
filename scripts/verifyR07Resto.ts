@@ -17,9 +17,14 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import pg from "pg";
+import { applyPendingMigrations } from "./lib/runMigrations.js";
 
-const adminUrl = process.env.MIGRATIONS_DATABASE_URL;
+// Base PROPIA desechable (como verifyContract158): encender «Contratos» deja filas en organization_features y en su
+// historial (solo se puede añadir), y en la base compartida de la CI romperían la reversión de 146 que corre después.
+const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
+const adminUrl = serverUrl;
 if (!adminUrl || process.env.ETNARA_DISPOSABLE_DB !== "true") throw new Error("Requires MIGRATIONS_DATABASE_URL and ETNARA_DISPOSABLE_DB=true");
 if (process.env.NODE_ENV === "production") throw new Error("Production prohibited");
 if (/railway|rlwy|amazonaws|supabase|neon\.tech/i.test(adminUrl)) throw new Error("Hosted database refused");
@@ -74,12 +79,18 @@ if (!["all", "contracts", "caregivers"].includes(PART)) throw new Error("usage: 
 const reset = (m: Mode = "ok") => { mode = m; posts.length = 0; deliveries.length = 0; onRequest = null; };
 
 async function main() {
-  const db = new pg.Client({ connectionString: adminUrl });
+  const own = `etnara_r07_${randomBytes(4).toString("hex")}`;
+  const srv = new pg.Client({ connectionString: serverUrl }); await srv.connect();
+  await srv.query(`CREATE DATABASE ${own}`);
+  const ownUrlObj = new URL(serverUrl!); ownUrlObj.pathname = `/${own}`; const ownUrl = ownUrlObj.toString();
+  { const m = new pg.Client({ connectionString: ownUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
+    try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
+  const db = new pg.Client({ connectionString: ownUrl });
   await db.connect();
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
-  const u = new URL(adminUrl!); u.username = "app_runtime"; u.password = runtimePassword;
+  const u = new URL(ownUrl); u.username = "app_runtime"; u.password = runtimePassword;
   process.env.DATABASE_URL = u.toString();
   process.env.CONTRACTS_MODULE = "on";
   process.env.CONTRACTS_TEST_SIGNING = "on";
@@ -292,6 +303,7 @@ async function main() {
   server.close();
   await pool.end();
   await db.end();
+  await srv.query(`DROP DATABASE ${own} WITH (FORCE)`).catch(() => undefined); await srv.end();
   for (const r of results) console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.check}${r.pass ? "" : `\n      ${r.detail}`}`);
   const failed = results.filter((r) => !r.pass).length;
   console.log(`\n${results.length - failed}/${results.length} checks passed`);
