@@ -4,7 +4,7 @@ import { db } from "../../config/db.js";
 import { env } from "../../config/env.js";
 import { hashPassword } from "../../security/password.js";
 import { generateSessionToken, hashToken } from "../../security/sessionToken.js";
-import { loadEmailConfig, sendCaregiverAlreadyRegisteredEmail, sendCaregiverSignupVerificationEmail } from "../email/email.service.js";
+import { idempotencyKeyFor, loadEmailConfig, sendCaregiverAlreadyRegisteredEmail, sendCaregiverSignupVerificationEmail } from "../email/email.service.js";
 import { verifyTurnstile } from "./turnstile.js";
 
 /**
@@ -81,11 +81,13 @@ export async function processSignupRequest(email: string, turnstileToken: string
       SELECT public.app_caregiver_signup_request(${email}, ${tokenHash}, ${originHmac(ip)}) AS outcome`.execute(db);
     const outcome = r.rows[0]?.outcome;
     const config = loadEmailConfig();
+    // R07-RESTO: one key per request, derived from its single-use token (never the token itself).
+    const idempotencyKey = idempotencyKeyFor("caregiver-signup", rawToken);
     if (outcome === "NEW") {
-      const delivery = await sendCaregiverSignupVerificationEmail(email, rawToken, config);
+      const delivery = await sendCaregiverSignupVerificationEmail(email, rawToken, config, idempotencyKey);
       if (delivery.status !== "sent") console.error("Caregiver signup email delivery failed", { kind: "VERIFY", error: delivery.error });
     } else if (outcome === "EXISTING") {
-      const delivery = await sendCaregiverAlreadyRegisteredEmail(email, config);
+      const delivery = await sendCaregiverAlreadyRegisteredEmail(email, config, idempotencyKey);
       if (delivery.status !== "sent") console.error("Caregiver signup email delivery failed", { kind: "EXISTING", error: delivery.error });
     } else {
       console.warn("Caregiver signup request not processed", { reason: outcome === "THROTTLED" ? "THROTTLED" : "DISABLED" });
