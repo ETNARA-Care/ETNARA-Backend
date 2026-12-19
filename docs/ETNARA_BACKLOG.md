@@ -20,6 +20,9 @@
 ### PUSH-211 — Limpieza de Web Push bloqueada desde el 10-dic (23514)
 - Rama claude/push-limpieza-motivo, migración 211, PR en borrador. NO autorizado: merge, despliegue.
 - Pendiente tras desplegar: confirmar en registros «PUSH_CLEANUP {…}» y ausencia de «PUSH_CLEANUP failed».
+### DUET-B008-210 — Revocación de accesos que se propaga (auditoría Duet: B-008/B-028, A-003, A-006)
+- Status: **Rama claude/duet-b008-revocacion, PR en borrador (12-dic-2026).** NO autorizado: merge, despliegue. Pendiente: verificación por un auditor en su laboratorio y aprobación de Rafa.
+- Pendientes fuera de esta rama: interfaz en ETNARAMVP para retirar administración de hogar y dar de baja a una persona; auditoría de cada lectura de ficha y versionado de alergias (R-B008-6/8); las sesiones solo se cierran si la persona no tiene otra organización activa.
 
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
