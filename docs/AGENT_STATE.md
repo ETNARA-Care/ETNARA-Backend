@@ -1548,7 +1548,7 @@ Todos los PR son borradores. No hubo merges ni despliegues. #357 (511329c) y #36
 | L2 B-007 (D-07) | #371 `af17ce2` | main | Rebase limpio del parche, sin cambios de contenido | Verde |
 | L1 B-011 | #372 `9ec1f79` (migr. 221) | main | K5/K6: 40/42 → 42/42 | Verde |
 | L1 B-013 | #373 `b486ac5` + MVP #360 `a23b221` | main | 13 pruebas nuevas | Verde (ambos) |
-| L4 R07-RESTO | #376 (migr. 227) | main | 17/17 local; con `main` el código no termina (proveedor colgado) | Ver informe final |
+| L4 R07-RESTO | #376 `501b3da` (migr. 227) | main | 17/17 local; con `main` el código no termina (proveedor colgado) | Verde |
 | L3 B-003 | #374 `97bb02b` | #357 | verifyB003AccountLimit: 6/7 → 7/7 | Solo local (la CI corre en PR hacia main) |
 | M1 + M2 | #378 `677e645` | #357 | verifyMfaHkdfConcurrency: 3/9 → 9/9 | Solo local |
 | L1 B-001/B-002 | #379 `6eb3ab4` (migr. 223) | #346 | 26/42 → 42/42 | Solo local (138/139 pasos de la CI replicados) |
