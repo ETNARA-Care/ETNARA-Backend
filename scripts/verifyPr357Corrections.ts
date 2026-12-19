@@ -233,7 +233,9 @@ async function main() {
   // ------------------------------------------------------------------ L1: demo flag
   const ins = await asRuntime(m1.userId, `INSERT INTO organizations (name, organization_type, status, is_demo) VALUES ('x', 'HOME_CARE_AGENCY', 'active', true)`);
   const demoOrg = (await q<{ id: string }>(`INSERT INTO organizations (name, organization_type, status, is_demo) VALUES ($1, 'HOME_CARE_AGENCY', 'active', true) RETURNING id`, [`C357 demo ${tag}`])).rows[0].id;
-  // A member of the demo organization, in its tenant context (RLS lets the UPDATE reach the row).
+  // A member of the demo organization, in its tenant context. With 223 (DUET-B-001/B-002) only the platform writes
+  // organizations, so RLS no longer lets this UPDATE reach the row: it changes 0 rows. The trigger itself is then
+  // proved from the platform context, which RLS does let through (C-L1c).
   const dm = await person("dm");
   await q(`INSERT INTO organization_memberships (user_id, organization_id, status) VALUES ($1, $2, 'active')`, [dm.userId, demoOrg]);
   await rt.query("BEGIN");
@@ -248,7 +250,21 @@ async function main() {
   const stillDemo = (await q<{ d: boolean }>(`SELECT is_demo AS d FROM organizations WHERE id = $1`, [demoOrg])).rows[0].d;
   check("C-L1a app_runtime cannot INSERT an organization already marked demo", !ins.ok && /ORG_DEMO_FLAG_FUNCTION_ONLY/.test(ins.message), ins.ok ? "inserted" : ins.message);
   check("C-L1b app_runtime cannot lower the demo flag with a direct UPDATE even after setting the function's session variable",
-    /ORG_DEMO_FLAG_FUNCTION_ONLY|permission denied/.test(updMsg) && stillDemo, `${updMsg} demo=${stillDemo}`);
+    (/ORG_DEMO_FLAG_FUNCTION_ONLY|permission denied/.test(updMsg) || updMsg === "updated rows=0") && stillDemo, `${updMsg} demo=${stillDemo}`);
+  let platMsg = "";
+  const plat = await person("plat");
+  await q(`INSERT INTO platform_admins (user_id) VALUES ($1)`, [plat.userId]);
+  await rt.query("BEGIN");
+  try {
+    await rt.query(`SELECT set_config('app.current_user_id', $1, true), set_config('app.current_org_id', $2, true), set_config('app.is_superadmin', 'true', true)`, [plat.userId, demoOrg]);
+    await rt.query(`SELECT set_config('app.mfa_org_set_real', $1, true)`, [demoOrg]);
+    const r = await rt.query(`UPDATE organizations SET is_demo = false WHERE id = $1`, [demoOrg]);
+    platMsg = `updated rows=${r.rowCount}`;
+  } catch (e) { platMsg = String((e as Error).message); }
+  await rt.query("ROLLBACK");
+  const stillDemo2 = (await q<{ d: boolean }>(`SELECT is_demo AS d FROM organizations WHERE id = $1`, [demoOrg])).rows[0].d;
+  check("C-L1c even where RLS lets the UPDATE reach the row (platform context), the trigger refuses to lower the demo flag",
+    /ORG_DEMO_FLAG_FUNCTION_ONLY|permission denied/.test(platMsg) && stillDemo2, `${platMsg} demo=${stillDemo2}`);
 
   // ------------------------------------------------------------------ L2, L7, L11, M4
   const tr1 = await q(`TRUNCATE mfa_security_events`).then(() => "truncated", (e) => String(e.message));
