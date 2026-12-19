@@ -819,6 +819,10 @@ jobs:
           # 210 (DUET-B-008/B-028/A-003/A-006): removing a role, a home or a person takes access away at once,
           # flags future shifts left without an active caregiver (alert, not counted as covered), and is audited. Self-seeding fictitious agency; as app_runtime.
           npx tsx scripts/verifyPrivilegeRevocation.ts
+          # 224 (DUET-B-025): access invitations travel only by email (never in the response or the list), the list
+          # shows who created each access, every step is audited without address or token. In-memory provider (both modes).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB025.ts
+          npx tsx scripts/verifyDuetB025.ts
           # Etapa 0 (9-nov): Central never receives the agency administrator's activation link; list, resend with
           # token rotation, revoke, audit without secrets, limits. In-memory email provider (nothing is sent). Both modes.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts

@@ -250,7 +250,7 @@ async function main() {
 
   // ---- 6. «Informe del proveedor» y acceso familiar -----------------------------------------------------------------
   const fam = await call("POST", `/organizations/${L}/access-invitations`, tL, { type: "family", email: `s161-familia-${tag}@example.invalid`, careRecipientId: clientId, relationshipType: "hija" });
-  const famAct = await call("POST", "/access-invitations/activate", "", { token: fam.body.token, password });
+  const famAct = await call("POST", "/access-invitations/activate", "", { token: tokenFor(`s161-familia-${tag}@example.invalid`), password });
   const tFam = await login({ email: `s161-familia-${tag}@example.invalid` }, L);
   const content = { shift: { scheduledStart: iso(-120), scheduledEnd: iso(-60) }, organization: { name: `Práctica Lucía ${tag}` }, recipient: { name: "Carmen F." }, caregiver: { name: "Lucía" }, sections: {}, times: {}, incidents: [] };
   const rep = (await q<{ id: string; generated_at: string }>(`INSERT INTO shift_reports (organization_id, shift_id, organization_worker_membership_id, care_recipient_id, content, version, status)

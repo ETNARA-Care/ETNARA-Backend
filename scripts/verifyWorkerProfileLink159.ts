@@ -79,7 +79,11 @@ async function main() {
   async function inviteWorker(adminTok: string, o: string, email: string, name: string) {
     const w = await call("POST", `/organizations/${o}/workers`, adminTok, { displayName: name, internalRole: "CNA" });
     const inv = await call("POST", `/organizations/${o}/access-invitations`, adminTok, { type: "worker", email, workerMembershipId: w.body.membership?.id });
-    return { membershipId: w.body.membership?.id as string, workerId: w.body.membership?.worker_id as string, token: inv.body.token as string };
+    // DUET-B-025: the token is no longer returned to the manager; it is read from the (captured) invitation email.
+    const mailed = [...mails].reverse().find((m) => m.to === email.toLowerCase());
+    const token = /token=([a-f0-9]{64})/i.exec(mailed?.html ?? "")?.[1] ?? "";
+    if (inv.status !== 201 || "token" in (inv.body ?? {})) throw new Error("B-025: la respuesta de crear no debe llevar el token");
+    return { membershipId: w.body.membership?.id as string, workerId: w.body.membership?.worker_id as string, token };
   }
 
   const A = await org(`Casa Demo Ficticia ${tag}`), B = await org(`LaCasita Ficticia ${tag}`), X = await org(`Otra Agencia Ficticia ${tag}`);
@@ -165,7 +169,7 @@ async function main() {
   // Familia: sin cambios.
   const rec = (await q<{ id: string }>(`INSERT INTO care_recipients (organization_id, first_name, last_name, status) VALUES ($1,'Residente','Ficticio','active') RETURNING id`, [B])).rows[0].id;
   const fam = await call("POST", `/organizations/${B}/access-invitations`, tB, { type: "family", email: adminX.email, careRecipientId: rec, relationshipType: "hija" });
-  const famAcc = await call("POST", "/access-invitations/accept", tX, { token: fam.body.token });
+  const famAcc = await call("POST", "/access-invitations/accept", tX, { token: /token=([a-f0-9]{64})/i.exec([...mails].reverse().find((m) => m.to === adminX.email.toLowerCase())?.html ?? "")?.[1] ?? "" });
   check("W16. Invitación de familia con cuenta existente: sin cambios (FAMILY, sin perfil de cuidador)", famAcc.status === 200 && (await rolesOf(adminX, B)) === "FAMILY" && (await q(`SELECT 1 FROM workers WHERE user_id=$1`, [adminX.id])).rowCount === 0, [fam.status, famAcc.status, await rolesOf(adminX, B)]);
 
   // Nunca 500 en el flujo.
