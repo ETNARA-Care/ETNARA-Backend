@@ -150,7 +150,13 @@ async function main() {
     const flagged = alerts.find((a) => a.relatedEntityId === recent);
     check("Centro de operaciones: turno terminado hace 2 días sin entrada aparece para revisar", ops.status === 200 && !!flagged && flagged.key === `missed_check_in:${recent}` && flagged.title === "Turno terminado sin registro de entrada", `${ops.status} ${JSON.stringify(flagged)}`);
     check("Centro de operaciones: los de más de 7 días no se acumulan (el de hace 33 días no aparece)", !alerts.some((a) => a.relatedEntityId === past));
-    check("Centro de operaciones: un turno con entrada registrada no se marca", !alerts.some((a) => a.relatedEntityId === current) && (runtimeMode || !alerts.some((a) => a.relatedEntityId === endedNow)));
+    check("Centro de operaciones: un turno con entrada registrada en línea no se marca", !alerts.some((a) => a.relatedEntityId === current));
+    // DUET-B-007: an entry recorded without signal and synced after the end stays flagged
+    // until the agency approves or disputes its pending timesheet.
+    if (!runtimeMode) {
+      const offlineFlag = alerts.find((a) => a.relatedEntityId === endedNow);
+      check("Centro de operaciones: una entrada sin conexión enviada después del final se marca para revisar las horas", offlineFlag?.title === "Entrada registrada sin conexión: confirmar la visita", JSON.stringify(offlineFlag));
+    }
     const opsCg = await call("GET", `/organizations/${org}/operations/center`, carlos);
     check("Centro de operaciones: la cuidadora no tiene acceso (403)", opsCg.status === 403, `${opsCg.status}`);
 
