@@ -1,0 +1,174 @@
+[
+ {
+  "scenario": "setup: A first page",
+  "pass": true,
+  "detail": {
+   "rows": 50,
+   "agencies": [
+    "01"
+   ]
+  }
+ },
+ {
+  "scenario": "S1 in-place: delayed load-more of A after switching to B",
+  "pass": true,
+  "detail": {
+   "rows": 50,
+   "agencies": [
+    "02"
+   ],
+   "button": {
+    "visible": true,
+    "disabled": false
+   }
+  }
+ },
+ {
+  "scenario": "S1b next \u00abCargar m\u00e1s\u00bb in B brings only B, no duplicates",
+  "pass": false,
+  "detail": {
+   "rows": 86,
+   "agencies": [
+    "02"
+   ],
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S2 in-place: A's delayed first page after returning to B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "02"
+   ]
+  }
+ },
+ {
+  "scenario": "S3a#1 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "02"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3a#2 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "01"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3a#3 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "01"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3a#4 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "02"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3a#5 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "01"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3b#1 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "02"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3b#2 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "02"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3b#3 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "01"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3b#4 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "01"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S3b#5 ping-pong A\u2192B\u2192A\u2192B",
+  "pass": false,
+  "detail": {
+   "rows": 135,
+   "agencies": [
+    "02"
+   ],
+   "active": "B",
+   "unique": true
+  }
+ },
+ {
+  "scenario": "S4 UI flow (selector + menu) with delayed load-more of A",
+  "pass": false,
+  "detail": {
+   "note": "no \u00abCargar m\u00e1s\u00bb button: the list from the previous scenarios did not reset"
+  }
+ }
+]

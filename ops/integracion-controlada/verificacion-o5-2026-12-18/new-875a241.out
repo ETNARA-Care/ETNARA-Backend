@@ -1,0 +1,16 @@
+PASS setup: A first page — {"rows": 50, "agencies": ["01"]}
+PASS S1 in-place: delayed load-more of A after switching to B — {"rows": 50, "agencies": ["02"], "button": {"visible": true, "disabled": false}}
+PASS S1b next «Cargar más» in B brings only B, no duplicates — {"rows": 100, "agencies": ["02"], "unique": true}
+PASS S2 in-place: A's delayed first page after returning to B — {"rows": 50, "agencies": ["02"]}
+PASS S3a#1 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3a#2 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3a#3 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3a#4 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3a#5 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3b#1 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3b#2 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3b#3 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3b#4 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S3b#5 ping-pong A→B→A→B — {"rows": 50, "agencies": ["02"], "active": "B", "unique": true}
+PASS S4 UI flow (selector + menu) with delayed load-more of A — {"rows": 50, "agencies": ["02"]}
+15/15 passed

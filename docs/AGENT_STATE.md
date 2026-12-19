@@ -1529,3 +1529,12 @@ Verify actual deployment configuration before changing deployment behavior.
 - Backend TypeScript build passes; 11 tests pass.
 - Exact next step: publish the isolated PR and merge only with user approval,
   then deploy the paired V23 care-actions PR.
+
+## 18-dic-2026 (noche) · Verificación funcional de O-5 y plan definitivo de L1–L5 y M1–M6
+
+- **O-5, verificación funcional en Chrome con respuestas retrasadas.** Evidencia en `ops/integracion-controlada/verificacion-o5-2026-12-18/`.
+  - `527e6b1`: 2/15.
+  - `875a241`: 15/15, pero el muestreo mostró la lista de la agencia anterior hasta 7 s.
+  - Corregido en ETNARAMVP #359 `40f04f3`: la lista y los datos por turno se vacían al cambiar de organización. Resultado: 15/15 y 0 muestras con turnos ajenos. Pruebas 642/642, build correcto.
+- **Plan:** `ops/integracion-controlada/PLAN-REMEDIACION-DEFINITIVO.md`. Son 16 trabajos en 4 vías y 4 decisiones de Rafa (D-A a D-D).
+- **Siguiente paso:** revisión de GPT y DUET (#359 `40f04f3` y el plan) y decisiones D-A a D-D. Sin merges ni despliegues.

@@ -1,0 +1,93 @@
+[
+ {
+  "iter": 1,
+  "converged_s": 1.0,
+  "foreign_rows_seen_at_s": [],
+  "foreign_samples": 0,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ },
+ {
+  "iter": 2,
+  "converged_s": 1.0,
+  "foreign_rows_seen_at_s": [],
+  "foreign_samples": 0,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ },
+ {
+  "iter": 3,
+  "converged_s": 1.0,
+  "foreign_rows_seen_at_s": [],
+  "foreign_samples": 0,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ },
+ {
+  "iter": 4,
+  "converged_s": 1.3,
+  "foreign_rows_seen_at_s": [
+   1.1,
+   1.2
+  ],
+  "foreign_samples": 2,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ },
+ {
+  "iter": 5,
+  "converged_s": 1.1,
+  "foreign_rows_seen_at_s": [],
+  "foreign_samples": 0,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ },
+ {
+  "iter": 6,
+  "converged_s": 1.0,
+  "foreign_rows_seen_at_s": [],
+  "foreign_samples": 0,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ },
+ {
+  "iter": 7,
+  "converged_s": 1.0,
+  "foreign_rows_seen_at_s": [],
+  "foreign_samples": 0,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ },
+ {
+  "iter": 8,
+  "converged_s": 1.0,
+  "foreign_rows_seen_at_s": [],
+  "foreign_samples": 0,
+  "final_rows": 50,
+  "final_tags": [
+   "02"
+  ],
+  "unique": true
+ }
+]
