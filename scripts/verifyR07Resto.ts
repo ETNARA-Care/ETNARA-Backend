@@ -114,8 +114,6 @@ async function main() {
 
   // ================================================================ C. Código para firmar un contrato
   const org = (await q<{ id: string }>(`INSERT INTO organizations (name,organization_type,status) VALUES ($1,'HOME_CARE_AGENCY','active') RETURNING id`, [`Agencia Ficticia R07 ${tag}`])).rows[0].id;
-  if ((await q(`SELECT 1 FROM pg_constraint WHERE conname='organization_features_feature_code_check' AND pg_get_constraintdef(oid) LIKE '%CONTRACTS%'`)).rowCount)
-    await q(`INSERT INTO organization_features (organization_id,feature_code,enabled) VALUES ($1,'CONTRACTS',true)`, [org]);
   const admins = [] as Array<{ email: string; id: string; token: string }>;
   for (let i = 0; i < 7; i++) {
     const a = await user(`admin${i}`);
@@ -127,6 +125,9 @@ async function main() {
   const central = await user("central");
   await q(`INSERT INTO platform_admins (user_id) VALUES ($1)`, [central.id]);
   await login(central);
+  // «Contratos» se enciende por la ruta de Central (como verifyContract158), no escribiendo en la tabla.
+  const feat = await call("PUT", `/platform/organizations/${org}/features/CONTRACTS`, central.token, { enabled: true, reason: "Ensayo R07-RESTO (ficticio)" });
+  check("C00. Central enciende «Contratos» en la agencia ficticia", feat.status === 200, [feat.status, feat.body.error]);
   const BANNER = "DOCUMENTO FICTICIO DE PRUEBA — sin valor legal. No es el contrato oficial de ETNARA Care.";
   const text = `${BANNER}\n\n1. Objeto (ficticio). Texto para verificar el envío del código.\n`;
   const doc = await call("POST", "/platform/contracts/documents", central.token, { code: `TEST_R07_${tag.toUpperCase()}`, title: `[PRUEBA] Acuerdo R07 ${tag}`, kind: "OTHER", isTest: true });
@@ -277,7 +278,7 @@ async function main() {
   for (const sw of switchBefore) await q(`UPDATE platform_feature_switches SET enabled = $2 WHERE code = $1`, [sw.code, sw.enabled]);
   for (const l of legalBefore) await q(`UPDATE caregiver_legal_document_versions SET legal_approved = $3, approved_by = $4, approved_at = $5, published_url = $6 WHERE document_kind = $1 AND version = $2`,
     [l.document_kind, l.version, l.legal_approved, l.approved_by, l.approved_at, l.published_url]);
-  await q(`DELETE FROM organization_features WHERE organization_id=$1 AND feature_code='CONTRACTS'`, [org]).catch(() => undefined);
+  await call("PUT", `/platform/organizations/${org}/features/CONTRACTS`, central.token, { enabled: false, reason: "Fin del ensayo R07-RESTO (ficticio)" });
   server.close();
   await pool.end();
   await db.end();
