@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "../../config/db.js";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { MembershipNotActiveError } from "../../context/errors.js";
-import { classifyProximity, distanceMeters } from "./verification.proximity.js";
+import { classifyProximity, distanceMeters, implausibleAccuracy } from "./verification.proximity.js";
 export { ARRIVAL_RADIUS_M, classifyProximity, distanceMeters } from "./verification.proximity.js";
 import {
   AssignmentNotAcceptedError, NoAssignmentError, NotOrgManagerError, ShiftCancelledError, ShiftCompletedError,
@@ -144,7 +144,11 @@ export async function recordArrival(userId: string, organizationId: string, shif
         distanceM = result.distanceM;
       }
     }
-    const needsReview = proximity === "FAR" || proximity === "NO_CONSENT" || proximity === "UNAVAILABLE";
+    // DUET-B-010: «NEAR» comes from the phone's own reading; with a precision nobody's GPS gives (0 m) or none at
+    // all, it is not believable and goes to review like a far or missing reading. Judged on the stored (rounded)
+    // value, the one migration 225's check reads.
+    const needsReview = proximity === "FAR" || proximity === "NO_CONSENT" || proximity === "UNAVAILABLE"
+      || (proximity === "NEAR" && implausibleAccuracy(input.accuracyM === undefined ? undefined : Math.round(input.accuracyM)));
     await sql`SAVEPOINT arrival_insert`.execute(trx);
     const row = (await sql<{ occurred_at: string; proximity: string; distance_m: number | null; needs_review: boolean }>`
       INSERT INTO shift_arrivals (organization_id, shift_id, organization_worker_membership_id, recorded_by_user_id, occurred_at,

@@ -10,6 +10,18 @@ export class TimesheetForbiddenError extends Error {
   }
 }
 
+/**
+ * DUET-A-010 (separación de funciones): nobody sets their own pay rate or reviews their own timesheet,
+ * whatever their role. Another manager of the agency has to do it. Migration 225 enforces the same rule
+ * in the database. Answered as 403.
+ */
+export class SelfFinanceActionForbiddenError extends Error {
+  constructor(code: "FINANCIAL_RATE_SELF_FORBIDDEN" | "TIMESHEET_SELF_REVIEW_FORBIDDEN") {
+    super(code);
+    this.name = "SelfFinanceActionForbiddenError";
+  }
+}
+
 export class FinancialRateMembershipNotFoundError extends Error {
   constructor() {
     super("FINANCIAL_RATE_MEMBERSHIP_NOT_FOUND");
@@ -192,12 +204,14 @@ export async function upsertFinancialRate(
     if (residential && billRateCents !== null && billRateCents !== 0) throw new ResidentialBillingNotAvailableError();
     if (!residential && billRateCents === null) throw new FinancialRateInvalidError();
     const storedBillRate = residential ? 0 : billRateCents;
-    const membership = await sql<{ id: string }>`
-      SELECT id FROM organization_worker_memberships
-      WHERE id = ${membershipId} AND organization_id = ${organizationId}
+    const membership = await sql<{ id: string; worker_user_id: string | null }>`
+      SELECT owm.id, w.user_id AS worker_user_id
+      FROM organization_worker_memberships owm JOIN workers w ON w.id = owm.worker_id
+      WHERE owm.id = ${membershipId} AND owm.organization_id = ${organizationId}
       LIMIT 1
     `.execute(trx);
     if (!membership.rows[0]) throw new FinancialRateMembershipNotFoundError();
+    if (membership.rows[0].worker_user_id === userId) throw new SelfFinanceActionForbiddenError("FINANCIAL_RATE_SELF_FORBIDDEN");
 
     const previous = await sql`
       SELECT pay_rate_cents, bill_rate_cents, currency
@@ -374,6 +388,8 @@ export async function reviewTimesheet(
     const current = existing.rows[0];
     if (!current) throw new TimesheetNotFoundError();
     if (current.status === "approved") throw new TimesheetAlreadyApprovedError();
+    // DUET-A-010: approving or disputing one's own hours is never allowed.
+    if (current.worker_user_id === userId) throw new SelfFinanceActionForbiddenError("TIMESHEET_SELF_REVIEW_FORBIDDEN");
 
     let saved;
     if (input.decision === "disputed") {
@@ -413,7 +429,6 @@ export async function reviewTimesheet(
         if (current.actual_minutes === null || minutes > Number(current.actual_minutes)) {
           throw new RangeError("APPROVED_EXCEEDS_RECORDED");
         }
-        if (current.worker_user_id === userId) throw new RangeError("EXTRA_MINUTES_NEED_ANOTHER_APPROVER");
       }
       const payAmount = Math.round((minutes * Number(payRate)) / 60);
       // The client is billed at most the recorded minutes (C9.05, VERIF-A O-2): extra minutes
