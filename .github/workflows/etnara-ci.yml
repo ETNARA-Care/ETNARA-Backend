@@ -823,6 +823,10 @@ jobs:
           # shows who created each access, every step is audited without address or token. In-memory provider (both modes).
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB025.ts
           npx tsx scripts/verifyDuetB025.ts
+          # 224 (DUET-B-012): reads of resident records and documents, clinical changes (previous and new value) and
+          # archives are audited; those rows are readable only by an agency administrator (both modes).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB012.ts
+          npx tsx scripts/verifyDuetB012.ts
           # Etapa 0 (9-nov): Central never receives the agency administrator's activation link; list, resend with
           # token rotation, revoke, audit without secrets, limits. In-memory email provider (nothing is sent). Both modes.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts
