@@ -2,6 +2,11 @@
 
 ## In Progress
 
+### DUET-B001-B002-223 — Rol vigente exigido en la base de datos (auditoría Duet: B-001, B-002)
+
+- Estado: PR borrador apilado sobre #346. Migración 223 con verificador y reversión. Falta la revisión de GPT y DUET. Sin merge ni despliegue.
+- Cierre (05-PLAN §3): que `verifyDuetB001B002.ts` y las pruebas B-T1, B-T2, B-T4 y B-T5 del auditor B den 0 filas sobre el commit desplegado, y que lo reproduzca el auditor A.
+
 ### DUET-B008-210 — Revocación de accesos que se propaga (auditoría Duet: B-008/B-028, A-003, A-006)
 - Status: **Rama claude/duet-b008-revocacion, PR en borrador (12-dic-2026).** NO autorizado: merge, despliegue. Pendiente: verificación por un auditor en su laboratorio y aprobación de Rafa.
 - Pendientes fuera de esta rama: interfaz en ETNARAMVP para retirar administración de hogar y dar de baja a una persona; auditoría de cada lectura de ficha y versionado de alergias (R-B008-6/8); las sesiones solo se cierran si la persona no tiene otra organización activa.
