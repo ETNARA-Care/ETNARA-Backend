@@ -1538,3 +1538,25 @@ Verify actual deployment configuration before changing deployment behavior.
   - Corregido en ETNARAMVP #359 `40f04f3`: la lista y los datos por turno se vacían al cambiar de organización. Resultado: 15/15 y 0 muestras con turnos ajenos. Pruebas 642/642, build correcto.
 - **Plan:** `ops/integracion-controlada/PLAN-REMEDIACION-DEFINITIVO.md`. Son 16 trabajos en 4 vías y 4 decisiones de Rafa (D-A a D-D).
 - **Siguiente paso:** revisión de GPT y DUET (#359 `40f04f3` y el plan) y decisiones D-A a D-D. Sin merges ni despliegues.
+
+## 19-dic-2026 · Remediación de L1–L5 y M1–M6 (autorización de Rafa, 08:05)
+
+Todos los PR son borradores. No hubo merges ni despliegues. #357 (511329c) y #369 (1a4e178) siguen intactos.
+
+| Bloqueo | PR | Base | Prueba (antes → después) | CI oficial |
+|---|---|---|---|---|
+| L2 B-007 (D-07) | #371 `af17ce2` | main | Rebase limpio del parche, sin cambios de contenido | Verde |
+| L1 B-011 | #372 `9ec1f79` (migr. 221) | main | K5/K6: 40/42 → 42/42 | Verde |
+| L1 B-013 | #373 `b486ac5` + MVP #360 `a23b221` | main | 13 pruebas nuevas | Verde (ambos) |
+| L4 R07-RESTO | #376 (migr. 227) | main | 17/17 local; con `main` el código no termina (proveedor colgado) | Ver informe final |
+| L3 B-003 | #374 `97bb02b` | #357 | verifyB003AccountLimit: 6/7 → 7/7 | Solo local (la CI corre en PR hacia main) |
+| M1 + M2 | #378 `677e645` | #357 | verifyMfaHkdfConcurrency: 3/9 → 9/9 | Solo local |
+| L1 B-001/B-002 | #379 `6eb3ab4` (migr. 223) | #346 | 26/42 → 42/42 | Solo local (138/139 pasos de la CI replicados) |
+| L1 B-025 + B-012 | #377 `29bc2fc` (migr. 224) + MVP #361 `59393be` | #346 | B-025: 2/13 → 13/13 · B-012: 3/10 → 10/10 | Solo local · MVP verde |
+| L1 B-010, A-010, A-008 | #375 `2bed68d` (migr. 225) | #371 | verifyDuetFrente1: 21/21; B-007 sigue 30/30 | Solo local |
+
+Pendiente:
+- **C-1:** su texto solo está en el PDF del informe 3B-1; hay que pedírselo a DUET.
+- **L5:** R4 ya se rechaza en el servidor (P12); falta evidencia del propietario para R4, R5, R7 y R8.
+- **M3–M6:** requieren despliegue o acción del propietario.
+- **AUTH-RLS-006:** sin cubrir (223 no toca asignaciones).
