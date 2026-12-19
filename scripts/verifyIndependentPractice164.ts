@@ -136,6 +136,12 @@ async function main() {
     const arrP = await call("POST", `/organizations/${P}/shifts/${sP}/arrival`, tP, { clientEventId: randomUUID() });
     const ciP = await call("POST", `/organizations/${P}/shifts/${sP}/check-in`, tP, { verificationMethodCode: "CAREGIVER_SESSION" });
     const evtP = await call("POST", `/organizations/${P}/shifts/${sP}/care-events`, tP, { typeCode: "MEAL", careRecipientId: cPid, payload: { mealType: "Almuerzo", amountConsumed: "Mitad" } });
+    // DUET-B-007 / VERIF-A O-3: a visit cannot end before the scheduled start.
+    // The schedule is locked once the caregiver is en route or arrived (app_shift_update_guard),
+    // so this test-only time shift skips triggers in its own transaction (superuser client).
+    await q("BEGIN"); await q("SET LOCAL session_replication_role = replica");
+    await q(`UPDATE shifts SET scheduled_start = now() - interval '1 minute' WHERE id = $1`, [sP]);
+    await q("COMMIT");
     const coP = await call("POST", `/organizations/${P}/shifts/${sP}/check-out`, tP, {});
     const opNotes = await notes(pUser, P), famNotes = await notes(famUser, P);
     const selfP = opNotes.filter((t) => SELF_TYPES.includes(t));
