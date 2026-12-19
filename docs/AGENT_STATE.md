@@ -1560,3 +1560,15 @@ Pendiente:
 - **L5:** R4 ya se rechaza en el servidor (P12); falta evidencia del propietario para R4, R5, R7 y R8.
 - **M3–M6:** requieren despliegue o acción del propietario.
 - **AUTH-RLS-006:** sin cubrir (223 no toca asignaciones).
+
+## 19-dic-2026 (tarde) · C-1, compatibilidad conjunta, AUTH-RLS-006 y solicitud de dictamen a DUET
+
+- **C-1:** corregido en ETNARAMVP #358 `d10471f`. La confirmación del cambio de app ahora envía `recoveryCode`. La prueba de regresión falla sin la corrección y pasa con ella; estáticas 646/646.
+- **Compatibilidad conjunta:**
+  - **Backend:** #380 [NO INTEGRAR] fusiona todos los PR. CI oficial verde en `6d7db78`: 166/166, PG18 17/17 y SmartMatch.
+  - **Correcciones en los PR por la combinación:** #373 `6634e5c` (prueba de CORS por elemento) y #377 `38fdfe0` (auditoría de las invitaciones de Central).
+  - **Adaptación pendiente:** C-L1b, que #379 debe incorporar cuando se rebase sobre #357 (`e100c25`).
+  - **Frontend:** los cuatro PR fusionados en local: 656/656, tsc, lint y build.
+- **AUTH-RLS-006:** reproducido (un miembro sin rol lee 45/45 asignaciones y 0 residentes). Clasificación propuesta: Baja, defensa en profundidad, no bloquea; se corrige después de #369.
+- **Solicitud a DUET:** `ops/integracion-controlada/SOLICITUD-DICTAMEN-DUET-CIERRE.md`.
+- **Siguiente paso:** Rafa la reenvía a DUET y GPT. Sin merges ni despliegues.
