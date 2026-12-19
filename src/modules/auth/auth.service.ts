@@ -137,7 +137,8 @@ export async function login(
   }
   const validPassword = await verifyPassword(password, user.password_hash);
   if (!validPassword || user.status !== "active") {
-    await recordLoginFailure(identifier);
+    // L3 / DUET-B-003: the failure counts for the account (all its identifiers), not only for the typed text.
+    await recordLoginFailure(identifier, [user.email, user.phone]);
     throw new InvalidCredentialsError();
   }
 

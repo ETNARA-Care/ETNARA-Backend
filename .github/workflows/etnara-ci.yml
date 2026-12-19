@@ -785,6 +785,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyPr357Corrections.ts
 
+      - name: PostgreSQL L3 / DUET-B-003 login limit per account
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyB003AccountLimit.ts
+
       - name: PostgreSQL PR #357 GPT findings B and C (PG16)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -1055,6 +1061,12 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyPr357Corrections.ts
+
+      - name: PostgreSQL 18 L3 / DUET-B-003 login limit per account
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyB003AccountLimit.ts
 
       - name: PostgreSQL 18 PR #357 GPT findings B and C (PG18)
         env:
