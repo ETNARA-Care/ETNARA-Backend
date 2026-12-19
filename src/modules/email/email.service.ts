@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 /**
  * Transactional email delivery via Resend.
  * Uses RESEND_API_KEY for authentication without exposing the key value.
