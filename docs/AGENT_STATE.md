@@ -1587,3 +1587,10 @@ Pendiente:
 - **Bloqueos operativos:** siguen vigentes y no se reclasifican (§8 del acta).
 - **Acta:** `ops/integracion-controlada/ACTA-CIERRE-TECNICO-AUDITORIA-INTEGRAL.md`.
 - Sin merges, despliegues ni gastos.
+
+## 20-dic-2026 16:43 · Cierre técnico aprobado por Rafa
+
+- Rafa aprobó el cierre técnico de la auditoría integral conforme al acta `cdeb609` y a los dictámenes de DUET y GPT.
+- #380 está cerrado sin merge. La rama `claude/compat-conjunta-cierre` (`c992474`) y su historial se conservan.
+- Los demás PR siguen intactos hasta su autorización expresa de integración controlada. #357 sigue en `511329c` y #369 en `1a4e178`.
+- No se inicia otra auditoría general.
