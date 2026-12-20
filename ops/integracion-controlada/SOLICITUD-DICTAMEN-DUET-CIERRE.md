@@ -18,7 +18,7 @@ Para cada hallazgo, confirmar o rechazar que la corrección lo cierra. Cada fila
 | L1 · B-001 + B-002 | #379 · `6eb3ab4` (223) | #346 | `verifyDuetB001B002`: 26/42 → 42/42; pruebas B-T1/T2/T4/T5 del auditor B: 1 fila → 0 |
 | L1 · B-025 + B-012 | #377 · `38fdfe0` (224) | #346 | `verifyDuetB025`: 2/13 → 13/13; `verifyDuetB012`: 3/10 → 10/10 |
 | L1 · B-010, A-010, A-008 | #375 · `2bed68d` (225) | #371 | `verifyDuetFrente1`: 21/21 (pruebas T9.2 y T9.3); B-007 sigue 30/30 |
-| L3 · B-003 | #374 · `97bb02b` | #357 | `verifyB003AccountLimit`: 6/7 → 7/7 |
+| L3 · B-003 | #374 · `97bb02b` | #357 | `verifyB003AccountLimit`: 5/7 → 7/7 (corregido según el dictamen) |
 | L4 · R07-RESTO | #376 · `501b3da` (227) | main | `verifyR07Resto`: contratos 9/9 y cuidadores 8/8 (sin la corrección, el envío se queda esperando sin límite) |
 | M1 · 3B1-HKDF y M2 · 3B1-CONC | #378 · `677e645` | #357 | `verifyMfaHkdfConcurrency`: 3/9 → 9/9 |
 
@@ -26,7 +26,7 @@ Para cada hallazgo, confirmar o rechazar que la corrección lo cierra. Cada fila
 
 | Bloqueo / hallazgo | PR · commit | Prueba |
 |---|---|---|
-| M2 · **C-1** (pregunta 2, p. 4) | #358 · `d10471f` | `tests/mfa-login-b004.test.mjs`: falla sin la corrección (5/6) y pasa con ella. Total 646/646 |
+| M2 · **C-1** (pregunta 2, p. 4) | #358 · `d10471f` | `tests/mfa-login-b004.test.mjs`: falla sin la corrección (5/6) y pasa con ella. Total 645/645 en la CI oficial |
 | B-013 (frontend) | #360 · `a23b221` | `duet-b013-documents.test.mjs`; CI en verde |
 | B-025 (frontend) | #361 · `59393be` | Pruebas estáticas, lint y build; CI en verde |
 | O-5 (dictamen del 18-dic) | #359 · `40f04f3` | Verificación en navegador: 15/15 y 0 muestras con turnos ajenos (`verificacion-o5-2026-12-18/`) |
@@ -44,7 +44,7 @@ Al combinarlos aparecieron estos conflictos e incompatibilidades. Cada PR tendr�
 5. **#379 y #357.** Con 223, C-L1b de `verifyPr357Corrections` recibe «0 filas» en vez del error del trigger; la marca demo queda intacta. Se adapta C-L1b y se añade C-L1c, que prueba el trigger desde la plataforma (`e100c25`, comentado en #379).
 6. **#377 y las invitaciones de Central.** 224 añade su fila `ACCESS_INVITATION_CREATED` también a las invitaciones de Central, que ya escriben `ORG_ADMIN_INVITATION_CREATED`. T07 y T08 de `verifyCentralAdminInvitations` fallaban por esa fila extra. Se conservan las dos auditorías: T07 y T08 leen ahora las filas de Central, y T07b comprueba la de 224 (`38fdfe0` en #377; local 45/45 y 46/46).
 
-**Frontend.** Hubo un conflicto en `api/client.ts`: #358 añade cabeceras a `request` y #360 las añade a `postBinary`, y se conservan las dos. Con los cuatro PR fusionados localmente: 656/656 pruebas estáticas, tsc, lint sin errores y build.
+**Frontend.** Hubo un conflicto en `api/client.ts`: #358 añade cabeceras a `request` y #360 las añade a `postBinary`, y se conservan las dos. Con los cuatro PR fusionados localmente: 655/655 pruebas estáticas (cifra del dictamen), tsc, lint sin errores y build.
 
 **Orden de integración que exigen las dependencias:**
 1. #346

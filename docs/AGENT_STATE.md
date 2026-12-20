@@ -1572,3 +1572,18 @@ Pendiente:
 - **AUTH-RLS-006:** reproducido (un miembro sin rol lee 45/45 asignaciones y 0 residentes). Clasificación propuesta: Baja, defensa en profundidad, no bloquea; se corrige después de #369.
 - **Solicitud a DUET:** `ops/integracion-controlada/SOLICITUD-DICTAMEN-DUET-CIERRE.md`.
 - **Siguiente paso:** Rafa la reenvía a DUET y GPT. Sin merges ni despliegues.
+
+## 20-dic-2026 · Acta de cierre técnico
+
+- **C-L1c precisada** en #380 `c992474`:
+  - C-L1c: control de alcance de la RLS (1 fila).
+  - C-L1d: mensaje exacto `ORG_DEMO_FLAG_FUNCTION_ONLY` y marca demo intacta. Con el disparador desactivado, C-L1d falla.
+  - CI oficial 50670642247: 183/183, con `verifyPr357Corrections` 28/28 en PostgreSQL 16 y 18.
+- **Cifras corregidas según los dictámenes:**
+  - B-003: 5/7 → 7/7.
+  - #358: 645/645 en la CI oficial.
+  - Frontend combinado: 655/655.
+- **Riesgos residuales aceptados por DUET (A y B):** registrados en el §5 del acta.
+- **Bloqueos operativos:** siguen vigentes y no se reclasifican (§8 del acta).
+- **Acta:** `ops/integracion-controlada/ACTA-CIERRE-TECNICO-AUDITORIA-INTEGRAL.md`.
+- Sin merges, despliegues ni gastos.
