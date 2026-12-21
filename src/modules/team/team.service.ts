@@ -19,7 +19,7 @@ export class TeamForbiddenError extends Error {
 }
 
 export class TeamInvitationError extends Error {
-  constructor(public readonly code: "ALREADY_A_MEMBER" | "INVITATION_NOT_FOUND" | "MEMBER_NOT_FOUND" | "NO_ACCOUNT_YET" | "CANNOT_REMOVE_OWN_ADMIN" | "LAST_ADMIN" | "NOT_A_SUPERVISOR" | "ROLE_NOT_AVAILABLE") {
+  constructor(public readonly code: "ALREADY_A_MEMBER" | "INVITATION_NOT_FOUND" | "MEMBER_NOT_FOUND" | "NO_ACCOUNT_YET" | "CANNOT_REMOVE_OWN_ADMIN" | "LAST_ADMIN" | "NOT_A_SUPERVISOR" | "ROLE_NOT_AVAILABLE" | "CANNOT_DEACTIVATE_SELF") {
     super(code);
     this.name = "TeamInvitationError";
   }
@@ -250,6 +250,36 @@ export async function setCaregiverMessageHandler(userId: string, organizationId:
       const message = error instanceof Error ? error.message : "";
       if (message.includes("MESSAGE_HANDLER_NOT_SUPERVISOR")) throw new TeamInvitationError("NOT_A_SUPERVISOR");
       if (message.includes("MESSAGE_HANDLER_FORBIDDEN")) throw new TeamForbiddenError();
+      throw error;
+    }
+  });
+}
+
+/**
+ * 210 (DUET-B-008 R-B008-3, DUET-A-003, DUET-B-028): an administrator removes a person from the agency.
+ * One audited database call removes the staff roles, ends the caregiver membership (which releases her
+ * future shifts and warns the managers), revokes the agency membership (which archives establishment
+ * administrator assignments) and closes her live sessions when no other agency keeps her.
+ */
+export const deactivateTeamMemberSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
+export type DeactivateTeamMemberInput = z.infer<typeof deactivateTeamMemberSchema>;
+
+export async function deactivateTeamMember(userId: string, organizationId: string, membershipId: string, input: DeactivateTeamMemberInput) {
+  return withTenantContext({ userId, organizationId }, async (trx) => {
+    await assertOrgAdmin(trx);
+    // Same lock as role changes, so two admins cannot remove each other at once.
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${"team-roles:" + organizationId}))`.execute(trx);
+    try {
+      const result = await sql<{ result: { membershipId: string; rolesRemoved: number; workerMembershipsEnded: number; sessionsRevoked: number } }>`
+        SELECT app_deactivate_org_member(${membershipId}::uuid, ${input.reason}) AS result
+      `.execute(trx);
+      return result.rows[0].result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "MEMBER_NOT_FOUND") throw new TeamInvitationError("MEMBER_NOT_FOUND");
+      if (message === "CANNOT_DEACTIVATE_SELF") throw new TeamInvitationError("CANNOT_DEACTIVATE_SELF");
+      if (message === "LAST_ADMIN") throw new TeamInvitationError("LAST_ADMIN");
+      if (message === "TEAM_FORBIDDEN") throw new TeamForbiddenError();
       throw error;
     }
   });

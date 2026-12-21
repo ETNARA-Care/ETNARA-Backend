@@ -187,12 +187,15 @@ async function main() {
       check(`cuidadora ${k}: escribe`, write.status === 201, `${write.status}`);
       check(`cuidadora ${k}: R1 está entre sus destinatarios`, startable.status === 200 && listsR1, `${startable.status}`);
     } else {
+      // 210 (DUET-A-003): an inactive caregiver with no other standing is no longer a member of the agency, so every
+      // agency route answers 403 (non-member) before reaching the conversation; the others still get 404 / an empty list.
+      const notFound = k === "inactive" ? 403 : 404;
       check(`cuidadora ${k}: NO ve la conversación en su lista`, !inList, `inList=${inList}`);
-      check(`cuidadora ${k}: NO lee el historial`, read.status === 404 && !read.text.includes("mensaje familiar"), `${read.status}`);
+      check(`cuidadora ${k}: NO lee el historial`, read.status === notFound && !read.text.includes("mensaje familiar"), `${read.status}`);
       check(`cuidadora ${k}: NO puede iniciarla`, start.status === 403, `${start.status}`);
       const write = await call("POST", `${A}/conversations/${thread}/messages`, p.token, { body: "no" });
-      check(`cuidadora ${k}: NO escribe`, write.status === 404, `${write.status}`);
-      check(`cuidadora ${k}: R1 NO está entre sus destinatarios`, startable.status === 200 && !listsR1, `${startable.status}`);
+      check(`cuidadora ${k}: NO escribe`, write.status === notFound, `${write.status}`);
+      check(`cuidadora ${k}: R1 NO está entre sus destinatarios`, (k === "inactive" ? startable.status === 403 : startable.status === 200) && !listsR1, `${startable.status}`);
     }
   }
   check("otra residente: la cuidadora con turno vigente con R2 sí puede con R2",
@@ -238,7 +241,8 @@ async function main() {
 
   // revocation in the middle of the window
   await q(`UPDATE organization_worker_memberships SET status='inactive' WHERE id=$1`, [cg.future.owm]);
-  check("revocación: cuidadora desactivada pierde la conversación", (await call("GET", `${A}/conversations/${thread}/messages`, cg.future.token)).status === 404);
+  // 210 (DUET-A-003): deactivating her also ends her agency membership (403 non-member); reactivating restores both.
+  check("revocación: cuidadora desactivada pierde la conversación", (await call("GET", `${A}/conversations/${thread}/messages`, cg.future.token)).status === 403);
   await q(`UPDATE organization_worker_memberships SET status='active' WHERE id=$1`, [cg.future.owm]);
   await q(`UPDATE assignments SET response_status='rejected' WHERE shift_id=$1 AND organization_worker_membership_id=$2`, [S.consNew, cg.consecutive.owm]);
   check("revocación: al retirar su asignación vigente pierde la conversación", (await call("GET", `${A}/conversations/${thread}/messages`, cg.consecutive.token)).status === 404);

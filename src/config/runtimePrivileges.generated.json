@@ -207,7 +207,8 @@
     ],
     "establishment_admin_assignments": [
       "INSERT",
-      "SELECT"
+      "SELECT",
+      "UPDATE"
     ],
     "establishment_documents": [
       "INSERT",
@@ -729,6 +730,7 @@
     "app_create_activity_photo",
     "app_create_photo_consent_form",
     "app_credential_owner_user",
+    "app_deactivate_org_member",
     "app_delete_activity_photo",
     "app_escalate_operational_alert",
     "app_establishment_address",

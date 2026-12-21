@@ -185,7 +185,9 @@ async function main() {
     const offRead = await call("GET", msgPath, cg.token);
     const offList = await call("GET", `/organizations/${orgA}/caregiver-conversations`, cg.token);
     const offWrite = await call("POST", msgPath, cg.token, { body: "después de desactivar" });
-    check("Cuidadora desactivada: no lee, no escribe, no la lista", offRead.status === 404 && offWrite.status === 404 && (offList.body?.conversations ?? []).length === 0, `${offRead.status}/${offWrite.status}`);
+    // 210 (DUET-A-003): with no other standing she is no longer a member of the agency, so she gets the same 403 as
+    // a caregiver of another agency.
+    check("Cuidadora desactivada: no lee, no escribe, no la lista", offRead.status === 403 && offWrite.status === 403 && (offList.body?.conversations ?? []).length === 0, `${offRead.status}/${offWrite.status}`);
     const cgBefore = await notifCount(cg.id, thread);
     await call("POST", msgPath, admin.token, { body: "Mensaje con la cuidadora desactivada" });
     check("Cuidadora desactivada: no recibe avisos nuevos", (await notifCount(cg.id, thread)) === cgBefore);
