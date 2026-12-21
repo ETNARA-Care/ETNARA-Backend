@@ -317,6 +317,11 @@ export async function listShifts(userId: string, organizationId: string, filter:
              (SELECT l.name FROM establishment_technical_rooms t JOIN locations l ON l.id = t.location_id WHERE t.room_id = s.room_id) AS establishment_name
       FROM shifts s
       LEFT JOIN assignments a ON a.shift_id = s.id AND a.response_status IN ('pending', 'accepted')
+        -- 210 (DUET-A-006): a future shift is not covered by a caregiver whose membership is no longer active
+        -- (past shifts keep counting as they were, so history does not change).
+        AND (s.scheduled_start <= now() OR EXISTS (
+          SELECT 1 FROM organization_worker_memberships owm
+          WHERE owm.id = a.organization_worker_membership_id AND owm.organization_id = a.organization_id AND owm.status = 'active'))
       WHERE ${whereClause}
       GROUP BY s.id
       ${havingClause}
@@ -655,6 +660,11 @@ export async function getCoverageSummary(userId: string, organizationId: string)
         SELECT s.id, s.status, count(a.id) as assignment_count
         FROM shifts s
         LEFT JOIN assignments a ON a.shift_id = s.id
+          -- 210 (DUET-A-006): a future shift is not covered by a caregiver whose membership is no longer active
+          -- (past shifts keep counting as they were, so history does not change).
+          AND (s.scheduled_start <= now() OR EXISTS (
+            SELECT 1 FROM organization_worker_memberships owm
+            WHERE owm.id = a.organization_worker_membership_id AND owm.organization_id = a.organization_id AND owm.status = 'active'))
         WHERE s.organization_id = ${organizationId}
         GROUP BY s.id
       ) sub

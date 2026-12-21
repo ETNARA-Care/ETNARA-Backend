@@ -285,7 +285,8 @@ async function main() {
   const dual = await user("cuidadora-dos-sedes");
   const dualOm = await member(dual, H, ["WORKER"]);
   const dualW = (await q<{ id: string }>(`INSERT INTO workers (user_id, display_name) VALUES ($1,'Cuidadora Dos Sedes') RETURNING id`, [dual.id])).rows[0].id;
-  const dualOwm = (await q<{ id: string }>(`INSERT INTO organization_worker_memberships (worker_id, organization_id, status, internal_role) VALUES ($1,$2,'active','CNA') RETURNING id`, [dualW, H])).rows[0].id;
+  // 210: she is an establishment admin of both sites, and the API (and now the database) requires a supervision role for that.
+  const dualOwm = (await q<{ id: string }>(`INSERT INTO organization_worker_memberships (worker_id, organization_id, status, internal_role) VALUES ($1,$2,'active','SUPERVISOR') RETURNING id`, [dualW, H])).rows[0].id;
   const wl = async (loc: string) => (await q<{ id: string }>(`INSERT INTO establishment_worker_assignments (organization_id, location_id, organization_worker_membership_id) VALUES ($1,$2,$3) RETURNING id`, [H, loc, dualOwm])).rows[0].id;
   const al = async (loc: string) => (await q<{ id: string }>(`INSERT INTO establishment_admin_assignments (organization_id, location_id, organization_membership_id) VALUES ($1,$2,$3) RETURNING id`, [H, loc, dualOm])).rows[0].id;
   const wl1 = await wl(E1), wl2 = await wl(E2), al1 = await al(E1), al2 = await al(E2);
