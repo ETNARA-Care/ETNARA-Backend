@@ -28,6 +28,9 @@
 ### DUET-B008-210 — Revocación de accesos que se propaga (auditoría Duet: B-008/B-028, A-003, A-006)
 - Status: **Rama claude/duet-b008-revocacion, PR en borrador (12-dic-2026).** NO autorizado: merge, despliegue. Pendiente: verificación por un auditor en su laboratorio y aprobación de Rafa.
 - Pendientes fuera de esta rama: interfaz en ETNARAMVP para retirar administración de hogar y dar de baja a una persona; auditoría de cada lectura de ficha y versionado de alergias (R-B008-6/8); las sesiones solo se cierran si la persona no tiene otra organización activa.
+### DUET-B007-200 — Ponches retrodatados no llegan a nómina (auditoría integral Duet)
+- Status: **Rama claude/duet-b007-ponches-nomina, sin merge ni despliegue.** Corrige DUET-B-007, C9.05, DUET-A-013 y el matiz de B-009. v2 corrige O-1, O-2, O-3 y O-5 de la verificación del auditor A. Pendiente: re-verificación por A y autorización de Rafa.
+- Pendientes residuales: margen configurable por agencia; ventana también en la base (disparador); motivo obligatorio para ponches sin conexión; doble aprobación; aviso de rectificación a la familia; historial de alertas; bloqueo total de autoaprobación (A-010); validación real del PIN (B-010); O-4 (visita sin conexión dentro de la gracia se factura con la aprobación normal); O-6 (sin ajuste posterior de hojas excluidas por turno no prestado); O-8 (código WORKER_NOT_ELIGIBLE duplicado); validar el CHECK NOT VALID tras revisar datos (O-9). v3: el listado de hojas ya usa el mismo tope de facturación que el cierre. Frontend: mensajes para APPROVED_EXCEEDS_RECORDED, EXTRA_MINUTES_NEED_ANOTHER_APPROVER, SUPERVISOR_OVERRIDE_OWN_VISIT_FORBIDDEN, CHECK_IN_OUTSIDE_WINDOW y shiftNotServed.
 
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.
