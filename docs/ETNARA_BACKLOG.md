@@ -5,7 +5,7 @@
 ### WEB-DEMO — Formulario público de demostración de etnaracare.com
 - Rama claude/web-demo-requests, migración 228, PR en borrador. Apagado por defecto (`PUBLIC_DEMO_REQUESTS`).
 - Pendiente: revisión, texto de privacidad (abogada), autorización de Rafa para fusionar, aplicar 228, encender la
-  variable en Railway y conectar el sitio (`FORM_ENDPOINT`). Opcional: reintento programado del aviso por correo.
+  variable en Railway y conectar el sitio (`FORM_ENDPOINT`).
 
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el

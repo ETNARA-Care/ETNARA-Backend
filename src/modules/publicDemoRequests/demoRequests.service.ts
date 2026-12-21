@@ -53,8 +53,8 @@ const RETRY_DELAYS_MS = [0, 5_000, 30_000];
 
 /**
  * Envía el aviso a ETNARA después de guardar. Hasta tres intentos con la misma clave de idempotencia (Resend no
- * duplica). Si ninguno sale, la solicitud sigue guardada con notified_at vacío y queda un error en el registro
- * con el id, sin nombre, teléfono, correo ni mensaje.
+ * duplica). Si ninguno sale, la solicitud sigue guardada con notified_at vacío, queda un error en el registro
+ * con el id (sin nombre, teléfono, correo ni mensaje) y el reintento programado (demoRequests.worker.ts) insiste.
  */
 export async function notifyDemoRequest(
   id: string,
@@ -65,6 +65,8 @@ export async function notifyDemoRequest(
     send?: typeof postResendEmail;
     markNotified?: (id: string) => Promise<void>;
     sleep?: (ms: number) => Promise<void>;
+    /** Esperas antes de cada intento. El reintento programado hace uno solo por pasada: [0]. */
+    delays?: readonly number[];
   } = {},
 ): Promise<boolean> {
   const config = deps.config ?? loadEmailConfig();
@@ -73,7 +75,7 @@ export async function notifyDemoRequest(
   const markNotified = deps.markNotified ?? (async (rid: string) => { await sql`SELECT app_public_demo_request_mark_notified(${rid}::uuid)`.execute(db); });
   const mail = renderDemoRequestNotice(input);
   let last: EmailDeliveryResult | undefined;
-  for (const delay of RETRY_DELAYS_MS) {
+  for (const delay of deps.delays ?? RETRY_DELAYS_MS) {
     if (delay) await sleep(delay);
     last = await send({ from: `${config.senderName} <${config.senderEmail}>`, to: recipient, subject: mail.subject, html: mail.html }, config, { idempotencyKey: idempotencyKeyFor("demo-request", id) });
     if (last.status === "sent") {
@@ -84,4 +86,22 @@ export async function notifyDemoRequest(
   }
   console.error("DEMO_REQUEST_NOTIFY_FAILED", { id, outcome: last?.outcome });
   return false;
+}
+
+interface UnnotifiedRow {
+  id: string; contact_name: string; organization_name: string; phone: string; email: string | null; team_size: string;
+  organization_type: string; plan_interest: string | null; message: string | null; founding_program: boolean;
+}
+
+/** Toma de la base las solicitudes que siguen sin avisar (la base limita cuántas, cuántas veces y hasta cuándo). */
+export async function claimUnnotifiedDemoRequests(): Promise<Array<{ id: string; input: DemoRequestInput }>> {
+  const r = await sql<UnnotifiedRow>`SELECT * FROM app_public_demo_request_claim_unnotified()`.execute(db);
+  return r.rows.map((row) => ({
+    id: row.id,
+    input: {
+      nombre: row.contact_name, agencia: row.organization_name, telefono: row.phone, email: row.email ?? undefined,
+      empleados: row.team_size as DemoRequestInput["empleados"], tipo: row.organization_type as DemoRequestInput["tipo"],
+      plan: row.plan_interest ?? undefined, mensaje: row.message ?? undefined, fundadora: row.founding_program, sitio: "",
+    },
+  }));
 }

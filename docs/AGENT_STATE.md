@@ -8,14 +8,16 @@
   200/día global, CORS solo para `https://etnaracare.com` y `www` (solo POST, sin credenciales). El CORS del resto de
   la API no cambia. **Apagado por defecto** (`PUBLIC_DEMO_REQUESTS=false` → 404).
 - Migración **228** (reservada en este mismo PR; 212–227 y 300–302 están en uso o reservadas): tabla `demo_requests`
-  sin `organization_id`, RLS sin políticas, `app_runtime` sin privilegios sobre la tabla; dos funciones SECURITY
-  DEFINER (alta con tope de 300 en 24 h y borrado a los 12 meses; marcar avisada). Reversión en `ops/`.
+  sin `organization_id`, RLS sin políticas, `app_runtime` sin privilegios sobre la tabla; tres funciones SECURITY
+  DEFINER (alta con tope de 300 en 24 h y borrado a los 12 meses; marcar avisada; tomar las no avisadas). Reversión en `ops/`.
 - Aviso por Resend a `DEMO_REQUESTS_NOTIFY_TO` después de responder; tres intentos con la misma clave de idempotencia.
   Sin datos personales en registros.
-- Verificado: 22 pruebas nuevas, suite completa, build; migración aplicada en un Postgres desechable local (dueño
+- Reintento programado (cada hora, solo con el interruptor encendido): una tercera función entrega las solicitudes
+  que siguen sin avisar (10 por pasada, 12 intentos, 7 días). Es la única lectura que la aplicación puede hacer.
+- Verificado: 25 pruebas nuevas, suite completa, build; migración aplicada en un Postgres desechable local (dueño
   superusuario y no superusuario), con datos ficticios.
 - Pendiente antes de encender: texto de privacidad (abogada), aplicar 228 antes del despliegue (el manifiesto de
-  privilegios ya incluye las dos funciones), decidir reintento programado del aviso, y `FORM_ENDPOINT` en el sitio.
+  privilegios ya incluye las tres funciones) y `FORM_ENDPOINT` en el sitio.
 
 ## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
 

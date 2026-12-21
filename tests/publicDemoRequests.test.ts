@@ -13,6 +13,7 @@ import { demoRequestSchema, ORGANIZATION_TYPES, TEAM_SIZES, type DemoRequestInpu
 import { DEMO_REQUEST_LIMITS, reserveDemoRequest, resetDemoRequestLimits } from "../src/modules/publicDemoRequests/demoRequests.rateLimit.js";
 import { DemoRequestsCapReached, notifyDemoRequest, renderDemoRequestNotice } from "../src/modules/publicDemoRequests/demoRequests.service.js";
 import type { postResendEmail } from "../src/modules/email/email.service.js";
+import { runDemoRequestNotifyRetry, startDemoRequestNotifyWorker } from "../src/modules/publicDemoRequests/demoRequests.worker.js";
 import { createCors, parseAllowedOrigins } from "../src/security/cors.js";
 
 // 228 · Formulario público de demostración. Solo datos ficticios.
@@ -273,6 +274,37 @@ describe("aviso por correo", () => {
   });
 });
 
+describe("reintento programado del aviso", () => {
+  const input = demoRequestSchema.parse(valid);
+  it("hace un intento por cada solicitud pendiente y registra solo cantidades", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const calls: string[] = [];
+    const out = await runDemoRequestNotifyRetry("avisos@example.test", {
+      claim: async () => [{ id: "a", input }, { id: "b", input }, { id: "c", input }],
+      notify: async (id) => { calls.push(id); if (id === "c") throw new Error("persona@example.test"); return id === "a"; },
+    });
+    expect(calls).toEqual(["a", "b", "c"]);
+    expect(out).toEqual({ claimed: 3, sent: 1 });
+    expect(JSON.stringify(log.mock.calls)).toBe(JSON.stringify([['DEMO_REQUEST_NOTIFY_RETRY {"claimed":3,"sent":1}']]));
+  });
+  it("sin pendientes no registra nada; apagado no arranca", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    expect(await runDemoRequestNotifyRetry("avisos@example.test", { claim: async () => [], notify: async () => true })).toEqual({ claimed: 0, sent: 0 });
+    expect(log).not.toHaveBeenCalled();
+    const timers = vi.spyOn(globalThis, "setInterval");
+    startDemoRequestNotifyWorker({ enabled: false, notifyTo: "avisos@example.test" })();
+    expect(timers).not.toHaveBeenCalled();
+  });
+  it("un solo intento por pasada cuando se pide (delays [0])", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const send = vi.fn<typeof postResendEmail>(async () => ({ status: "failed", error: "HTTP 503", outcome: "ambiguous" }));
+    const config = { apiKey: "clave-ficticia", senderEmail: "avisos@example.test", senderName: "ETNARA Care", activationBaseUrl: "https://app.example.test" };
+    await notifyDemoRequest("id-9", input, "avisos@example.test", { config, send, markNotified: async () => undefined, sleep: async () => undefined, delays: [0] });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("migración 228 y montaje", () => {
   const migration = readFileSync(join(process.cwd(), "migrations/228_demo_requests.sql"), "utf8");
   const app = readFileSync(join(process.cwd(), "src/app.ts"), "utf8");
@@ -289,9 +321,11 @@ describe("migración 228 y montaje", () => {
   });
 
   it("las funciones fijan search_path y solo app_runtime puede ejecutarlas", () => {
-    expect(migration.match(/SECURITY DEFINER\s+SET search_path = pg_catalog, public/g)).toHaveLength(2);
-    expect(migration.match(/REVOKE ALL ON FUNCTION public\.app_public_demo_request_/g)).toHaveLength(2);
-    expect(migration.match(/GRANT EXECUTE ON FUNCTION public\.app_public_demo_request_[a-z_]+\([^)]*\) TO app_runtime/g)).toHaveLength(2);
+    expect(migration.match(/SECURITY DEFINER\s+SET search_path = pg_catalog, public/g)).toHaveLength(3);
+    expect(migration.match(/REVOKE ALL ON FUNCTION public\.app_public_demo_request_/g)).toHaveLength(3);
+    expect(migration.match(/GRANT EXECUTE ON FUNCTION public\.app_public_demo_request_[a-z_]+\([^)]*\) TO app_runtime/g)).toHaveLength(3);
+    // La única lectura: solo solicitudes sin avisar, con límites de cantidad, intentos y días.
+    for (const limit of ["q.notified_at IS NULL", "LIMIT 10", "q.notify_attempts < 12", "interval '7 days'", "FOR UPDATE SKIP LOCKED"]) expect(migration).toContain(limit);
   });
 
   it("se monta antes del lector y del CORS generales, y nace apagado", () => {
