@@ -1594,3 +1594,11 @@ Pendiente:
 - #380 está cerrado sin merge. La rama `claude/compat-conjunta-cierre` (`c992474`) y su historial se conservan.
 - Los demás PR siguen intactos hasta su autorización expresa de integración controlada. #357 sigue en `511329c` y #369 en `1a4e178`.
 - No se inicia otra auditoría general.
+
+## 21-dic-2026 · Paso 4: reconfirmación de K2–K3 y verificación del respaldo
+
+- **#346 `ef8d266`:** CI 154/154. La 210 no cambió desde `81c178e`.
+- **Respaldo «Pre-210 PR346 - 2026-12-20»** (`decd058e`): 1177 MB, del 20-dic 20:57 UTC, se conserva hasta que se borre. No hubo despliegues posteriores. Solo se leyeron metadatos; no se restauró.
+- **Consulta única de solo lectura:** `PASO-4-K2-K3-RECONFIRMACION.sql`. En laboratorio coincide con los bloques v3 y con el efecto real de la 210.
+- **Pendiente:** que Rafa la ejecute en la consola Data y complete la tabla del §4 de `PASO-4-RECONFIRMACION-RESULTADOS.md`. Después pasa a GPT.
+- Sin merges ni despliegues.
