@@ -1,8 +1,6 @@
 -- 228 · Solicitudes de demostración del sitio etnaracare.com (formulario público).
 --
--- NÚMERO PROVISIONAL: 212–227 están reservados por otras ramas (N5 de Network, passkeys, foto de perfil, DUET).
--- Antes de fusionar hay que reservar el número definitivo con el procedimiento habitual y renombrar este archivo,
--- ops/228_demo_requests.rollback.sql y las referencias en scripts/ y tests/.
+-- Número 228 reservado en el mismo PR que añade este archivo (212–227 y 300–302 en uso o reservados por otras ramas).
 --
 -- Qué añade: una tabla aislada (sin organization_id, fuera de los datos de las agencias) y dos funciones.
 -- app_runtime NO recibe ningún privilegio sobre la tabla: no puede leerla, cambiarla ni borrarla. Solo puede
