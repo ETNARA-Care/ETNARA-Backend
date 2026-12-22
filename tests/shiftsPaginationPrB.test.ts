@@ -55,7 +55,9 @@ describe("PR B · shift list pagination (opt-in)", () => {
     expect(paged).toContain("LIMIT ${limit + 1}");
     // Page first (can stop early), then per-shift details; the coverage filter keeps the grouped form.
     expect(paged).toContain("SELECT s.* FROM shifts s");
-    expect(paged).toContain("(SELECT count(a.id)::int FROM assignments a WHERE a.shift_id = s.id AND a.response_status IN ('pending', 'accepted')) AS assignment_count");
+    expect(paged).toContain("(SELECT count(a.id)::int FROM assignments a WHERE a.shift_id = s.id AND a.response_status IN ('pending', 'accepted')");
+    // 210 (DUET-A-006): the per-row count applies the same coverage rule as listShifts.
+    expect(paged).toMatch(/AND \(s\.scheduled_start <= now\(\) OR EXISTS \([\s\S]{0,300}owm\.status = 'active'\)\)\) AS assignment_count/);
     const routes = readFileSync(join(process.cwd(), "src/modules/scheduling/scheduling.routes.ts"), "utf8");
     expect(routes).toContain('res.status(400).json({ error: "INVALID_PAGINATION" })');
     expect(routes).toContain("res.status(200).json({ shifts });");

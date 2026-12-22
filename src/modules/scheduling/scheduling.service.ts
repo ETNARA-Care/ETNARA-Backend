@@ -383,7 +383,7 @@ export async function listShiftsPage(userId: string, organizationId: string, fil
       SELECT s.id, s.organization_id, s.care_recipient_id, CASE WHEN app_is_technical_room(s.room_id) THEN NULL ELSE s.room_id END AS room_id, s.scheduled_start, s.scheduled_end, s.required_role,
              s.service_location_id, s.status, s.created_at, s.updated_at,
              (SELECT count(a.id)::int FROM assignments a WHERE a.shift_id = s.id AND a.response_status IN ('pending', 'accepted')
-               -- 210 (DUET-A-006), la misma regla que el LEFT JOIN de listShifts.
+               -- 210 (DUET-A-006): misma regla de cobertura que listShifts.
                AND (s.scheduled_start <= now() OR EXISTS (
                  SELECT 1 FROM organization_worker_memberships owm
                  WHERE owm.id = a.organization_worker_membership_id AND owm.organization_id = a.organization_id AND owm.status = 'active'))) AS assignment_count,
