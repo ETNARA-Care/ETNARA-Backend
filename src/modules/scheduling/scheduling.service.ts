@@ -368,6 +368,11 @@ export async function listShiftsPage(userId: string, organizationId: string, fil
              s.scheduled_start::text AS cursor_start
       FROM shifts s
       LEFT JOIN assignments a ON a.shift_id = s.id AND a.response_status IN ('pending', 'accepted')
+        -- 210 (DUET-A-006), igual que listShifts: un turno futuro no queda cubierto por una cuidadora cuya membresía
+        -- ya no está activa (los turnos pasados cuentan como antes, así que el historial no cambia).
+        AND (s.scheduled_start <= now() OR EXISTS (
+          SELECT 1 FROM organization_worker_memberships owm
+          WHERE owm.id = a.organization_worker_membership_id AND owm.organization_id = a.organization_id AND owm.status = 'active'))
       WHERE ${whereClause}
       GROUP BY s.id
       ${havingClause}
@@ -377,7 +382,11 @@ export async function listShiftsPage(userId: string, organizationId: string, fil
       : await sql<ShiftRow & { assignment_count: number; cursor_start: string }>`
       SELECT s.id, s.organization_id, s.care_recipient_id, CASE WHEN app_is_technical_room(s.room_id) THEN NULL ELSE s.room_id END AS room_id, s.scheduled_start, s.scheduled_end, s.required_role,
              s.service_location_id, s.status, s.created_at, s.updated_at,
-             (SELECT count(a.id)::int FROM assignments a WHERE a.shift_id = s.id AND a.response_status IN ('pending', 'accepted')) AS assignment_count,
+             (SELECT count(a.id)::int FROM assignments a WHERE a.shift_id = s.id AND a.response_status IN ('pending', 'accepted')
+               -- 210 (DUET-A-006), la misma regla que el LEFT JOIN de listShifts.
+               AND (s.scheduled_start <= now() OR EXISTS (
+                 SELECT 1 FROM organization_worker_memberships owm
+                 WHERE owm.id = a.organization_worker_membership_id AND owm.organization_id = a.organization_id AND owm.status = 'active'))) AS assignment_count,
              EXISTS (SELECT 1 FROM shift_attention_closures c WHERE c.shift_id = s.id AND c.rectified_at IS NULL) AS closed_without_service,
              (SELECT l.name FROM establishment_technical_rooms t JOIN locations l ON l.id = t.location_id WHERE t.room_id = s.room_id) AS establishment_name,
              s.scheduled_start::text AS cursor_start
