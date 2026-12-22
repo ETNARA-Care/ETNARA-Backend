@@ -1,8 +1,10 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
+import { parseShiftPageQuery } from "./shiftPagination.js";
 import {
   createShift,
   listShifts,
+  listShiftsPage,
   listMyShifts,
   getShift,
   updateShift,
@@ -180,7 +182,22 @@ router.get(
       res.status(400).json({ error: "INVALID_ORGANIZATION_ID" });
       return;
     }
+    // PR B: paginación opcional (limit / cursor / open). Sin esos parámetros, respuesta idéntica a la anterior.
+    const page = parseShiftPageQuery(req.query as Record<string, unknown>);
+    if (page === "invalid") {
+      res.status(400).json({ error: "INVALID_PAGINATION" });
+      return;
+    }
     try {
+      if (page) {
+        const result = await listShiftsPage(req.auth!.userId, orgIdParsed.data, {
+          status: req.query.status as string | undefined,
+          careRecipientId: req.query.careRecipientId as string | undefined,
+          coverage: req.query.assignmentStatus as "covered" | "uncovered" | undefined,
+        }, page);
+        res.status(200).json(result);
+        return;
+      }
       const shifts = await listShifts(req.auth!.userId, orgIdParsed.data, {
         dateFrom: req.query.dateFrom as string | undefined,
         dateTo: req.query.dateTo as string | undefined,

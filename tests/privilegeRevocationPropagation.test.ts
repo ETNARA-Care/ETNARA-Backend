@@ -41,7 +41,8 @@ describe("210 — revocation propagates", () => {
   });
 
   it("the shift list, the coverage summary and the coverage agent agree with the operations center (auditor B, O-1)", () => {
-    expect(scheduling.match(/s\.scheduled_start <= now\(\) OR EXISTS \([\s\S]{0,400}owm\.status = 'active'/g)?.length).toBe(2);
+    // listShifts, getCoverageSummary and (PR B #370) the two queries of the paginated listShiftsPage.
+    expect(scheduling.match(/s\.scheduled_start <= now\(\) OR EXISTS \([\s\S]{0,400}owm\.status = 'active'/g)?.length).toBe(4);
     expect(coverageAgent).toMatch(/shift\.status = 'confirmed' AND EXISTS[\s\S]{0,400}lost_owm\.status <> 'active'/);
     expect(coverageAgent).toMatch(/assignment\.response_status = 'accepted'[\s\S]{0,600}owm\.status = 'active'/);
     expect(coverageAgent).toContain("reasignar el turno manualmente");
