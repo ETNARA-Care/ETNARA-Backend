@@ -1,5 +1,24 @@
 # ETNARA Agent State
 
+## 2026-12-21 — Formulario público de demostración del sitio (rama claude/web-demo-requests, PR en borrador)
+
+- Autorizado por Rafa (21-dic, 14:37 AST): abrir el PR. Sin merge, despliegue, migración en producción ni variables.
+- `POST /public/demo-requests` para el formulario de etnaracare.com, montado antes del lector y del CORS generales:
+  cuerpo de 8 KB, solo JSON, validación estricta, campo trampa, 5/hora y 20/día por dirección (huella en memoria),
+  200/día global, CORS solo para `https://etnaracare.com` y `www` (solo POST, sin credenciales). El CORS del resto de
+  la API no cambia. **Apagado por defecto** (`PUBLIC_DEMO_REQUESTS=false` → 404).
+- Migración **228** (reservada en este mismo PR; 212–227 y 300–302 están en uso o reservadas): tabla `demo_requests`
+  sin `organization_id`, RLS sin políticas, `app_runtime` sin privilegios sobre la tabla; tres funciones SECURITY
+  DEFINER (alta con tope de 300 en 24 h y borrado a los 12 meses; marcar avisada; tomar las no avisadas). Reversión en `ops/`.
+- Aviso por Resend a `DEMO_REQUESTS_NOTIFY_TO` después de responder; tres intentos con la misma clave de idempotencia.
+  Sin datos personales en registros.
+- Reintento programado (cada hora, solo con el interruptor encendido): una tercera función entrega las solicitudes
+  que siguen sin avisar (10 por pasada, 12 intentos, 7 días). Es la única lectura que la aplicación puede hacer.
+- Verificado: 25 pruebas nuevas, suite completa, build; migración aplicada en un Postgres desechable local (dueño
+  superusuario y no superusuario), con datos ficticios.
+- Pendiente antes de encender: texto de privacidad (abogada), aplicar 228 antes del despliegue (el manifiesto de
+  privilegios ya incluye las tres funciones) y `FORM_ENDPOINT` en el sitio.
+
 ## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
 
 - Autorizado por Rafa (14-dic, 20:25 AST). PR en borrador sobre b429367. Sin merge, despliegue, migraciones, variables
@@ -51,6 +70,15 @@
 - push.worker.ts: envío y limpieza en bloques separados; un fallo de limpieza se registra como «PUSH_CLEANUP failed» y no impide enviar.
 - Pruebas: verifyPushNotifications 106/106 (nuevas S24 permisos al enviar con teléfonos que la limpieza no borró, S25 limpieza completa con 20.000 entregas antiguas, S26 registro separado; S20 reaplica 211). Control negativo scripts/ci/pushCleanupMutationControl.sh 3/3. Compatibilidad con 199, 210 y Cloudflare Fase 0 combinadas: 107/107, privilegios 23/23, MFA 22/22 (conflicto trivial con #346 en el verificador: conservar ambas líneas).
 - Siguiente paso: aprobación de Rafa; tras desplegar, comprobar en registros que aparece «PUSH_CLEANUP {…}» y desaparece el error.
+## 2026-12-12 — 200 · DUET-B-007: ponches retrodatados ya no llegan a nómina (rama claude/duet-b007-ponches-nomina, sin merge)
+
+- Pedido por Rafa («Inicia correcciones», auditoría integral Duet). Corrige el bloqueante DUET-B-007 y los ligados C9.05, DUET-A-013 y el matiz de B-009. Sin despliegue, sin producción.
+- Entrada: ventana en el servidor (no antes de 2 h del inicio programado, no después del fin; un ponche sin conexión que llega más de 12 h después del fin se rechaza); solo el método CAREGIVER_SESSION. Una visita sin conexión no avisa a la familia.
+- 200: la hoja de horas paga solo dentro del turno ±15 min (hora real en actual_check_in_at/actual_check_out_at); si se recortó más de 30 min avisa a revisión (TIMESHEET_NEEDS_REVIEW) y audita TIMESHEET_CLAMPED_TO_SCHEDULE. CHECK NOT VALID: aprobado ≤ registrado o ≤ real. app_complete_shift_after_own_checkout cierra el turno tras la salida (antes RLS dejaba turnos terminados en in_progress).
+- Revisión: aprobar más que lo registrado exige que no supere lo real y que apruebe otra persona. Facturación usa LEAST(aprobado, registrado). Cierre de nómina excluye turnos cancelados o cerrados sin servicio. Supervisor: no puede corregir su propia visita; exige asignación aceptada/pendiente y elegibilidad.
+- Centro de operaciones: alerta para visitas con solo entrada sin conexión. Fixtures de verifyCheckOutFlow/FinanceFoundation/FinanceServicesRates ajustados (ya no se puede fichar días antes). Nuevo scripts/verifyDuetB007.ts (CI ambos modos). Rollback ops/200_*.rollback.sql (restaura la función de la 114).
+- v2 tras la verificación del auditor A (VERIF-A): el CHECK ya no deja pasar hojas sin hora real (las pendientes de antes de la 200 se aprueban como máximo a lo registrado); aprobar exige hora real (APPROVED_EXCEEDS_RECORDED si no hay); la factura de la hoja y el total facturado del cierre de nómina se topan a lo registrado; no se puede cerrar una visita antes del inicio programado (409 CHECK_OUT_BEFORE_SHIFT_START, también la corrección de supervisión; la entrada de supervisión respeta la ventana de 2 h). El rollback borra la fila 200 de schema_migrations. Fixtures ajustados: Gate7Journey, ProductionHotfix, IndependentPractice164, SelfDeclared161 (mueven el inicio al pasado antes de la salida) y BillingF22 (hora real en hojas aprobadas por encima de lo registrado).
+- v3 (parche 0003): el listado de hojas muestra y suma lo facturado con el mismo tope que el cierre de nómina (billCapped exportado desde timesheets.service y usado en listado, vista previa y cierre), para que ninguna pantalla muestre un importe distinto al que se cobra en hojas aprobadas antes de la 200.
 
 ## 2026-12-12 — DUET-B-004 · segundo factor (TOTP) y login de tiempo constante (rama claude/duet-b004-mfa-login, PR en borrador)
 
@@ -71,6 +99,13 @@
 - CORS (src/security/cors.ts): siempre https://app.etnaracare.com; ALLOWED_ORIGIN solo añade origins https exactos; Vary: Origin. Se quitó etnara-care.github.io.
 - /health/db: HEALTH_DB_TOKEN opcional (Bearer); sin él, igual que antes. Antes de definirlo, el monitor de disponibilidad debe enviar el token.
 - Pruebas: suite 1121/1121, tsc y build OK; nuevas: clientIp, originVerification, authRateLimit, edgeSecurityHttp (app real por HTTP), noReqIp.
+## 2026-12-12 — 210 · la revocación de accesos se propaga (rama claude/duet-b008-revocacion, PR borrador; auditoría Duet DUET-B-008/B-028, A-003, A-006)
+
+- Pedido por Rafa («Inicia correcciones») tras la auditoría integral. Sin merge, despliegue ni producción.
+- 210: app_is_establishment_admin / app_is_any_establishment_admin exigen además que la persona conserve rol de gestión (ORGANIZATION_ADMIN/SUPERVISOR o membresía de cuidadora activa con rol interno SUPERVISOR/ADMIN). Disparadores: quitar rol o desactivar cuidadora archiva su administración de hogar; la membresía de organización se revoca si ya no queda rol, cuidadora activa ni vínculo familiar activo (y se reactiva al reactivar); turnos futuros que solo cubría una cuidadora desactivada generan aviso SHIFT_COVERAGE_LOST sin tocar asignaciones; auditoría ESTABLISHMENT_ADMIN_GRANTED/REVOKED, STAFF_ROLE_GRANTED/REMOVED, MEMBERSHIP_REVOKED/REACTIVATED, MEMBER_DEACTIVATED.
+- Rutas nuevas: POST …/establishments/:id/administrators/:membershipId/revoke (gestión, con motivo) y POST …/team/members/:membershipId/deactivate (solo administración, con motivo; no a sí misma ni a la última administradora). Operaciones, la lista de turnos, el resumen de cobertura y el agente de cobertura cuentan como cubierto solo lo aceptado por cuidadora activa.
+- Relleno al aplicar: archiva administraciones de hogar sin rol y revoca membresías huérfanas de excuidadoras/familiares (auditado con motivo backfill_210). Rollback: ops/210_privilege_revocation_propagation.rollback.sql (los datos cambiados quedan y se ven en audit_log).
+- Pruebas: scripts/verifyPrivilegeRevocation.ts 5/22 en main → 22/22 con 210; unitarias 186 archivos / 1053; batería completa del CI repetida en local en verde. 12-dic (revisión del auditor B, O-1): la lista de turnos, el resumen de cobertura y el agente de cobertura tampoco cuentan como cubierto un turno futuro sin cuidadora activa (el agente recomienda reasignarlo a mano). Pruebas antiguas ajustadas a la 210: administradoras de hogar de prueba con rol de supervisión (lo que ya exigía la API) y, para la persona retirada, 403 de no miembro donde antes esperaban 404. Falta interfaz en ETNARAMVP para las dos rutas nuevas.
 
 ## 2026-12-08 — 196 · ningún consentimiento sin documento publicado (rama claude/196-legales-publicados, sobre la 195)
 

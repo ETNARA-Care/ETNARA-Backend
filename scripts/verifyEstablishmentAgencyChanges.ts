@@ -69,6 +69,12 @@ async function main() {
 
   const loc = async (o: string, n: string) => (await q(`INSERT INTO locations (organization_id,name) VALUES ($1,$2) RETURNING id`, [o, `${n} ${tag}`]))[0].id as string;
   const E1 = await loc(A, "Hogar Uno"), E2 = await loc(A, "Hogar Dos"), EB = await loc(B, "Hogar B");
+  // 210: an establishment administrator needs a management standing, as the API requires when it assigns one
+  // (assignAdminToEstablishment). Here: a home lead whose caregiver role is SUPERVISOR, not an agency manager.
+  for (const [k, p] of [["est1", est1], ["est2", est2]] as const) {
+    const w = (await q(`INSERT INTO workers (user_id,display_name) VALUES ($1,$2) RETURNING id`, [p.userId, `Encargada ${k} ${tag}`]))[0].id as string;
+    await q(`INSERT INTO organization_worker_memberships (worker_id,organization_id,status,internal_role) VALUES ($1,$2,'active','SUPERVISOR')`, [w, A]);
+  }
   await q(`INSERT INTO establishment_admin_assignments (organization_id,location_id,organization_membership_id,created_by_user_id) VALUES ($1,$2,$3,$4),($1,$5,$6,$4)`, [A, E1, est1.om, adminA.userId, E2, est2.om]);
 
   const resident = async (o: string, l: string | null, n: string) => (await q(`INSERT INTO care_recipients (organization_id,location_id,first_name,last_name) VALUES ($1,$2,$3,'Prueba') RETURNING id`, [o, l, `${n}-${tag}`]))[0].id as string;

@@ -322,6 +322,9 @@ async function main() {
       `keys=${keysOk} t0=${(t0.body.exceptions ?? []).join("/")} t1=${t1.body.effective?.serviceSource}:${t1.body.resolution?.billing?.amountCents} put=${put.status}:${put.body.resolution?.billing?.amountCents}/${put.body.resolution?.pay?.amountCents} est=${put.body.resolution?.estimate?.billing?.amountCents}/${put.body.resolution?.estimate?.pay?.amountCents}`);
 
     // S17 Check-in/out unchanged; once hours are approved the shift's service and payer are locked.
+    // 200 (auditoría Duet, DUET-B-007): «Comenzar turno» opens only 2 h before the start and the timesheet
+    // only counts time inside the shift, so the visit happens during the shift: it started 2 h ago.
+    await q(`UPDATE shifts SET scheduled_end = now() - interval '2 hours' + (scheduled_end - scheduled_start), scheduled_start = now() - interval '2 hours' WHERE id = $1`, [sh.id]);
     const ci = await call("POST", `/organizations/${orgA}/shifts/${sh.id}/check-in`, cg.token, { verificationMethodCode: "CAREGIVER_SESSION" });
     await q(`UPDATE verification_events SET occurred_at = now() - interval '2 hours' WHERE shift_id = $1 AND event_type = 'check_in'`, [sh.id]);
     const co = await call("POST", `/organizations/${orgA}/shifts/${sh.id}/check-out`, cg.token, {});

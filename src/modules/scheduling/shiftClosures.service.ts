@@ -264,8 +264,8 @@ export async function recordOmittedVisitCorrection(
   assertUuid(shiftId, "shiftId");
   return withTenantContext({ userId, organizationId }, async (trx) => {
     await assertManager(trx);
-    const shift = (await sql<{ status: string; ended: boolean }>`
-      SELECT status, scheduled_end <= now() AS ended FROM shifts
+    const shift = (await sql<{ status: string; ended: boolean; scheduled_start: string; scheduled_end: string }>`
+      SELECT status, scheduled_end <= now() AS ended, scheduled_start, scheduled_end FROM shifts
       WHERE id = ${shiftId} AND organization_id = ${organizationId} FOR UPDATE
     `.execute(trx)).rows[0];
     if (!shift) throw new ShiftClosureError("SHIFT_NOT_FOUND", 404);
@@ -305,9 +305,13 @@ export async function recordOmittedVisitCorrection(
     };
     const checkIn = await insertEvent("check_in");
     const checkOut = await insertEvent("check_out");
+    // DUET-B-007 (200): the events keep the real time of the correction, but the hours the
+    // agency attests are the scheduled ones (the timesheet only counts time inside the shift,
+    // so the correction time, after the end, would produce no timesheet at all). An admin
+    // still reviews them and can approve fewer minutes, never more than the schedule.
     await recordTimesheetFromCheckout(trx, {
       actorUserId: userId, organizationId, shiftId, membershipId,
-      checkInAt: new Date(checkIn.occurred_at).toISOString(), checkOutAt: new Date(checkOut.occurred_at).toISOString(),
+      checkInAt: new Date(shift.scheduled_start).toISOString(), checkOutAt: new Date(shift.scheduled_end).toISOString(),
     });
     // The agency attests the service happened: the shift is completed (the database requires the
     // check-in that now exists). Hours stay «pending» until an admin enters the real minutes.

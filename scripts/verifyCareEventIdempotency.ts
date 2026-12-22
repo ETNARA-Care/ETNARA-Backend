@@ -78,7 +78,7 @@ async function main() {
     const recipientId = withFamily.rows[0]?.care_recipient_id ?? (recipients.body.recipients as Array<{ id: string }>)[0].id;
 
     // Scheduled outside the seeded demo shifts so assignment never hits a
-    // schedule conflict; check-in has no scheduled-window rule.
+    // schedule conflict; it is moved to the present just before check-in.
     const daysAhead = 2 + Math.floor(Math.random() * 300);
     const start = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000).toISOString();
     const end = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000).toISOString();
@@ -89,6 +89,12 @@ async function main() {
     if (assign.status !== 201) throw new Error(`assign failed: ${assign.status} ${JSON.stringify(assign.body)}`);
     const accept = await call("POST", `/organizations/${org}/me/shifts/${shiftId}/respond`, maria, { decision: "accepted" });
     if (accept.status >= 300) throw new Error(`accept failed: ${accept.status} ${JSON.stringify(accept.body)}`);
+    // DUET-B-007 (migration 200): the server now refuses a check-in more than
+    // 2 h before the scheduled start, so move the shift to "started 30 min ago"
+    // (same length) right before checking in.
+    await admin.query(
+      `UPDATE shifts SET scheduled_end = now() - interval '30 minutes' + (scheduled_end - scheduled_start),
+                         scheduled_start = now() - interval '30 minutes' WHERE id = $1`, [shiftId]);
     const checkIn = await call("POST", `/organizations/${org}/shifts/${shiftId}/check-in`, maria, { verificationMethodCode: "CAREGIVER_SESSION" });
     if (checkIn.status >= 300) throw new Error(`check-in failed: ${checkIn.status} ${JSON.stringify(checkIn.body)}`);
 
