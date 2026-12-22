@@ -1,4 +1,5 @@
 import pg from "pg";
+import { isPlatformPhiDenyCheck, isPlatformPhiDenyExpression } from "./lib/phiDenyExpression.js";
 
 // CI-only, disposable PostgreSQL. Never point at production.
 const url = process.env.MIGRATIONS_DATABASE_URL;
@@ -64,6 +65,38 @@ async function main() {
       [org.rows[0].id, establishment.rows[0].id, resident.rows[0].id]
     );
 
+    // A synthetic shift and an accepted assignment of the same resident (with a caregiver), so the shifts and
+    // assignments probes meet real rows. Migration 220 changes how their policies evaluate app_is_superadmin().
+    const caregiver = await client.query(
+      "INSERT INTO users (email, status) VALUES ('phi-caregiver-ci@example.invalid','active') RETURNING id"
+    );
+    const worker = await client.query(
+      "INSERT INTO workers (user_id, display_name) VALUES ($1,'Synthetic Caregiver') RETURNING id",
+      [caregiver.rows[0].id]
+    );
+    const workerMembership = await client.query(
+      "INSERT INTO organization_worker_memberships (worker_id, organization_id, status, internal_role) VALUES ($1,$2,'active','HHA') RETURNING id",
+      [worker.rows[0].id, org.rows[0].id]
+    );
+    const shift = await client.query(
+      `INSERT INTO shifts (organization_id, care_recipient_id, scheduled_start, scheduled_end, status)
+       VALUES ($1,$2, now() + interval '1 day', now() + interval '1 day 8 hours', 'confirmed') RETURNING id`,
+      [org.rows[0].id, resident.rows[0].id]
+    );
+    const assignment = await client.query(
+      `INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, care_recipient_id, response_status)
+       VALUES ($1,$2,$3,$4,'accepted') RETURNING id`,
+      [org.rows[0].id, shift.rows[0].id, workerMembership.rows[0].id, resident.rows[0].id]
+    );
+    const shiftId = shift.rows[0].id as string;
+    const assignmentId = assignment.rows[0].id as string;
+    const seededShift = await client.query(
+      "SELECT (SELECT count(*) FROM shifts WHERE id=$1)::int AS s, (SELECT count(*) FROM assignments WHERE id=$2)::int AS a",
+      [shiftId, assignmentId]
+    );
+    if (seededShift.rows[0].s !== 1 || seededShift.rows[0].a !== 1) {
+      throw new Error("Synthetic shift/assignment fixture not visible to migration owner");
+    }
     // Prove the synthetic target exists before testing its invisibility.
     // Otherwise an empty table could make a broken policy appear safe.
     const seeded = await client.query(
@@ -75,7 +108,7 @@ async function main() {
     }
 
     const policies = await client.query(
-      "SELECT tablename, roles, cmd, qual FROM pg_policies WHERE schemaname='public' AND policyname='platform_phi_deny' AND permissive='RESTRICTIVE'"
+      "SELECT tablename, roles, cmd, qual, with_check FROM pg_policies WHERE schemaname='public' AND policyname='platform_phi_deny' AND permissive='RESTRICTIVE'"
     );
     const covered = new Set(policies.rows.map((r: { tablename: string }) => r.tablename));
     for (const table of tables) {
@@ -92,9 +125,13 @@ async function main() {
       if (!policyRoles.some((role: string) => role.trim() === "public" || role.trim() === "app_runtime")) {
         throw new Error("PHI deny policy does not apply to app_runtime: " + table);
       }
-      if (!policy.qual || typeof policy.qual !== "string" ||
-          !/NOT\s+app_is_superadmin\s*\(\s*\)/i.test(policy.qual)) {
+      // Exact deny form (original or the once-per-query form of migration 220); nothing else is accepted, in USING
+      // nor in WITH CHECK. See scripts/lib/phiDenyExpression.ts.
+      if (!isPlatformPhiDenyExpression(policy.qual)) {
         throw new Error("PHI deny policy must reject verified platform admins: " + table);
+      }
+      if (!isPlatformPhiDenyCheck(policy.with_check)) {
+        throw new Error("PHI deny policy WITH CHECK must reject verified platform admins: " + table);
       }
     }
 
@@ -140,6 +177,30 @@ async function main() {
     }
     const direct = await client.query("SELECT id FROM care_recipients WHERE id=$1", [resident.rows[0].id]);
     if (direct.rowCount !== 0) throw new Error("Platform admin accessed seeded resident");
+    // Platform admin and the synthetic shift/assignment: denied with no organization context AND when claiming the
+    // agency's organization (the deny does not depend on the context). Reads by id and by the resident.
+    for (const claimedOrg of ["", org.rows[0].id as string]) {
+      await client.query("SELECT set_config('app.current_org_id',$1,true)", [claimedOrg]);
+      for (const [label, sqlText, param] of [
+        ["shift by id", "SELECT id FROM shifts WHERE id=$1", shiftId],
+        ["shift by resident", "SELECT id FROM shifts WHERE care_recipient_id=$1", resident.rows[0].id],
+        ["assignment by id", "SELECT id FROM assignments WHERE id=$1", assignmentId],
+        ["assignment by shift", "SELECT id FROM assignments WHERE shift_id=$1", shiftId],
+      ] as const) {
+        await client.query("SAVEPOINT phi_shift_probe");
+        try {
+          const r = await client.query(sqlText, [param]);
+          if ((r.rowCount ?? 0) !== 0) throw new Error(`Platform admin accessed synthetic ${label} (org context: ${claimedOrg ? "agency" : "none"})`);
+          await client.query("RELEASE SAVEPOINT phi_shift_probe");
+        } catch (error: any) {
+          await client.query("ROLLBACK TO SAVEPOINT phi_shift_probe");
+          await client.query("RELEASE SAVEPOINT phi_shift_probe");
+          // A refusal (insufficient privilege) also denies; anything else is a real failure.
+          if (error?.code !== "42501") throw error;
+        }
+      }
+    }
+    await client.query("SELECT set_config('app.current_org_id','',true)");
     // Positive control: the same protected record remains available to an
     // ordinary active member of its own organization. This prevents a
     // blanket deny policy from passing the negative tests while breaking
@@ -176,6 +237,11 @@ async function main() {
     if (agencyDocs.rowCount !== 1) {
       throw new Error("Agency admin lost access to its own synthetic resident document");
     }
+    const agencyShift = await client.query("SELECT id FROM shifts WHERE id=$1", [shiftId]);
+    const agencyAssignment = await client.query("SELECT id FROM assignments WHERE id=$1", [assignmentId]);
+    if (agencyShift.rowCount !== 1 || agencyAssignment.rowCount !== 1) {
+      throw new Error("Agency admin lost access to its own synthetic shift/assignment");
+    }
     // A second agency must not see the first agency's resident, even when
     // the caller switches its claimed organization context.
     await client.query("RESET ROLE");
@@ -205,6 +271,11 @@ async function main() {
     if (crossTenant.rowCount !== 0) {
       throw new Error("Cross-tenant PHI exposure: another agency accessed the resident");
     }
+    const crossShift = await client.query("SELECT id FROM shifts WHERE id=$1", [shiftId]);
+    const crossAssignment = await client.query("SELECT id FROM assignments WHERE id=$1", [assignmentId]);
+    if (crossShift.rowCount !== 0 || crossAssignment.rowCount !== 0) {
+      throw new Error("Cross-tenant exposure: another agency accessed the shift/assignment");
+    }
     await client.query("SELECT set_config('app.current_org_id',$1,true)", [org.rows[0].id]);
     const forgedTenant = await client.query(
       "SELECT id FROM care_recipients WHERE id=$1",
@@ -213,7 +284,19 @@ async function main() {
     if (forgedTenant.rowCount !== 0) {
       throw new Error("Cross-tenant PHI exposure: forged organization context bypassed membership");
     }
-    console.log("PASS: platform denied; agency allowed; other agency and forged context denied");
+    for (const [label, sqlText, param] of [["shift", "SELECT id FROM shifts WHERE id=$1", shiftId], ["assignment", "SELECT id FROM assignments WHERE id=$1", assignmentId]] as const) {
+      await client.query("SAVEPOINT forged_probe");
+      try {
+        const r = await client.query(sqlText, [param]);
+        if ((r.rowCount ?? 0) !== 0) throw new Error("Cross-tenant exposure: forged organization context reached the " + label);
+        await client.query("RELEASE SAVEPOINT forged_probe");
+      } catch (error: any) {
+        await client.query("ROLLBACK TO SAVEPOINT forged_probe");
+        await client.query("RELEASE SAVEPOINT forged_probe");
+        if (error?.code !== "42501") throw error;
+      }
+    }
+    console.log("PASS: platform denied (incl. synthetic shift/assignment, with and without claimed org); agency allowed; other agency and forged context denied");
   } finally {
     try { await client.query("ROLLBACK"); } finally { await client.end(); }
   }
