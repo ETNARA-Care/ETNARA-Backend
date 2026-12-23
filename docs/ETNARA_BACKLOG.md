@@ -6,6 +6,11 @@
 - Rama claude/web-demo-requests, migración 228, PR en borrador. Apagado por defecto (`PUBLIC_DEMO_REQUESTS`).
 - Pendiente: revisión, texto de privacidad (abogada), autorización de Rafa para fusionar, aplicar 228, encender la
   variable en Railway y conectar el sitio (`FORM_ENDPOINT`).
+### MFA-3BP — Llaves de acceso (passkeys) como segundo factor, aprobación independiente, cuentas demo (3B-P)
+- Estado: PR en borrador (rama `claude/3bp-passkeys`), migración 217. Sin merge, despliegue ni activación.
+- Hecho: llaves WebAuthn, primera llave privilegiada con aprobación independiente, ceremonia de arranque, exención
+  demo con aislamiento (A12 y controles 1–6), límites persistentes, TOTP apagado por defecto.
+- Siguiente: revisión de GPT y DUET; decidir la desviación SR01; designar aprobadores; 3B-5 (piloto) con autorización.
 
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el

@@ -23,6 +23,8 @@ if (process.env.NODE_ENV === "production") throw new Error("Production prohibite
 if (/railway|rlwy|amazonaws|supabase|neon\.tech/i.test(adminUrl)) throw new Error("Hosted database refused");
 
 const KEYLESS = process.argv.includes("--keyless");
+// 3B-P: TOTP is off by default (D-PK1); this suite covers the TOTP code path, so it runs with the flag on.
+process.env.MFA_TOTP_ENABLED = "on";
 process.env.MFA_EMAIL_TRANSPORT = "resend";
 process.env.RESEND_API_KEY = `test-${randomBytes(8).toString("hex")}`;
 process.env.MFA_PILOT_USER_IDS = "";

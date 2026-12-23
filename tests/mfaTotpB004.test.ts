@@ -86,7 +86,7 @@ describe("login and routes (source checks)", () => {
 
   it("DUET-A-004: only createSession inserts sessions, and login asks for the second factor first", () => {
     expect(service).not.toMatch(/INSERT INTO sessions/);
-    expect(service.indexOf("secondFactorAfterPassword(user.id)")).toBeLessThan(service.lastIndexOf("createSession(user.id, meta)"));
+    expect(service.indexOf("secondFactorAfterPassword(user.id)")).toBeLessThan(service.lastIndexOf("createSession(user.id, meta,"));
     expect(routes).toMatch(/result\.kind === "mfa"[\s\S]*mfaRequired: true[\s\S]*return;/);
   });
 
@@ -126,7 +126,8 @@ describe("login and routes (source checks)", () => {
     // In the service, every createSession call passes the meta it received.
     const sessions = mfa.match(/createSession\([^)]*\)/g) ?? [];
     expect(sessions.length).toBe(3);
-    for (const c of sessions) expect(c).toMatch(/createSession\(challenge\.user_id, meta\)/);
+    // 3B-P: the sessions the second factor opens are marked as verified (sessions.mfa_verified_at).
+    for (const c of sessions) expect(c).toMatch(/createSession\(challenge\.user_id, meta, \{ mfaVerified: ("totp"|"code" in proof \? "totp" : "recovery_code") \}/);
   });
 
   it("lost phone: replacing the app needs the login challenge, a recovery code, the emailed code and the new app; other routes refuse it", () => {
@@ -155,7 +156,7 @@ describe("login and routes (source checks)", () => {
     const revoke = confirm.indexOf("UPDATE sessions SET revoked_at = now() WHERE user_id = ${challenge.user_id} AND revoked_at IS NULL");
     expect(revoke).toBeGreaterThan(confirm.indexOf("if (result.ok) {"));
     expect(revoke).toBeLessThan(confirm.indexOf("return result;"));
-    expect(revoke).toBeLessThan(confirm.indexOf("createSession(challenge.user_id, meta)"));
+    expect(revoke).toBeLessThan(confirm.indexOf("createSession(challenge.user_id, meta,"));
   });
 });
 
