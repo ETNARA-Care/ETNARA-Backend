@@ -1602,3 +1602,12 @@ Pendiente:
 - **Consulta única de solo lectura:** `PASO-4-K2-K3-RECONFIRMACION.sql`. En laboratorio coincide con los bloques v3 y con el efecto real de la 210.
 - **Pendiente:** que Rafa la ejecute en la consola Data y complete la tabla del §4 de `PASO-4-RECONFIRMACION-RESULTADOS.md`. Después pasa a GPT.
 - Sin merges ni despliegues.
+
+## 23-dic-2026 · Preparación de la integración controlada de autenticación
+
+- **ETNARA-Backend #384** (borrador): `3b2d776` = `main` 8a929e1 + #357 (511329c, sin reescribir) + C-L1 de #380 + ruta pública 228 en RE05/PK15. CI 159/159 en PG16 y 16/16 en PG18.
+- **ETNARAMVP #358** (borrador): `eb12990` sobre `main` 05987ee. C-1 y `X-ETNARA-Device` se mantienen; CI en verde.
+- **Orden real:** la 217 se aplica después de la 228. La reversión deja el catálogo idéntico al de `main`.
+- **#374 y #378:** compatibles e independientes.
+- **Precondiciones:** `ops/integracion-controlada/AUTENTICACION-357-PRECONDICIONES.md`.
+- Sin merges ni despliegues.
