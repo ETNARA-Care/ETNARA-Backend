@@ -422,6 +422,12 @@ async function main() {
 
   // ---------------------------------------------------------------------------------- 10. Cierre de cuenta
   resetLimitsForTests();
+  // 210 (DUET-A-003): when the agency ended Ana's caregiver relationship her agency membership ended with it (she had
+  // no other role there). To keep testing «an active organization membership blocks closure», give her one again,
+  // as staff that the agency keeps (e.g. office staff with the WORKER role and no caregiver record).
+  const anaOmAfterLeaving = (await q<{ s: string }>(`SELECT status::text AS s FROM organization_memberships WHERE user_id=$1 AND organization_id=$2`, [ana.id, agency])).rows[0]?.s;
+  check("K0. Al cerrar la agencia su relación como cuidadora, su membresía en la agencia también termina (210)", anaOmAfterLeaving === "revoked", anaOmAfterLeaving);
+  await q(`UPDATE organization_memberships SET status='active', revoked_at=NULL WHERE user_id=$1 AND organization_id=$2`, [ana.id, agency]);
   const anaClose = await call("POST", "/me/account-closure", tAna, { password });
   // Dora: relación laboral activa con la agencia (ficha de cuidadora) aunque su cuenta no sea miembro de la organización.
   await q(`INSERT INTO organization_worker_memberships (worker_id, organization_id, status, internal_role) SELECT w.id, $2, 'active', 'caregiver' FROM workers w WHERE w.user_id=$1`, [dora.id, agency]);

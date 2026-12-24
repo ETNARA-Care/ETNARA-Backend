@@ -19,6 +19,9 @@ const PUBLIC = new Set([
   "POST /family-invitations/accept",
   "GET /platform/admin-invitations/inspect", "POST /platform/admin-invitations/activate", "POST /platform/admin-invitations/accept",
   "GET /caregiver-signup/legal-versions", "POST /caregiver-signup/request", "POST /caregiver-signup/complete",
+  // Formulario público del sitio (228, #382, ya en main): sin sesión por diseño, cuerpo de 8 KB, CORS y límites propios,
+  // apagado por defecto (PUBLIC_DEMO_REQUESTS). No toca cuentas ni factores.
+  "POST /public/demo-requests",
 ]);
 
 let routes: Array<{ key: string; authed: boolean }> = [];

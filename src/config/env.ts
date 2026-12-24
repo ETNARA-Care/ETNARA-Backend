@@ -143,6 +143,13 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  // 228: formulario público de demostración de etnaracare.com. Apagado por defecto: POST /public/demo-requests
+  // responde 404 hasta que se encienda. El aviso de cada solicitud va a DEMO_REQUESTS_NOTIFY_TO.
+  PUBLIC_DEMO_REQUESTS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  DEMO_REQUESTS_NOTIFY_TO: z.string().email().default("contacto@etnaracare.com"),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_SENDER_ADDRESS: z.string().email().default("invitations@etnara.care"),
   EMAIL_SENDER_NAME: z.string().default("ETNARA Care"),
