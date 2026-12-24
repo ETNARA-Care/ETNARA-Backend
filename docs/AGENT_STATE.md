@@ -1,5 +1,24 @@
 # ETNARA Agent State
 
+## 2026-12-19 — 223 · DUET-B-001 y DUET-B-002: hace falta el rol, no basta con ser miembro (rama claude/duet-b001-b002-rls, apilada sobre #346, PR borrador)
+
+- **Qué.** La migración 223 solo AÑADE políticas RESTRICTIVE (TO app_runtime), una guarda y un disparador. No altera ni borra ninguna política existente. Cada política se comprueba por md5, y también las 6 permisivas en las que se apoya.
+  - credentials: lectura para la persona titular, la gestión, la administración de establecimiento o la familia (lo que ya veía); escritura para titular o gestión.
+  - documents, document_versions y archivos PLATFORM_PROFESSIONAL: titular o gestión.
+  - documents.status distinto de 'presented': solo la gestión.
+  - organizations: escritura solo la plataforma.
+  - organization_settings: escritura la plataforma o ORGANIZATION_ADMIN.
+- **Pruebas.**
+  - `scripts/verifyDuetB001B002.ts`: 26/42 en #346 (81c178e), con los hallazgos reproducidos; 42/42 con 223.
+  - Script de los auditores 02 (B-T1, B-T2, B-T4, B-T5): antes 1 fila, después 0.
+  - Prueba estructural: `tests/duetB001B002RoleRequired.test.ts`.
+  - Reversión verificada en la CI local: `verifyMigrationRollback.ts 223`.
+  - Idempotente: aplicada dos veces. Independiente de 220 en ambos órdenes. Compatible con main + 210.
+- **Expectativas de verificadores actualizadas** (denegación más temprana: 0 filas por RLS en vez del error del disparador; la fila no cambia en ninguno de los dos casos):
+  - `verifyCredentialSelfApproval.ts` R2 (administración de establecimiento sobre la credencial de un compañero).
+  - `verifyOrganizationProducts197.ts` P1 (ORGANIZATION_ADMIN que escribe en organizations).
+- **Pendiente:** revisión de GPT y DUET. AUTH-RLS-006 (asignaciones) no lo cubre 223.
+
 ## 2026-12-21 — Formulario público de demostración del sitio (rama claude/web-demo-requests, PR en borrador)
 
 - Autorizado por Rafa (21-dic, 14:37 AST): abrir el PR. Sin merge, despliegue, migración en producción ni variables.

@@ -893,6 +893,9 @@ jobs:
           # 210 (DUET-B-008/B-028/A-003/A-006): removing a role, a home or a person takes access away at once,
           # flags future shifts left without an active caregiver (alert, not counted as covered), and is audited. Self-seeding fictitious agency; as app_runtime.
           npx tsx scripts/verifyPrivilegeRevocation.ts
+          # 223 (DUET-B-001/B-002): a caregiver, family member or member without a role no longer reads or changes a colleague's
+          # credentials, documents and professional files, nor renames/suspends the agency. Self-seeding fictitious agencies; as app_runtime.
+          npx tsx scripts/verifyDuetB001B002.ts
           # Etapa 0 (9-nov): Central never receives the agency administrator's activation link; list, resend with
           # token rotation, revoke, audit without secrets, limits. In-memory email provider (nothing is sent). Both modes.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts
@@ -1025,6 +1028,11 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 227
+      - name: PostgreSQL 223 rollback (DUET-B-001/B-002; schema identical to before 223, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 223
 
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
