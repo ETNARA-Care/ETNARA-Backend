@@ -363,6 +363,12 @@ async function main() {
   const sa2 = await call("POST", `/organizations/${L}/me/shifts/${shN2}/self-assign`, tL, { confirmSelfDeclaration: true });
   const ci2 = await call("POST", `/organizations/${L}/shifts/${shN2}/check-in`, tL, { verificationMethodCode: "CAREGIVER_SESSION" });
   await call("POST", `/organizations/${L}/shifts/${shN2}/care-events`, tL, { typeCode: "MEAL", careRecipientId: clientId, payload: { mealType: "Cena", amountConsumed: "Todo" } });
+  // DUET-B-007 / VERIF-A O-3: a visit cannot end before the scheduled start.
+  // The schedule is locked once the caregiver is en route or arrived (app_shift_update_guard),
+  // so this test-only time shift skips triggers in its own transaction (superuser client).
+  await q("BEGIN"); await q("SET LOCAL session_replication_role = replica");
+  await q(`UPDATE shifts SET scheduled_start = now() - interval '1 minute' WHERE id = $1`, [shN2]);
+  await q("COMMIT");
   const co2 = await call("POST", `/organizations/${L}/shifts/${shN2}/check-out`, tL, {});
   const en2 = await call("GET", `/organizations/${L}/shifts/${shN2}/shift-reports`, tL);
   if (process.env.S161_DEBUG) console.log("visita", sa2.status, sa2.body.error, ci2.status, ci2.body.error, co2.status, co2.body.error, en2.status, en2.body.error);

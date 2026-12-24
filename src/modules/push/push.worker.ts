@@ -72,17 +72,25 @@ export function startPushWorker(sender: PushSender = webPushSender): () => void 
   const tick = async () => {
     if (running) return;
     running = true;
+    // El envío y la limpieza se registran por separado: un fallo de la limpieza no impide enviar ni se
+    // confunde con un fallo de envío (10-dic-2026: «PUSH_TICK failed» cada 15 min era la limpieza).
+    const report = (label: string, error: unknown) => {
+      if (isMissingFunction(error)) { if (!warned) { warned = true; console.error("PUSH_UNAVAILABLE", { reason: "migration not applied yet" }); } return; }
+      const f = error as { name?: string; code?: string };
+      console.error(`${label} failed`, { name: f.name ?? "Error", code: f.code ?? "UNKNOWN" });
+    };
     try {
-      const r = await runPushTick(sender, vapid);
-      if (r.sent + r.retry + r.gone + r.failed > 0) console.log(`PUSH_TICK ${JSON.stringify(r)}`);
+      try {
+        const r = await runPushTick(sender, vapid);
+        if (r.sent + r.retry + r.gone + r.failed > 0) console.log(`PUSH_TICK ${JSON.stringify(r)}`);
+      } catch (error) { report("PUSH_TICK", error); }
       if (Date.now() - lastCleanup > CLEANUP_MS) {
         lastCleanup = Date.now();
-        const c = await runPushCleanup();
-        if (Object.values(c).some((n) => n > 0)) console.log(`PUSH_CLEANUP ${JSON.stringify(c)}`);
+        try {
+          const c = await runPushCleanup();
+          if (Object.values(c).some((n) => n > 0)) console.log(`PUSH_CLEANUP ${JSON.stringify(c)}`);
+        } catch (error) { report("PUSH_CLEANUP", error); }
       }
-    } catch (error) {
-      if (isMissingFunction(error)) { if (!warned) { warned = true; console.error("PUSH_UNAVAILABLE", { reason: "migration not applied yet" }); } }
-      else { const f = error as { name?: string; code?: string }; console.error("PUSH_TICK failed", { name: f.name ?? "Error", code: f.code ?? "UNKNOWN" }); }
     } finally { running = false; }
   };
   void tick();

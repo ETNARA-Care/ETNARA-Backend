@@ -17,6 +17,8 @@ describe("/health/db — disponibilidad de la base para el monitor externo", () 
   it("/health (healthcheck de Railway) sigue sin tocar la base y /health/db responde 200/503 sin detalles", () => {
     const app = readFileSync(new URL("../src/app.ts", import.meta.url), "utf8");
     expect(app).toContain('app.get("/health",(_req,res)=>{res.status(200).json({status:"ok"});});');
-    expect(app).toContain('res.status(ok?200:503).json({status:ok?"ok":"unavailable"})');
+    expect(app).toContain('app.get("/health/db",createHealthDbHandler(env.HEALTH_DB_TOKEN,');
+    const handler = readFileSync(new URL("../src/security/healthDbAccess.ts", import.meta.url), "utf8");
+    expect(handler).toContain('status: ok ? "ok" : "unavailable"');
   });
 });
