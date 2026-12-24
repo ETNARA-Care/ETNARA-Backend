@@ -13,6 +13,8 @@ import {
   setStaffRoleSchema,
   setCaregiverMessageHandler,
   setCaregiverMessageHandlerSchema,
+  deactivateTeamMember,
+  deactivateTeamMemberSchema,
 } from "./team.service.js";
 
 const router = Router();
@@ -88,6 +90,20 @@ router.post("/organizations/:organizationId/team/message-handlers", requireAuth,
   if (!body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   try {
     res.status(200).json(await setCaregiverMessageHandler(req.auth!.userId, org.data, body.data));
+  } catch (error) {
+    handleError(error, res);
+  }
+});
+
+// 210 (DUET-B-008, DUET-A-003): remove a person from the agency (administrators only, with a reason, audited).
+router.post("/organizations/:organizationId/team/members/:membershipId/deactivate", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const org = uuid.safeParse(req.params.organizationId);
+  const membership = uuid.safeParse(req.params.membershipId);
+  if (!org.success || !membership.success) return void res.status(400).json({ error: "INVALID_ID" });
+  const body = deactivateTeamMemberSchema.safeParse(req.body);
+  if (!body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
+  try {
+    res.status(200).json(await deactivateTeamMember(req.auth!.userId, org.data, membership.data, body.data));
   } catch (error) {
     handleError(error, res);
   }

@@ -402,11 +402,14 @@ async function main() {
       for (const p of periods) {
         const a = (await q<{ id: string }>(`INSERT INTO assignments (organization_id,shift_id,organization_worker_membership_id,care_recipient_id,response_status,responded_at) VALUES ($1,$2,$3,$4,'accepted',now()) RETURNING id`, [orgA, id, p.who.owm, rec])).rows[0].id;
         const recMin = Math.round((Date.parse(p.outIso) - Date.parse(p.inIso)) / 60000);
+        // DUET-B-007 (200): approving above the recorded minutes requires the real visit
+        // (actual_*), so the fixture records a real visit as long as the approved minutes.
+        const realOut = new Date(Date.parse(p.inIso) + Math.max(recMin, p.approved ?? 0) * 60000).toISOString();
         await q(`INSERT INTO timesheets (organization_id,shift_id,assignment_id,organization_worker_membership_id,care_recipient_id,check_in_at,check_out_at,recorded_minutes,
-            approved_minutes,pay_rate_cents_snapshot,bill_rate_cents_snapshot,pay_amount_cents,bill_amount_cents,status,reviewed_by_user_id,reviewed_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, p.approved
-          ? [orgA, id, a, p.who.owm, rec, p.inIso, p.outIso, recMin, p.approved, 1500, 2500, 1, 1, "approved", adm.userId, new Date()]
-          : [orgA, id, a, p.who.owm, rec, p.inIso, p.outIso, recMin, null, null, null, null, null, "pending", null, null]);
+            approved_minutes,pay_rate_cents_snapshot,bill_rate_cents_snapshot,pay_amount_cents,bill_amount_cents,status,reviewed_by_user_id,reviewed_at,actual_check_in_at,actual_check_out_at)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`, p.approved
+          ? [orgA, id, a, p.who.owm, rec, p.inIso, p.outIso, recMin, p.approved, 1500, 2500, 1, 1, "approved", adm.userId, new Date(), p.inIso, realOut]
+          : [orgA, id, a, p.who.owm, rec, p.inIso, p.outIso, recMin, null, null, null, null, null, "pending", null, null, p.inIso, realOut]);
       }
       return id;
     };

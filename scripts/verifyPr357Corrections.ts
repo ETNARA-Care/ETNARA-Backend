@@ -233,7 +233,10 @@ async function main() {
   // ------------------------------------------------------------------ L1: demo flag
   const ins = await asRuntime(m1.userId, `INSERT INTO organizations (name, organization_type, status, is_demo) VALUES ('x', 'HOME_CARE_AGENCY', 'active', true)`);
   const demoOrg = (await q<{ id: string }>(`INSERT INTO organizations (name, organization_type, status, is_demo) VALUES ($1, 'HOME_CARE_AGENCY', 'active', true) RETURNING id`, [`C357 demo ${tag}`])).rows[0].id;
-  // A member of the demo organization, in its tenant context (RLS lets the UPDATE reach the row).
+  // A member of the demo organization, in its tenant context. Without 223 the UPDATE reaches the row and the trigger
+  // refuses it; once 223 (DUET-B-001/B-002, #379) is in, only the platform writes organizations, RLS stops it first and
+  // it changes 0 rows. Either way the flag must stay true. The trigger itself is proved from the platform context,
+  // which RLS does let through (C-L1c control, C-L1d trigger). Hardening approved in #380 (e100c25 + c992474).
   const dm = await person("dm");
   await q(`INSERT INTO organization_memberships (user_id, organization_id, status) VALUES ($1, $2, 'active')`, [dm.userId, demoOrg]);
   await rt.query("BEGIN");
@@ -248,7 +251,32 @@ async function main() {
   const stillDemo = (await q<{ d: boolean }>(`SELECT is_demo AS d FROM organizations WHERE id = $1`, [demoOrg])).rows[0].d;
   check("C-L1a app_runtime cannot INSERT an organization already marked demo", !ins.ok && /ORG_DEMO_FLAG_FUNCTION_ONLY/.test(ins.message), ins.ok ? "inserted" : ins.message);
   check("C-L1b app_runtime cannot lower the demo flag with a direct UPDATE even after setting the function's session variable",
-    /ORG_DEMO_FLAG_FUNCTION_ONLY|permission denied/.test(updMsg) && stillDemo, `${updMsg} demo=${stillDemo}`);
+    (/ORG_DEMO_FLAG_FUNCTION_ONLY|permission denied/.test(updMsg) || updMsg === "updated rows=0") && stillDemo, `${updMsg} demo=${stillDemo}`);
+  // C-L1c, precise: (1) prove that in this platform context RLS DOES let an UPDATE reach the row (a harmless
+  // UPDATE changes exactly 1 row), so (2) the refusal to lower the flag can only come from the trigger, identified by its
+  // own message (ORG_DEMO_FLAG_FUNCTION_ONLY; a generic "permission denied" from a grant would not count), even with the
+  // function's session variable set, and (3) the flag is still true afterwards.
+  let reach = "";
+  let platMsg = "";
+  const plat = await person("plat");
+  await q(`INSERT INTO platform_admins (user_id) VALUES ($1)`, [plat.userId]);
+  await rt.query("BEGIN");
+  try {
+    await rt.query(`SELECT set_config('app.current_user_id', $1, true), set_config('app.current_org_id', $2, true), set_config('app.is_superadmin', 'true', true)`, [plat.userId, demoOrg]);
+    await rt.query(`SELECT set_config('app.mfa_org_set_real', $1, true)`, [demoOrg]);
+    await rt.query("SAVEPOINT reach");
+    try { reach = `rows=${(await rt.query(`UPDATE organizations SET name = name WHERE id = $1`, [demoOrg])).rowCount}`; }
+    catch (e) { reach = String((e as Error).message); }
+    await rt.query("ROLLBACK TO SAVEPOINT reach");
+    try {
+      const r = await rt.query(`UPDATE organizations SET is_demo = false WHERE id = $1`, [demoOrg]);
+      platMsg = `updated rows=${r.rowCount}`;
+    } catch (e) { platMsg = String((e as Error).message); }
+  } finally { await rt.query("ROLLBACK"); }
+  const stillDemo2 = (await q<{ d: boolean }>(`SELECT is_demo AS d FROM organizations WHERE id = $1`, [demoOrg])).rows[0].d;
+  check("C-L1c in the platform context RLS lets an UPDATE reach the demo organization (control: exactly 1 row)", reach === "rows=1", reach);
+  check("C-L1d there, lowering the demo flag is refused by the trigger itself (ORG_DEMO_FLAG_FUNCTION_ONLY), even with the function's session variable set, and the flag stays true",
+    reach === "rows=1" && /ORG_DEMO_FLAG_FUNCTION_ONLY/.test(platMsg) && stillDemo2, `${platMsg} demo=${stillDemo2}`);
 
   // ------------------------------------------------------------------ L2, L7, L11, M4
   const tr1 = await q(`TRUNCATE mfa_security_events`).then(() => "truncated", (e) => String(e.message));

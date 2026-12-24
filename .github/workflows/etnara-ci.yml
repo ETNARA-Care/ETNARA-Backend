@@ -878,6 +878,9 @@ jobs:
           npx tsx scripts/verifyRecipientLocationAccess.ts
           npx tsx scripts/verifyTeamAndAdminAuthority.ts
           npx tsx scripts/verifyStaffRolesAndExistingAccounts.ts
+          # 210 (DUET-B-008/B-028/A-003/A-006): removing a role, a home or a person takes access away at once,
+          # flags future shifts left without an active caregiver (alert, not counted as covered), and is audited. Self-seeding fictitious agency; as app_runtime.
+          npx tsx scripts/verifyPrivilegeRevocation.ts
           # Etapa 0 (9-nov): Central never receives the agency administrator's activation link; list, resend with
           # token rotation, revoke, audit without secrets, limits. In-memory email provider (nothing is sent). Both modes.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts
@@ -909,6 +912,11 @@ jobs:
           # de cuidado de Casa Demo; relleno solo de agencias sin configuración; ciclo completo por HTTP. Ambos modos.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDefaultCareEventTypes.ts
           npx tsx scripts/verifyDefaultCareEventTypes.ts
+          # 200 (auditoría Duet, DUET-B-007, C9.05, A-013, B-009): check-in window on the server, timesheet only
+          # counts the shift ± 15 min, approval cap, no family notice for offline records, override checks,
+          # cancelled shifts out of payroll. Both modes.
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB007.ts
+          npx tsx scripts/verifyDuetB007.ts
 
       - name: PostgreSQL 190 Perfil Profesional PR 1 (switch and legal versions validated by the database, uniform answer, Turnstile and honeypot, request limits, sign-up without organization, membership or role, single-use token and races, one account per e-mail, access kept with the switch off, owner-only profile, limits under concurrency, marketing consent, isolation from agencies, homes and sensitive tables, later invitation joins the same profile)
         env:
