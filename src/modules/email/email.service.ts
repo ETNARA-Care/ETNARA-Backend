@@ -5,10 +5,72 @@
  * failures do not corrupt invitation state (email is best-effort).
  */
 
+import { createHash } from "node:crypto";
+
 export interface EmailDeliveryResult {
   status: "sent" | "failed";
   messageId?: string;
   error?: string;
+  /**
+   * 3B-1 (R-07): what the provider's answer means for the caller.
+   * - "sent": accepted (2xx with an id).
+   * - "rejected": definitely not sent (not configured, 400/401/403/404/422/429…): safe to release and retry.
+   * - "ambiguous": it may have been sent (5xx, timeout, cut connection, 409 concurrent_idempotent_requests,
+   *   2xx without an id): keep any reservation; a retry must reuse the same Idempotency-Key and body.
+   * - "mismatch": 409 invalid_idempotent_request (same key, different body): a programming error; never retried.
+   */
+  outcome?: EmailOutcome;
+}
+
+export type EmailOutcome = "sent" | "rejected" | "ambiguous" | "mismatch";
+
+/** Resend calls never hang a request: they are cut after this long (3B-1, R-07). */
+export const RESEND_TIMEOUT_MS = 10_000;
+const RESEND_URL = "https://api.resend.com/emails";
+
+/** Resend keeps an Idempotency-Key 24 h; it must be 1–256 characters. Never carries personal data. */
+export function idempotencyKeyFor(kind: string, secretMaterial: string): string {
+  return `${kind}/${createHash("sha256").update(`etnara-email-idem:${kind}:${secretMaterial}`).digest("hex").slice(0, 40)}`;
+}
+
+/**
+ * One POST to Resend with a time limit and, when given, an Idempotency-Key. Classifies the answer
+ * (see EmailDeliveryResult.outcome). Never logs the address, the body or the key.
+ */
+export async function postResendEmail(
+  body: { from: string; to: string; subject: string; html: string },
+  config: EmailConfig,
+  opts: { idempotencyKey?: string; timeoutMs?: number } = {}
+): Promise<EmailDeliveryResult> {
+  if (!config.apiKey) return { status: "failed", error: "EMAIL_NOT_CONFIGURED", outcome: "rejected" };
+  const headers: Record<string, string> = { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" };
+  if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
+  let response: Response;
+  try {
+    response = await fetch(RESEND_URL, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? RESEND_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // Timeout or connection error: the request may have reached Resend.
+    return { status: "failed", error: error instanceof Error ? error.message : String(error), outcome: "ambiguous" };
+  }
+  if (response.ok) {
+    let id: string | undefined;
+    try { id = ((await response.json()) as { id?: string }).id; } catch { id = undefined; }
+    return id ? { status: "sent", messageId: id, outcome: "sent" } : { status: "failed", error: "INVALID_RESPONSE", outcome: "ambiguous" };
+  }
+  const error = `HTTP ${response.status}`;
+  if (response.status === 409) {
+    let name = "";
+    try { name = String(((await response.json()) as { name?: unknown }).name ?? ""); } catch { name = ""; }
+    if (name === "invalid_idempotent_request") return { status: "failed", error: "IDEMPOTENCY_MISMATCH", outcome: "mismatch" };
+    return { status: "failed", error, outcome: "ambiguous" };
+  }
+  if (response.status >= 500) return { status: "failed", error, outcome: "ambiguous" };
+  return { status: "failed", error, outcome: "rejected" };
 }
 
 export interface OrganizationAdminInvitationEmail {
@@ -78,50 +140,18 @@ export async function sendOrganizationAdminInvitationEmail(
 </html>
 `.trim();
 
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: `${config.senderName} <${config.senderEmail}>`,
-        to: payload.recipientEmail,
-        subject: payload.staffRole === "SUPERVISOR" ? `Invitación de supervisor en ${config.senderName}` : `Invitación de administrador en ${config.senderName}`,
-        html: htmlContent,
-      }),
-    });
-
-    if (!response.ok) {
-      console.error("Resend API error", { status: response.status });
-      return {
-        status: "failed",
-        error: `HTTP ${response.status}`,
-      };
-    }
-
-    const result = await response.json() as { id?: string };
-    if (!result.id) {
-      console.error("Resend response missing message id");
-      return {
-        status: "failed",
-        error: "INVALID_RESPONSE",
-      };
-    }
-
-    return {
-      status: "sent",
-      messageId: result.id,
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Email delivery failed", { message });
-    return {
-      status: "failed",
-      error: message,
-    };
+  // 3B-1: time limit and an Idempotency-Key derived from the activation token (never the token itself).
+  const result = await postResendEmail({
+    from: `${config.senderName} <${config.senderEmail}>`,
+    to: payload.recipientEmail,
+    subject: payload.staffRole === "SUPERVISOR" ? `Invitación de supervisor en ${config.senderName}` : `Invitación de administrador en ${config.senderName}`,
+    html: htmlContent,
+  }, config, { idempotencyKey: idempotencyKeyFor("invitation", payload.activationToken) });
+  if (result.status !== "sent") {
+    if (result.error?.startsWith("HTTP ")) console.error("Resend API error", { status: Number(result.error.slice(5)) });
+    else console.error("Email delivery failed", { message: result.error });
   }
+  return result;
 }
 
 function escapeHtml(text: string): string {
@@ -144,23 +174,13 @@ export async function sendPasswordResetEmail(
   if (!config.apiKey) return { status: "failed", error: "EMAIL_NOT_CONFIGURED" };
   const resetLink = `${config.activationBaseUrl}/reset-password?token=${encodeURIComponent(resetToken)}`;
   const html = `<html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.5;color:#333"><div style="max-width:600px;margin:0 auto;padding:20px"><h1>${escapeHtml(config.senderName)}</h1><p>Recibimos una solicitud para establecer o cambiar tu contraseña.</p><p><a href="${escapeHtml(resetLink)}">Establecer contraseña</a></p><p>Este enlace expira en 30 minutos y solo puede utilizarse una vez.</p><p>Si no solicitaste este cambio, ignora este correo.</p></div></body></html>`;
-  try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: `${config.senderName} <${config.senderEmail}>`,
-        to: recipientEmail,
-        subject: `Establece tu contraseña de ${config.senderName}`,
-        html,
-      }),
-    });
-    if (!response.ok) return { status: "failed", error: `HTTP ${response.status}` };
-    const result = await response.json() as { id?: string };
-    return result.id ? { status: "sent", messageId: result.id } : { status: "failed", error: "INVALID_RESPONSE" };
-  } catch (error) {
-    return { status: "failed", error: error instanceof Error ? error.message : String(error) };
-  }
+  // 3B-1: time limit and an Idempotency-Key derived from the reset token (never the token itself).
+  return postResendEmail({
+    from: `${config.senderName} <${config.senderEmail}>`,
+    to: recipientEmail,
+    subject: `Establece tu contraseña de ${config.senderName}`,
+    html,
+  }, config, { idempotencyKey: idempotencyKeyFor("password-reset", resetToken) });
 }
 
 /**
@@ -260,4 +280,52 @@ export async function sendCaregiverCredentialExpiryEmail(
     `<p>Por tu privacidad, este correo no incluye el nombre del documento.</p>`);
   const subject = threshold === "EXPIRED" ? "Una credencial de tu cartera venció" : "Una credencial de tu cartera vence pronto";
   return sendResendEmail(recipientEmail, subject, html, config);
+}
+
+/**
+ * DUET-B-004 (verificación A, O-1): correos del segundo factor. Solo textos fijos y, en el
+ * primero, el código de un solo uso; nunca el secreto de la app ni códigos de recuperación.
+ */
+export type MfaAccountEmail = { kind: "email_code"; code: string; minutes: number; method?: "app" | "passkey" } | { kind: "enabled" } | { kind: "replaced" } | { kind: "disabled" }
+  // 3B-P: notices about passkeys (never the device name or any key data).
+  | { kind: "passkey_added"; pending: boolean } | { kind: "passkey_removed" };
+
+export function renderMfaAccountEmail(mail: MfaAccountEmail, senderName = "ETNARA Care"): { subject: string; html: string; text: string } {
+  const warn = "Si no fuiste tú, cambia tu contraseña de inmediato y avisa a soporte. Nadie de ETNARA te pedirá este código.";
+  if (mail.kind === "email_code") {
+    const how = mail.method === "passkey" ? "llave de acceso" : "app autenticadora";
+    const text = `Alguien con tu contraseña está activando la verificación en dos pasos (${how}) en tu cuenta de ${senderName}. Tu código de correo es ${mail.code}. Vence en ${mail.minutes} minutos y solo sirve una vez. ${warn}`;
+    const html = caregiverEmailShellFor(senderName,
+      `<p>Alguien con tu contraseña está activando la verificación en dos pasos (${how}) en tu cuenta.</p>` +
+      `<p>Tu código de correo es:</p><p style="font-size:28px;letter-spacing:6px;font-weight:bold">${escapeHtml(mail.code)}</p>` +
+      `<p>Vence en ${mail.minutes} minutos y solo sirve una vez.</p><p>${escapeHtml(warn)}</p>`);
+    return { subject: `Tu código para activar la verificación en dos pasos en ${senderName}`, html, text };
+  }
+  if (mail.kind === "passkey_added" || mail.kind === "passkey_removed") {
+    const plain = warn.replace(" Nadie de ETNARA te pedirá este código.", "");
+    const line = mail.kind === "passkey_removed" ? "se quitó una llave de acceso"
+      : mail.pending ? "se registró una llave de acceso nueva, pendiente de aprobación por otra persona de ETNARA" : "se añadió una llave de acceso nueva";
+    const subject = mail.kind === "passkey_removed" ? `Se quitó una llave de acceso de tu cuenta de ${senderName}` : `Nueva llave de acceso en tu cuenta de ${senderName}`;
+    const text = `En tu cuenta de ${senderName} ${line}. ${plain}`;
+    const html = caregiverEmailShellFor(senderName, `<p>En tu cuenta ${escapeHtml(line)}.</p><p>Si fuiste tú, no tienes que hacer nada.</p><p>${escapeHtml(plain)}</p>`);
+    return { subject, html, text };
+  }
+  const what = mail.kind === "enabled" ? "se activó" : mail.kind === "replaced" ? "se cambió la app de" : "se desactivó";
+  const text = `En tu cuenta de ${senderName} ${what} la verificación en dos pasos (app autenticadora). ${warn.replace(" Nadie de ETNARA te pedirá este código.", "")}`;
+  const html = caregiverEmailShellFor(senderName,
+    `<p>En tu cuenta ${what} la verificación en dos pasos (app autenticadora).</p>` +
+    `<p>Si fuiste tú, no tienes que hacer nada.</p><p>${escapeHtml(warn.replace(" Nadie de ETNARA te pedirá este código.", ""))}</p>`);
+  const subject = mail.kind === "enabled" ? `Se activó la verificación en dos pasos en ${senderName}`
+    : mail.kind === "replaced" ? `Se cambió la app de verificación en dos pasos en ${senderName}`
+    : `Se desactivó la verificación en dos pasos en ${senderName}`;
+  return { subject, html, text };
+}
+
+function caregiverEmailShellFor(senderName: string, body: string): string {
+  return `<html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;line-height:1.5;color:#333"><div style="max-width:600px;margin:0 auto;padding:20px"><h1>${escapeHtml(senderName)}</h1>${body}</div></body></html>`;
+}
+
+export async function sendMfaAccountEmail(recipientEmail: string, mail: MfaAccountEmail, config: EmailConfig, idempotencyKey?: string): Promise<EmailDeliveryResult> {
+  const { subject, html } = renderMfaAccountEmail(mail, config.senderName);
+  return postResendEmail({ from: `${config.senderName} <${config.senderEmail}>`, to: recipientEmail, subject, html }, config, { idempotencyKey });
 }

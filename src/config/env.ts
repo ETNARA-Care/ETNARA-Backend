@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OriginSecretConfigError, parseOriginSecrets } from "../security/originVerification.js";
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -30,7 +31,51 @@ const envSchema = z.object({
     .default("168")
     .transform((val) => Number.parseInt(val, 10))
     .pipe(z.number().int().positive().max(168)),
-  ALLOWED_ORIGIN: z.string().default("https://rafaelvegafigueroa-eng.github.io"),
+  // DUET-A-004 / DUET-B-004: second factor (authenticator app). "on" makes it
+  // mandatory for platform administration and ORGANIZATION_ADMIN; "off" keeps it
+  // optional for everyone (accounts that enabled it still need it). Turn it on only
+  // after the frontend with the code screens is live.
+  MFA_ENFORCEMENT: z.enum(["off", "on"]).default("off"),
+  // 32 random bytes, base64. Encrypts the authenticator secrets at rest.
+  // Required when MFA_ENFORCEMENT=on (the app refuses to start without it).
+  MFA_ENCRYPTION_KEY: z.string().min(1).optional(),
+  // How the second-factor emails go out (code to prove the mailbox before adding an app,
+  // notice when an app is added or removed). "resend" uses RESEND_API_KEY; "capture"
+  // writes them to MFA_EMAIL_CAPTURE_FILE and is for the lab only (refused in production).
+  MFA_EMAIL_TRANSPORT: z.enum(["resend", "capture"]).default("resend"),
+  MFA_EMAIL_CAPTURE_FILE: z.string().min(1).optional(),
+  // 3B (IC-3): comma-separated user ids allowed to turn the second factor on from their own account
+  // while the voluntary rollout is limited. Empty (the default) = nobody can start a voluntary
+  // enrollment (fails closed). Does not affect accounts that already have it, nor forced enrollment.
+  MFA_PILOT_USER_IDS: z.string().default(""),
+  // 3B-P (D-PK1, F10): the authenticator-app (TOTP) factor is switched off IN THE SERVER by default: its enrollment,
+  // replacement and code proof answer 403 MFA_TOTP_DISABLED. Recovery codes keep working. Nobody is asked to install
+  // an authentication app. The TOTP code stays in the repository, unused.
+  MFA_TOTP_ENABLED: z.enum(["off", "on"]).default("off"),
+  // Corrección M3 (auditoría A): esperas persistentes de inicio de sesión (por cuenta y global) apagadas por defecto.
+  // Mientras el frontend no envíe X-ETNARA-Device, ningún navegador es "reconocido" y la espera global (300 fallos por
+  // minuto → 5 s) alcanzaría también a los titulares. Encenderlas es una decisión explícita, después de publicar el
+  // frontend que guarda y envía el token de dispositivo. El tope de correos de restablecimiento sigue siempre activo.
+  AUTH_PERSISTENT_LIMITS: z.enum(["off", "on"]).default("off"),
+  // 3B-P (D-PK2): passkeys are bound to this RP ID and accepted only from this exact origin. Both unset (default) →
+  // every passkey route answers 503 MFA_PASSKEYS_NOT_CONFIGURED.
+  WEBAUTHN_RP_ID: z.string().regex(/^[a-z0-9.-]{1,253}$/).optional(),
+  WEBAUTHN_ORIGIN: z.string().regex(/^https:\/\/[a-z0-9.-]+$/).optional(),
+  // Cloudflare Fase 0 · H14: extra exact https origins, comma-separated. https://app.etnaracare.com is
+  // always allowed (src/security/cors.ts); nothing else is allowed by default.
+  ALLOWED_ORIGIN: z.string().default(""),
+  // Cloudflare Fase 0 · H18: origin check by secret header (src/security/originVerification.ts).
+  // off (default) never refuses anything. report/enforce need ORIGIN_VERIFY_SECRETS.
+  ORIGIN_VERIFY_MODE: z.enum(["off", "report", "enforce"]).default("off"),
+  // One or two secrets (current,next) of 32-256 visible ASCII characters. Never logged.
+  ORIGIN_VERIFY_SECRETS: z.string().optional().transform((value, ctx) => {
+    try { return parseOriginSecrets(value); } catch (error) {
+      ctx.addIssue({ code: "custom", message: error instanceof OriginSecretConfigError ? error.message : "invalid" });
+      return z.NEVER;
+    }
+  }),
+  // Cloudflare Fase 0 · H17: when set, /health/db needs `Authorization: Bearer <token>` (src/security/healthDbAccess.ts).
+  HEALTH_DB_TOKEN: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(32).max(512).optional()),
   STORAGE_ENDPOINT: z.string().url().optional(),
   STORAGE_REGION: z.string().min(1).optional(),
   STORAGE_BUCKET: z.string().min(1).optional(),
@@ -98,6 +143,13 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  // 228: formulario público de demostración de etnaracare.com. Apagado por defecto: POST /public/demo-requests
+  // responde 404 hasta que se encienda. El aviso de cada solicitud va a DEMO_REQUESTS_NOTIFY_TO.
+  PUBLIC_DEMO_REQUESTS: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((value) => value === "true"),
+  DEMO_REQUESTS_NOTIFY_TO: z.string().email().default("contacto@etnaracare.com"),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_SENDER_ADDRESS: z.string().email().default("invitations@etnara.care"),
   EMAIL_SENDER_NAME: z.string().default("ETNARA Care"),
@@ -128,6 +180,10 @@ const envSchema = z.object({
   // Trabajo programado de asistencia (códigos de la semana siguiente, aviso de disponibilidad, sesiones de 16 h). Solo
   // actúa en hogares con HOGAR_PONCHES encendido.
   ATTENDANCE_JOB: z.enum(["on", "off"]).default("on"),
+}).superRefine((value, ctx) => {
+  if (value.ORIGIN_VERIFY_MODE !== "off" && value.ORIGIN_VERIFY_SECRETS.length === 0) {
+    ctx.addIssue({ code: "custom", path: ["ORIGIN_VERIFY_SECRETS"], message: "required when ORIGIN_VERIFY_MODE is report or enforce" });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

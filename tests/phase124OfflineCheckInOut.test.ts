@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 const migration = readFileSync("migrations/087_offline_check_in_out.sql", "utf8");
 const service = readFileSync("src/modules/verification/verification.service.ts", "utf8");
 const routes = readFileSync("src/modules/verification/verification.routes.ts", "utf8");
-const auth = readFileSync("src/modules/auth/auth.service.ts", "utf8");
+const auth = readFileSync("src/modules/auth/session.ts", "utf8"); // DUET-B-004: session creation moved out of auth.service
 const env = readFileSync("src/config/env.ts", "utf8");
 const ci = readFileSync(".github/workflows/etnara-ci.yml", "utf8");
 

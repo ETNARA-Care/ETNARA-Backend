@@ -167,7 +167,13 @@ async function main() {
       const briefing = await call("POST", `/organizations/${org}/coverage/agent/briefing`, adminToken, {});
       const listed = (Array.isArray(list.body) ? list.body : list.body.shifts ?? []).some((x: Json) => x.id === shift);
       const priority = (briefing.body.priorities ?? []).find((p: Json) => p.shiftId === shift);
-      return { summary: summary.body, listed, priority, statuses: `${summary.status}/${list.status}/${briefing.status}` };
+      // PR B (#370): the paginated list applies the same rule, in its filtered and unfiltered queries.
+      const paged = await call("GET", `/organizations/${org}/shifts?assignmentStatus=uncovered&limit=200`, adminToken);
+      const pagedAll = await call("GET", `/organizations/${org}/shifts?limit=200`, adminToken);
+      const pagedListed = (paged.body.shifts ?? []).some((x: Json) => x.id === shift);
+      const pagedCount = (pagedAll.body.shifts ?? []).find((x: Json) => x.id === shift)?.assignment_count;
+      return { summary: summary.body, listed, priority, pagedListed, pagedCount, pagedStatuses: `${paged.status}/${pagedAll.status}`,
+        statuses: `${summary.status}/${list.status}/${briefing.status}` };
     };
     const surfacesBefore = await coverageSurfaces();
     const coveredBefore = await call("GET", `/organizations/${org}/operations/center`, adminToken);
@@ -191,6 +197,11 @@ async function main() {
         && surfacesAfter.summary.uncovered === surfacesBefore.summary.uncovered + 1
         && surfacesAfter.summary.covered === surfacesBefore.summary.covered - 1,
       `${surfacesBefore.statuses}->${surfacesAfter.statuses} listed=${surfacesBefore.listed}->${surfacesAfter.listed} briefing=${!!surfacesBefore.priority}->${surfacesAfter.priority?.recommendedAction ?? "none"} summary=${JSON.stringify(surfacesBefore.summary)}->${JSON.stringify(surfacesAfter.summary)}`);
+    check("A-006 (PR B #370): the paginated shift list agrees too (uncovered filter lists it; assignment_count 1 -> 0)",
+      surfacesBefore.pagedStatuses === "200/200" && surfacesAfter.pagedStatuses === "200/200"
+        && !surfacesBefore.pagedListed && surfacesAfter.pagedListed
+        && Number(surfacesBefore.pagedCount) === 1 && Number(surfacesAfter.pagedCount) === 0,
+      `${surfacesBefore.pagedStatuses}->${surfacesAfter.pagedStatuses} listed=${surfacesBefore.pagedListed}->${surfacesAfter.pagedListed} count=${surfacesBefore.pagedCount}->${surfacesAfter.pagedCount}`);
     check("A-006: her history is kept (assignment still accepted, shift unchanged)",
       row?.response_status === "accepted" && row?.shift_status === "confirmed", `${row?.response_status}/${row?.shift_status}`);
     check("A-006: managers get an in-app notice and it is audited",

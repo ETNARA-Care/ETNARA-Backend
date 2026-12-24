@@ -51,7 +51,8 @@ async function main(){
   if(!authority.rows.length)throw new Error("Dedicated platform admin authority was not activated");
 
   await client.query("COMMIT");
-  console.log(`ETNARA Plataforma conectada a cuenta dedicada: ${PLATFORM_ADMIN_EMAIL}`);
+  // O-3B3-3: never the address in the deploy logs.
+  console.log("ETNARA Plataforma conectada a su cuenta dedicada");
  }catch(error){await client.query("ROLLBACK");throw error;}finally{await client.end();}
 }
 main().catch(error=>{console.error("Platform admin provisioning failed:",error);process.exit(1);});

@@ -19,6 +19,159 @@
   - `verifyOrganizationProducts197.ts` P1 (ORGANIZATION_ADMIN que escribe en organizations).
 - **Pendiente:** revisión de GPT y DUET. AUTH-RLS-006 (asignaciones) no lo cubre 223.
 
+## 2026-12-21 — Formulario público de demostración del sitio (rama claude/web-demo-requests, PR en borrador)
+
+- Autorizado por Rafa (21-dic, 14:37 AST): abrir el PR. Sin merge, despliegue, migración en producción ni variables.
+- `POST /public/demo-requests` para el formulario de etnaracare.com, montado antes del lector y del CORS generales:
+  cuerpo de 8 KB, solo JSON, validación estricta, campo trampa, 5/hora y 20/día por dirección (huella en memoria),
+  200/día global, CORS solo para `https://etnaracare.com` y `www` (solo POST, sin credenciales). El CORS del resto de
+  la API no cambia. **Apagado por defecto** (`PUBLIC_DEMO_REQUESTS=false` → 404).
+- Migración **228** (reservada en este mismo PR; 212–227 y 300–302 están en uso o reservadas): tabla `demo_requests`
+  sin `organization_id`, RLS sin políticas, `app_runtime` sin privilegios sobre la tabla; tres funciones SECURITY
+  DEFINER (alta con tope de 300 en 24 h y borrado a los 12 meses; marcar avisada; tomar las no avisadas). Reversión en `ops/`.
+- Aviso por Resend a `DEMO_REQUESTS_NOTIFY_TO` después de responder; tres intentos con la misma clave de idempotencia.
+  Sin datos personales en registros.
+- Reintento programado (cada hora, solo con el interruptor encendido): una tercera función entrega las solicitudes
+  que siguen sin avisar (10 por pasada, 12 intentos, 7 días). Es la única lectura que la aplicación puede hacer.
+- Verificado: 25 pruebas nuevas, suite completa, build; migración aplicada en un Postgres desechable local (dueño
+  superusuario y no superusuario), con datos ficticios.
+- Pendiente antes de encender: texto de privacidad (abogada), aplicar 228 antes del despliegue (el manifiesto de
+  privilegios ya incluye las tres funciones) y `FORM_ENDPOINT` en el sitio.
+## 2026-12-16 — 3B-P · llaves de acceso (passkeys) como segundo factor (rama claude/3bp-passkeys, PR en borrador)
+
+- Autorizado por Rafa (16-dic, 07:18 AST): desarrollo aislado, con el diseño A12 (cuentas demo) y los controles 1–6.
+  Sin merge, despliegue, variables, MFA activado ni excepciones reales. Migración 217 (reservada en el PR #356).
+- **Todo apagado por defecto:** sin `WEBAUTHN_RP_ID`/`WEBAUTHN_ORIGIN` las rutas de llaves responden 503; sin
+  `MFA_ENFORCEMENT=on` nada exige llaves; `MFA_TOTP_ENABLED` vale `off` (las rutas TOTP responden
+  `403 MFA_TOTP_DISABLED`); `MFA_PILOT_USER_IDS` vacío; ninguna organización es demo y nadie está exento.
+- **Migración 217:** `organizations.is_demo` (solo demo→real, por función), `sessions.mfa_verified_at` y
+  `sessions.demo_exempt`; tablas `webauthn_credentials`, `webauthn_challenges`, `mfa_approvers`,
+  `mfa_security_events` (solo se añade), `mfa_bootstrap` (una fila, inmutable), `mfa_bootstrap_votes`,
+  `mfa_demo_exemptions`, `auth_failure_counters`, `trusted_devices`; todas con RLS forzada. El estado de una llave,
+  la aprobación, la lista de aprobadores, las exenciones y la marca demo solo cambian con funciones
+  `SECURITY DEFINER`. Reversión: `ops/217_mfa_passkeys.rollback.sql` (verificada R1–R4).
+- **Código:** `passkey.service.ts` y `passkey.routes.ts` (@simplewebauthn/server 13.3.3); `persistentLimits.ts`
+  (límites persistentes, 429 + Retry-After, dispositivos reconocidos); `demoAccountRules.ts` y `demoAccountGate.ts`
+  (bloqueo de SmartMatch, turnos disponibles, contratos, facturación, invitaciones, Network y plataforma para cuentas
+  solo-demo); la sesión se reevalúa en cada petición (`app_mfa_session_policy`).
+- **Pruebas:** `scripts/verifyMfaPasskeys.ts` (autenticador por software, 67 comprobaciones (más 26 de verifyPr357Corrections): PK01–PK31, PK-DEV, AP01–AP06,
+  RE00–RE04, BS01–BS05, SR01–SR03, DM01–DM14 y DM07b); `scripts/verifyMfaPasskeysNegative.ts` (7 controles negativos);
+  `tests/mfaPasskeys3bp.test.ts` (RE05, PK14, PK15, puerta demo). CI: pasos nuevos en PG16 y un trabajo PG18.
+- **Desviación a decidir por GPT (RE01/RE03):** al conceder un rol privilegiado, la sesión sin segundo factor no se
+  revoca: queda bloqueada (403 `MFA_STEP_UP_REQUIRED`) mientras `MFA_ENFORCEMENT=on`. Revocarla desde un trigger
+  cerraba la sesión también con MFA apagado y rompió la CI (151, comprobación 17); RE00 lo cubre ahora.
+- **Desviación a decidir por GPT:** SR01 tal como está escrito (< 200 ms para cada una de 500 respuestas simultáneas)
+  no lo cumple ni un servidor vacío en el runner de 2 núcleos. Se comprueba < 200 ms (p95) para 50 simultáneas y se
+  informa la cifra de 500 junto a la referencia sin base de datos.
+- **Revisión propia (16-dic, 11:00 AST):**
+  - avisos de correo exactos para las llaves: añadida, pendiente de aprobación o quitada (antes decía «se desactivó
+    la verificación»), y el código de alta menciona la llave de acceso, no la app;
+  - aviso también en el alta forzada;
+  - máximo 20 dispositivos reconocidos activos por cuenta y limpieza periódica de los caducados (PK-DEV).
+- **Requisito heredado de 3B-3 (cerrado con alcance parcial):** antes de activar las passkeys obligatorias y antes
+  del lanzamiento comercial debe pasar la prueba positiva completa de recuperación con una cuenta demo: E1b, E1c(a),
+  E1d, E1e y el panel de Resend. Antes hace falta O-3B3-1: registrar el motivo de los 400 del `confirm`.
+  REC-PASO2-1 sigue abierto.
+- **Hallazgos GPT B, C y D sobre `8635033` (17-dic):**
+  - **B, el aprobador debe usar su segundo factor:** reproducido y corregido. Las operaciones de aprobador exigen una
+    verificación reciente **con llave anclada**; nueva columna `sessions.mfa_verified_method`.
+  - **C, la auditoría de una autoaprobación rechazada se conservaba mal:** reproducido y corregido. Las funciones
+    devuelven el rechazo en vez de hacer `RAISE`.
+  - **D:** documentado en `docs/3BP-CONDICIONES-ACTIVACION.md` §4.
+  - `verifyPr357GptFindings.ts`: 0/5 en `8635033` y 5/5 con la corrección.
+  - **A** sigue condicionado a TOTP apagado y a cero cuentas con TOTP activo.
+  - **SR01** es una prueba de laboratorio; no demuestra el objetivo de rendimiento.
+- **Entrega final de DUET incorporada (17-dic):** parches 0001–0007 de los auditores A y B. Corrigen M1–M5, B-R1,
+  B-R1b, B-R2, C-B5 y V-1. Se fusionó `main` (PR #360) sin conflictos.
+  - Resultados (PG16): 26/26, 67/67, 7/7, 18/18, 4/4 y 1177/1177.
+  - Las 8 condiciones están en `docs/3BP-CONDICIONES-ACTIVACION.md`, entre ellas TOTP apagado y TOTP activos en 0
+    antes de activar.
+  - Nueva variable `AUTH_PERSISTENT_LIMITS`, apagada por defecto.
+  - Los demás hallazgos de GPT siguen abiertos hasta demostrar su resolución.
+- **Pendiente:** revisión de GPT y DUET; designar aprobadores y segunda persona de recuperación; clasificar cuentas y
+  organizaciones demo (las existentes no pueden pasar a demo con la regla actual: requiere un procedimiento de
+  superusuario aparte); `ACTIVATION_BASE_URL` y 3B-3 a la espera de Rafa. B-004 y REC-PASO2-1 siguen abiertos.
+
+## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
+
+- Autorizado por Rafa (14-dic, 20:25 AST). PR en borrador sobre b429367. Sin merge, despliegue, migraciones, variables
+  ni activación de MFA.
+- **R-07:** el código de correo se reserva en una transacción corta y se envía **después del COMMIT**. El envío lleva
+  un tiempo límite de 10 s y un `Idempotency-Key` de Resend. Las respuestas se clasifican:
+  - **sent** (aceptado);
+  - **rejected:** 4xx y 429; se libera la reserva solo si el hash sigue siendo el mismo, y se responde `503`;
+  - **ambiguous:** 5xx, tiempo agotado, conexión cortada o `409 concurrent`; se reintenta una vez con la misma clave
+    y, si no se confirma, se responde `200` con `emailDelivery: "unconfirmed"`;
+  - **mismatch:** `409 invalid_idempotent_request`; no se reintenta y se registra `IDEMPOTENCY_MISMATCH`.
+
+  El código se deriva (HMAC con una subclave de `MFA_ENCRYPTION_KEY`) de la cuenta y su caducidad. Así un reenvío
+  dentro de los 60 s repite exactamente el mismo correo, que Resend no duplica. Solo se guarda su hash, como antes.
+- **IC-1:** el código de recuperación solo se comprueba al empezar el cambio de app y se gasta al confirmar, en la
+  misma transacción que cambia la app. `/auth/mfa/replace/confirm` exige ahora `recoveryCode`.
+- **IC-3:** nueva variable `MFA_PILOT_USER_IDS`, que por defecto está vacía (nadie puede inscribirse). Responde
+  `403 MFA_ENROLLMENT_NOT_OPEN` en `/me/mfa/enroll/start` y `/confirm`. `GET /me/mfa` añade `available` y
+  `enrollmentOpen`.
+- **Caducidades:**
+  - reto de inscripción, o de cambio de app tras un código de recuperación válido: 10 min;
+  - reto de verificación: 5 min;
+  - secreto pendiente: 10 min (antes 15);
+  - código del correo: 10 min.
+- **Mismo tiempo límite e idempotencia** en el restablecimiento de contraseña, las invitaciones y los avisos de MFA.
+- **Desviación del diseño:** no se reutiliza el secreto pendiente entre inicios. Un secreto iniciado por otra persona
+  que conociera la contraseña podría acabar en manos del dueño. M28 comprueba 1 correo y 1 código válido, y que el
+  secreto pendiente es el devuelto al último inicio.
+- **Pruebas:**
+  - `scripts/verifyMfaEmailReservation.ts`: 27/27 (M23–M49);
+  - `--keyless` (MFA inactivo, como producción): 5/5;
+  - `verifyMfaLogin`: 22/22;
+  - `tests/resendDelivery3b1.test.ts`;
+  - `npm test` completo.
+
+  **Controles negativos**, cada uno falla como debe:
+  - enviar dentro de la transacción → falla M23;
+  - liberar sin la condición del hash → falla M29;
+  - quitar el `Idempotency-Key` → fallan M25, M30 y M32;
+  - gastar el código de recuperación al empezar → fallan M37 y M39.
+- **Siguiente paso:** revisión de GPT y validación de DUET. Después, la D-11 de Rafa. Reversión: revertir el PR o
+  volver al despliegue `9d584609` (sin migración).
+
+## 2026-12-13 — 211 · la limpieza de Web Push vuelve a funcionar (rama claude/push-limpieza-motivo, PR en borrador)
+
+- Autorizado por Rafa (13-dic): PR en borrador con migración, regresión y separación de los mensajes de error. Sin merge, despliegue, consultas a producción ni cambios de infraestructura.
+- Causa (registros de producción, solo lectura): «PUSH_TICK failed {code 23514}» cada 15 min desde el 10-dic 23:51 UTC, sin despliegue desde el 9-dic. Cadencia de 15 min = la limpieza, no el envío (que corre cada 5 s). app_push_cleanup (146) registra el motivo 'INACTIVE_30_DAYS', que incumple push_subscription_events.reason ~ '^[A-Z_]{3,40}$'; en cuanto un teléfono pasa 30 días sin uso, toda la limpieza se deshace. Reproducido en base desechable.
+- 211: el motivo pasa a 'INACTIVE_THIRTY_DAYS' (no se afloja la restricción). Rollback: ops/211_push_cleanup_inactive_reason.rollback.sql (restaura el defecto).
+- push.worker.ts: envío y limpieza en bloques separados; un fallo de limpieza se registra como «PUSH_CLEANUP failed» y no impide enviar.
+- Pruebas: verifyPushNotifications 106/106 (nuevas S24 permisos al enviar con teléfonos que la limpieza no borró, S25 limpieza completa con 20.000 entregas antiguas, S26 registro separado; S20 reaplica 211). Control negativo scripts/ci/pushCleanupMutationControl.sh 3/3. Compatibilidad con 199, 210 y Cloudflare Fase 0 combinadas: 107/107, privilegios 23/23, MFA 22/22 (conflicto trivial con #346 en el verificador: conservar ambas líneas).
+- Siguiente paso: aprobación de Rafa; tras desplegar, comprobar en registros que aparece «PUSH_CLEANUP {…}» y desaparece el error.
+## 2026-12-12 — 200 · DUET-B-007: ponches retrodatados ya no llegan a nómina (rama claude/duet-b007-ponches-nomina, sin merge)
+
+- Pedido por Rafa («Inicia correcciones», auditoría integral Duet). Corrige el bloqueante DUET-B-007 y los ligados C9.05, DUET-A-013 y el matiz de B-009. Sin despliegue, sin producción.
+- Entrada: ventana en el servidor (no antes de 2 h del inicio programado, no después del fin; un ponche sin conexión que llega más de 12 h después del fin se rechaza); solo el método CAREGIVER_SESSION. Una visita sin conexión no avisa a la familia.
+- 200: la hoja de horas paga solo dentro del turno ±15 min (hora real en actual_check_in_at/actual_check_out_at); si se recortó más de 30 min avisa a revisión (TIMESHEET_NEEDS_REVIEW) y audita TIMESHEET_CLAMPED_TO_SCHEDULE. CHECK NOT VALID: aprobado ≤ registrado o ≤ real. app_complete_shift_after_own_checkout cierra el turno tras la salida (antes RLS dejaba turnos terminados en in_progress).
+- Revisión: aprobar más que lo registrado exige que no supere lo real y que apruebe otra persona. Facturación usa LEAST(aprobado, registrado). Cierre de nómina excluye turnos cancelados o cerrados sin servicio. Supervisor: no puede corregir su propia visita; exige asignación aceptada/pendiente y elegibilidad.
+- Centro de operaciones: alerta para visitas con solo entrada sin conexión. Fixtures de verifyCheckOutFlow/FinanceFoundation/FinanceServicesRates ajustados (ya no se puede fichar días antes). Nuevo scripts/verifyDuetB007.ts (CI ambos modos). Rollback ops/200_*.rollback.sql (restaura la función de la 114).
+- v2 tras la verificación del auditor A (VERIF-A): el CHECK ya no deja pasar hojas sin hora real (las pendientes de antes de la 200 se aprueban como máximo a lo registrado); aprobar exige hora real (APPROVED_EXCEEDS_RECORDED si no hay); la factura de la hoja y el total facturado del cierre de nómina se topan a lo registrado; no se puede cerrar una visita antes del inicio programado (409 CHECK_OUT_BEFORE_SHIFT_START, también la corrección de supervisión; la entrada de supervisión respeta la ventana de 2 h). El rollback borra la fila 200 de schema_migrations. Fixtures ajustados: Gate7Journey, ProductionHotfix, IndependentPractice164, SelfDeclared161 (mueven el inicio al pasado antes de la salida) y BillingF22 (hora real en hojas aprobadas por encima de lo registrado).
+- v3 (parche 0003): el listado de hojas muestra y suma lo facturado con el mismo tope que el cierre de nómina (billCapped exportado desde timesheets.service y usado en listado, vista previa y cierre), para que ninguna pantalla muestre un importe distinto al que se cobra en hojas aprobadas antes de la 200.
+
+## 2026-12-12 — DUET-B-004 · segundo factor (TOTP) y login de tiempo constante (rama claude/duet-b004-mfa-login, PR en borrador)
+
+- Pedido por Rafa («Inicia correcciones», auditoría integral Duet). Sin merge, despliegue, Railway, Cloudflare ni Hetzner.
+- Migración 199 (user_mfa, mfa_recovery_codes, mfa_challenges, RLS forzada). Login con contraseña correcta → desafío de 5 min (nunca sesión) para cuentas con segundo factor o, con MFA_ENFORCEMENT=on, para plataforma y ORGANIZATION_ADMIN. Bloqueo por cuenta del código en PostgreSQL (5 fallos, 15 min, ×2 hasta 24 h). 10 códigos de recuperación. Secreto AES-256-GCM (MFA_ENCRYPTION_KEY).
+- A-001 (hash ficticio real), A-005 (rehash tras login). A-002/B-003 los corrige el PR #344, que esta rama incluye por merge desde el 12-12 (B-004 se cierra solo con ambos desplegados y MFA_ENFORCEMENT=on).
+- Prueba del correo antes de añadir una app (verificación A, O-1); avisos por correo; IP en las sesiones del segundo factor; cambio de app con un código de recuperación (teléfono perdido, sin SQL).
+- Verificación A v3: SQL de soporte por casos, con set_config y comprobación de filas que aborta antes del COMMIT (O-14, O-15); el cambio de app y el SQL 2 cierran las sesiones anteriores (O-16).
+- Pruebas: suite 1123/1123; scripts/verifyMfaLogin.ts 22/22 con relleno de 10.500 peticiones y sin él. Detalle, orden de despliegue y procedimiento de desbloqueo: docs/security/mfa-b004-second-factor.md.
+- Supervisores: opcional (decisión de Rafa, 12-12). Siguiente paso: nueva verificación del auditor A y aprobación de Rafa.
+
+## 2026-12-12 — Cloudflare Fase 0 · H13, H14, H17, H18, H19, H20 (rama claude/cf-fase0-borde-ip-limites, PR en revisión)
+
+- Autorizado por Rafa (12 dic, 16:14 UTC): desarrollo y pruebas aisladas de la Fase 0 de la auditoría de Cloudflare. Sin merge, despliegue, variables de Railway, DNS ni Cloudflare. Seguimiento: registro maestro de seguridad (CF-H13…CF-H20).
+- IP del cliente explícita (src/security/clientIp.ts): CF-Connecting-IP solo con cabecera secreta válida; si no, la IP más a la derecha de X-Forwarded-For que no sea interna; si no, la del socket. Ningún código usa req.ip (prueba de guardia).
+- Cabecera secreta X-Etnara-Origin (src/security/originVerification.ts): ORIGIN_VERIFY_MODE off (defecto) / report / enforce; 1–2 secretos para rotar; comparación en tiempo constante; la cabecera se borra antes de las rutas; /health y /health/db quedan fuera.
+- Límites (auth.rateLimit.ts): reserva síncrona antes de comprobar la contraseña (concurrencia); login 5 por cuenta+IP, 10 por cuenta (no aplica a pares cuenta+IP con login correcto en 30 días), 50 por IP; reset 5 por dirección+IP (como antes), 10 por dirección, 20 por IP; confirmación 5 por token, 20 por IP. Un éxito no cuenta.
+- CORS (src/security/cors.ts): siempre https://app.etnaracare.com; ALLOWED_ORIGIN solo añade origins https exactos; Vary: Origin. Se quitó etnara-care.github.io.
+- /health/db: HEALTH_DB_TOKEN opcional (Bearer); sin él, igual que antes. Antes de definirlo, el monitor de disponibilidad debe enviar el token.
+- Pruebas: suite 1121/1121, tsc y build OK; nuevas: clientIp, originVerification, authRateLimit, edgeSecurityHttp (app real por HTTP), noReqIp.
 ## 2026-12-12 — 210 · la revocación de accesos se propaga (rama claude/duet-b008-revocacion, PR borrador; auditoría Duet DUET-B-008/B-028, A-003, A-006)
 
 - Pedido por Rafa («Inicia correcciones») tras la auditoría integral. Sin merge, despliegue ni producción.

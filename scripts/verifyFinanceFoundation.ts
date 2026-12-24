@@ -138,6 +138,9 @@ async function main() {
     if (a.status !== 201) throw new Error(`assign ${a.status} ${JSON.stringify(a.body)}`);
     const r = await call("POST", `${O}/me/shifts/${id}/respond`, cg.token, { decision: "accepted" });
     if (r.status !== 200) throw new Error(`respond ${r.status} ${JSON.stringify(r.body)}`);
+    // 200 (auditoría Duet, DUET-B-007): «Comenzar turno» opens only 2 h before the start and the timesheet
+    // only counts time inside the shift, so the visit happens during the shift: it started 2 h ago.
+    await q(`UPDATE shifts SET scheduled_end = now() - interval '2 hours' + (scheduled_end - scheduled_start), scheduled_start = now() - interval '2 hours' WHERE id = $1`, [id]);
     await call("POST", `${O}/shifts/${id}/check-in`, cg.token, { verificationMethodCode: "CAREGIVER_SESSION" });
     await q(`UPDATE verification_events SET occurred_at = now() - interval '2 hours' WHERE shift_id = $1 AND event_type = 'check_in'`, [id]);
     const o = await call("POST", `${O}/shifts/${id}/check-out`, cg.token, {});

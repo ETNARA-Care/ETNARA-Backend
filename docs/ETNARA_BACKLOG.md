@@ -7,9 +7,40 @@
 - Estado: PR borrador apilado sobre #346. Migración 223 con verificador y reversión. Falta la revisión de GPT y DUET. Sin merge ni despliegue.
 - Cierre (05-PLAN §3): que `verifyDuetB001B002.ts` y las pruebas B-T1, B-T2, B-T4 y B-T5 del auditor B den 0 filas sobre el commit desplegado, y que lo reproduzca el auditor A.
 
+### WEB-DEMO — Formulario público de demostración de etnaracare.com
+- Rama claude/web-demo-requests, migración 228, PR en borrador. Apagado por defecto (`PUBLIC_DEMO_REQUESTS`).
+- Pendiente: revisión, texto de privacidad (abogada), autorización de Rafa para fusionar, aplicar 228, encender la
+  variable en Railway y conectar el sitio (`FORM_ENDPOINT`).
+### MFA-3BP — Llaves de acceso (passkeys) como segundo factor, aprobación independiente, cuentas demo (3B-P)
+- Estado: PR en borrador (rama `claude/3bp-passkeys`), migración 217. Sin merge, despliegue ni activación.
+- Hecho: llaves WebAuthn, primera llave privilegiada con aprobación independiente, ceremonia de arranque, exención
+  demo con aislamiento (A12 y controles 1–6), límites persistentes, TOTP apagado por defecto.
+- Siguiente: revisión de GPT y DUET; decidir la desviación SR01; designar aprobadores; 3B-5 (piloto) con autorización.
+
+### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
+- PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
+  código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
+- Pendiente: revisión de GPT y DUET, y la D-11 de Rafa. Después: 3B-3 (pruebas reales de correo), 3B-5 (clave y lista
+  piloto), 3B-2 (pantalla) y 3B-6.
+
+### DUET-B004-MFA — Segundo factor para plataforma y administración de agencia (auditoría Duet)
+- Rama claude/duet-b004-mfa-login, migración 199, PR en borrador. Frontend: ETNARAMVP rama claude/duet-b004-mfa-login.
+- Hecho: TOTP + códigos de recuperación, bloqueo persistente por cuenta del código, login de tiempo constante (A-001), rehash (A-005).
+- Incluye el PR #344 por merge. Procedimiento de desbloqueo y orden de despliegue en docs/security/mfa-b004-second-factor.md. SQL de soporte por casos que aborta si no toca las filas esperadas, y cierre de sesiones al cambiar la app (verificación A v3). Pendiente: nueva verificación del auditor A y aprobación de Rafa.
+### CF-FASE0 — Remediación Cloudflare Fase 0 (backend): IP, límites, CORS, /health/db, cabecera secreta
+
+- Hallazgos CF-H13, CF-H14, CF-H17, CF-H18, CF-H19, CF-H20 del registro maestro de seguridad. Rama claude/cf-fase0-borde-ip-limites. Todo desactivado por defecto (ORIGIN_VERIFY_MODE=off, HEALTH_DB_TOKEN sin definir).
+- Pendiente de Rafa: confirmar el valor de ALLOWED_ORIGIN en Railway; aprobar merge y despliegue. H15 (endpoint único) va en ETNARAMVP.
+
+### PUSH-211 — Limpieza de Web Push bloqueada desde el 10-dic (23514)
+- Rama claude/push-limpieza-motivo, migración 211, PR en borrador. NO autorizado: merge, despliegue.
+- Pendiente tras desplegar: confirmar en registros «PUSH_CLEANUP {…}» y ausencia de «PUSH_CLEANUP failed».
 ### DUET-B008-210 — Revocación de accesos que se propaga (auditoría Duet: B-008/B-028, A-003, A-006)
 - Status: **Rama claude/duet-b008-revocacion, PR en borrador (12-dic-2026).** NO autorizado: merge, despliegue. Pendiente: verificación por un auditor en su laboratorio y aprobación de Rafa.
 - Pendientes fuera de esta rama: interfaz en ETNARAMVP para retirar administración de hogar y dar de baja a una persona; auditoría de cada lectura de ficha y versionado de alergias (R-B008-6/8); las sesiones solo se cierran si la persona no tiene otra organización activa.
+### DUET-B007-200 — Ponches retrodatados no llegan a nómina (auditoría integral Duet)
+- Status: **Rama claude/duet-b007-ponches-nomina, sin merge ni despliegue.** Corrige DUET-B-007, C9.05, DUET-A-013 y el matiz de B-009. v2 corrige O-1, O-2, O-3 y O-5 de la verificación del auditor A. Pendiente: re-verificación por A y autorización de Rafa.
+- Pendientes residuales: margen configurable por agencia; ventana también en la base (disparador); motivo obligatorio para ponches sin conexión; doble aprobación; aviso de rectificación a la familia; historial de alertas; bloqueo total de autoaprobación (A-010); validación real del PIN (B-010); O-4 (visita sin conexión dentro de la gracia se factura con la aprobación normal); O-6 (sin ajuste posterior de hojas excluidas por turno no prestado); O-8 (código WORKER_NOT_ELIGIBLE duplicado); validar el CHECK NOT VALID tras revisar datos (O-9). v3: el listado de hojas ya usa el mismo tope de facturación que el cierre. Frontend: mensajes para APPROVED_EXCEEDS_RECORDED, EXTRA_MINUTES_NEED_ANOTHER_APPROVER, SUPERVISOR_OVERRIDE_OWN_VISIT_FORBIDDEN, CHECK_IN_OUTSIDE_WINDOW y shiftNotServed.
 
 ### PERFIL-PRO-FOTO — Fotografía de perfil opcional (mejora futura, NO priorizada)
 - Status: **Documentada, no implementar** (Rafa, 8-dic-2026). Prioridad: terminar Perfil Profesional, Wallet y Turnos Disponibles.

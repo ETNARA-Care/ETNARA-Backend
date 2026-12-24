@@ -1,7 +1,7 @@
 import express, { Router, type NextFunction, type Response } from "express";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import { respondInternalError } from "../../observability/internalError.js";
-import { checkLimit, recordAttempt } from "../auth/auth.rateLimit.js";
+import { attemptAborted, beginGenericAttempt } from "../auth/auth.rateLimit.js";
 import {
   WalletError, cancelAccountClosure, createWalletCredential, deleteWalletCredential, deleteWalletFile, getAccountClosure,
   getWallet, isWalletEnabled, listWalletTypes, requestAccountClosure, updateWalletCredential, uploadWalletFile, walletDownloadUrl,
@@ -109,11 +109,15 @@ router.post("/me/account-closure", requireAuth, walletEnabled, walletRoute("care
   const parsed = accountClosureRequestSchema.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
   const limitKey = `account-closure:${req.auth!.userId}`;
-  if (!checkLimit(req, res, limitKey)) return;
+  // Reserved before the password check so concurrent requests cannot all pass (Cloudflare Fase 0 · H20).
+  const attempt = beginGenericAttempt(req, res, limitKey);
+  if (!attempt) return;
   try {
     res.status(202).json(await requestAccountClosure(req.auth!.userId, parsed.data.password));
+    attemptAborted(attempt);
   } catch (err) {
-    if (err instanceof WalletError && err.code === "INVALID_PASSWORD") recordAttempt(req, limitKey);
+    // A wrong password stays counted; any other outcome does not.
+    if (!(err instanceof WalletError && err.code === "INVALID_PASSWORD")) attemptAborted(attempt);
     throw err;
   }
 }));
