@@ -135,3 +135,27 @@ Tiempos de trabajo efectivo, sin contar la espera de revisión.
 | SmartMatch | Verde |
 
 **Por qué hubo un segundo intento.** El primero falló en `verifyCaregiverWallet191`: el script terminó a los pocos segundos con `57P01 terminating connection due to administrator command`. Es el mismo fallo de infraestructura que ya se vio en #372 (ejecución 50486196979), que pasó al relanzarlo. Ese verificador no toca nada de #378. Se relanzó solo el trabajo fallido, sin cambiar código, y pasó completo.
+
+## 9. P-03 a P-06 ejecutados (24-dic-2026, autorización de Rafa de las 18:15)
+
+Se integró `main` 82fc79b en cada rama sin reescribir su historia. Los tres PR apilados (#375, #377 y #379) ahora tienen `main` como base. Todos siguen en borrador.
+
+**Diff funcional frente a lo auditado** (sin contar la documentación): idéntico en cuatro PR. En los otros dos solo cambian las resoluciones de conflicto ya conocidas:
+- #373: la lista CORS queda con `X-ETNARA-Device` y `X-Document-Metadata`.
+- #377: una importación de `createHash` que ya trae `main`.
+
+| PR | Cabeza | Diff funcional frente a lo auditado | CI oficial (PG16 · PG18 · SmartMatch) |
+|---|---|---|---|
+| #372 B-011 | `9128123` | Idéntico | 161/161 · 17/17 · verde |
+| #373 B-013 | `df9058f` | Solo la lista CORS | 160/160 · 17/17 · verde |
+| #376 R07-RESTO | `ad74f75` | Idéntico | 163/163 · 17/17 · verde |
+| #379 B-001/B-002 (223) | `725dc45` | Idéntico | 161/161 · 17/17 · verde |
+| #377 B-025/B-012 (224) | `1252822` | Solo la importación duplicada | 160/160 · 17/17 · verde |
+| #375 B-010/A-010/A-008 (225) | `f1827eb` | Idéntico | 160/160 · 17/17 · verde |
+| MVP #360 B-013 | `d3f0cb6` | Conflicto en `client.ts` resuelto: `RequestOptions` de #358 y `postBinary` de #360 | Verde; 653/653 |
+| MVP #361 B-025 | `50449a4` | Sin conflictos | Verde; 653/653 |
+| **#387 [NO INTEGRAR], los seis juntos** | `eb63c35` | Resoluciones de la combinación aprobadas en #380 | **165/165 · 17/17 · verde**; vitest 1267/1267 |
+
+El frontend combinado (#360 y #361 sobre `main`, en local) da 656/656, tsc y build correctos.
+
+Todas las ejecuciones pasaron al primer intento.

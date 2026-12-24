@@ -1619,3 +1619,10 @@ Pendiente:
 - **Expediente único:** `EXPEDIENTE-UNICO-CIERRE-FINAL.md`.
 - **Solicitud a DUET:** `SOLICITUD-DICTAMEN-DUET-DEFINITIVO.md`.
 - Sin merges, despliegues, activación de interruptores ni gastos.
+
+## 24-dic-2026 (noche) · P-03 a P-06
+
+- Los seis PR comerciales y los dos frontend están actualizados sobre `main`, con la CI oficial en verde al primer intento.
+- #387 [NO INTEGRAR]: CI conjunta 165/165 + 17/17.
+- Detalle en el §9 del expediente único.
+- Siguiente paso: P-07, el dictamen de DUET.
