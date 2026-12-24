@@ -207,7 +207,8 @@
     ],
     "establishment_admin_assignments": [
       "INSERT",
-      "SELECT"
+      "SELECT",
+      "UPDATE"
     ],
     "establishment_documents": [
       "INSERT",
@@ -611,6 +612,11 @@
       "SELECT",
       "UPDATE"
     ],
+    "trusted_devices": [
+      "INSERT",
+      "SELECT",
+      "UPDATE"
+    ],
     "units": [
       "INSERT",
       "SELECT",
@@ -643,6 +649,14 @@
     ],
     "verification_overrides": [
       "INSERT"
+    ],
+    "webauthn_challenges": [
+      "INSERT",
+      "UPDATE"
+    ],
+    "webauthn_credentials": [
+      "SELECT",
+      "UPDATE"
     ],
     "worker_availability_settings": [
       "INSERT",
@@ -704,6 +718,9 @@
     "app_attendance_record_punch_alerts",
     "app_attendance_scan_discrepancies",
     "app_attendance_scan_long_sessions",
+    "app_auth_failure_cleanup",
+    "app_auth_failure_hit",
+    "app_auth_failure_peek",
     "app_availability_covers",
     "app_billing_admins",
     "app_billing_bootstrap_permissions",
@@ -729,6 +746,7 @@
     "app_create_activity_photo",
     "app_create_photo_consent_form",
     "app_credential_owner_user",
+    "app_deactivate_org_member",
     "app_delete_activity_photo",
     "app_escalate_operational_alert",
     "app_establishment_address",
@@ -752,6 +770,12 @@
     "app_is_superadmin",
     "app_is_technical_room",
     "app_issue_credential_document_download",
+    "app_mfa_bootstrap_vote",
+    "app_mfa_demo_exemption_grant",
+    "app_mfa_demo_exemption_revoke",
+    "app_mfa_demo_session_ended",
+    "app_mfa_org_set_real",
+    "app_mfa_session_policy",
     "app_my_confirmed_commitment_overlaps",
     "app_my_message_recipients",
     "app_my_org_features",
@@ -820,6 +844,9 @@
     "app_precheck_activity_photo",
     "app_profile_owner_worker_id",
     "app_progress_coverage_campaign_after_response",
+    "app_public_demo_request_claim_unnotified",
+    "app_public_demo_request_create",
+    "app_public_demo_request_mark_notified",
     "app_push_claim",
     "app_push_cleanup",
     "app_push_expand",
@@ -916,6 +943,11 @@
     "app_wallet_sharing_organizations",
     "app_wallet_shift_basis_blocked",
     "app_wallet_update_credential",
+    "app_webauthn_decide",
+    "app_webauthn_mark_suspect",
+    "app_webauthn_pending_approvals",
+    "app_webauthn_register",
+    "app_webauthn_revoke",
     "app_worker_confirmed_shift_assignment",
     "app_worker_has_recipient_assignment",
     "app_worker_has_shift_assignment",

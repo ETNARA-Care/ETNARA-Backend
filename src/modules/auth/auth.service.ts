@@ -1,3 +1,8 @@
+import { mfaPolicy } from "./mfa.service.js";
+import type { MfaMethod } from "./session.js";
+import { env } from "../../config/env.js";
+import { deviceRecognized, loginDelaySeconds, LoginDelayError, recordLoginFailure, resetRequestAllowed } from "./persistentLimits.js";
+export { LoginDelayError };
 import { sql } from "kysely";
 import {
   withLoginLookupContext,
@@ -91,24 +96,51 @@ async function rehashIfNeeded(userId: string, password: string, stored: string):
   }
 }
 
+/**
+ * Corrección M3 (auditoría A): la ruta pregunta ANTES de reservar el intento si el token de dispositivo es real para
+ * esta cuenta; solo entonces se salta el límite en memoria por cuenta. Una cabecera inventada ya no lo salta.
+ */
+export async function loginDeviceRecognized(identifierRaw: string, deviceToken: string | undefined): Promise<boolean> {
+  if (!deviceToken) return false;
+  const user = await findUserByIdentifier(identifierRaw.trim().toLowerCase());
+  return user ? deviceRecognized(user.id, deviceToken) : false;
+}
+
 export async function login(
   identifierRaw: string,
   password: string,
-  meta: SessionMeta = {}
+  meta: SessionMeta = {},
+  deviceToken?: string
 ): Promise<LoginOutcome> {
   const identifier = identifierRaw.trim().toLowerCase();
-  const user = await findUserByIdentifier(identifier);
+
+  // 3B-P (A2/A8): persistent per-account and global limits, checked FIRST: a request that must wait costs one
+  // statement, no user lookup, no transaction and no scrypt work. Only a request that presents a device token
+  // looks the account up to see whether that device completed a full login before (then it is never slowed down).
+  let user: Awaited<ReturnType<typeof findUserByIdentifier>> | undefined;
+  let recognized = false;
+  if (deviceToken) {
+    user = await findUserByIdentifier(identifier);
+    recognized = user ? await deviceRecognized(user.id, deviceToken) : false;
+  }
+  const wait = await loginDelaySeconds(identifier, recognized);
+  if (wait > 0) throw new LoginDelayError(wait);
+  if (user === undefined) user = await findUserByIdentifier(identifier);
 
   // Same generic failure and same timing profile whether the account doesn't exist, has no
   // password set, the password is wrong, or the account is disabled -- never reveal which
   // case occurred. Every branch runs exactly one full scrypt verification.
   if (!user || !user.password_hash) {
     await verifyPassword(password, await dummyPasswordHash());
+    await recordLoginFailure(identifier);
     throw new InvalidCredentialsError();
   }
   const validPassword = await verifyPassword(password, user.password_hash);
-  if (!validPassword) throw new InvalidCredentialsError();
-  if (user.status !== "active") throw new InvalidCredentialsError();
+  if (!validPassword || user.status !== "active") {
+    // L3 / DUET-B-003: the failure counts for the account (all its identifiers), not only for the typed text.
+    await recordLoginFailure(identifier, [user.email, user.phone]);
+    throw new InvalidCredentialsError();
+  }
 
   await rehashIfNeeded(user.id, password, user.password_hash);
 
@@ -118,7 +150,7 @@ export async function login(
   if (step.kind === "challenge") {
     return { kind: "mfa", purpose: step.purpose, challengeToken: step.token, challengeExpiresAt: step.expiresAt };
   }
-  return { kind: "session", ...(await createSession(user.id, meta)) };
+  return { kind: "session", ...(await createSession(user.id, meta, { demoExempt: step.demoExempt })) };
 }
 
 interface SessionRow {
@@ -126,11 +158,22 @@ interface SessionRow {
   user_id: string;
   expires_at: string;
   revoked_at: string | null;
+  mfa_verified_at: string | null;
+  mfa_verified_method: MfaMethod | null;
+  demo_exempt: boolean;
 }
 
 export interface ValidatedSession {
   userId: string;
   sessionId: string;
+  /** 3B-P: when the session passed a second factor (null = never). */
+  mfaVerifiedAt: Date | null;
+  /** Hallazgo B: the factor that verified the session (passkey, recovery_code, totp), or null. */
+  mfaVerifiedMethod: MfaMethod | null;
+  /** 3B-P (A12): every active membership of the account is in a demo organization. */
+  demoOnly: boolean;
+  /** 3B-P (RE02): privileged account, enforcement on, session without a second factor. */
+  stepUpRequired: boolean;
 }
 
 export async function validateSessionToken(rawToken: string): Promise<ValidatedSession> {
@@ -138,7 +181,7 @@ export async function validateSessionToken(rawToken: string): Promise<ValidatedS
 
   const session = await withTokenLookupContext(tokenHash, async (trx) => {
     const result = await sql<SessionRow>`
-      SELECT id, user_id, expires_at, revoked_at
+      SELECT id, user_id, expires_at, revoked_at, mfa_verified_at, mfa_verified_method, demo_exempt
       FROM sessions
       WHERE token_hash = ${tokenHash}
       LIMIT 1
@@ -154,13 +197,27 @@ export async function validateSessionToken(rawToken: string): Promise<ValidatedS
 
   // Re-check the user's current status on every request -- never trust a
   // snapshot taken at login time, since status can change afterward.
-  const userActive = await withUserContext(session.user_id, async (trx) => {
+  const state = await withUserContext(session.user_id, async (trx) => {
     const result = await sql<{ status: string }>`
       SELECT status FROM users WHERE id = ${session.user_id} LIMIT 1
     `.execute(trx);
-    return result.rows[0]?.status === "active";
+    if (result.rows[0]?.status !== "active") return null;
+    return mfaPolicy(trx, session.user_id);
   });
-  if (!userActive) throw new SessionInvalidError("USER_INACTIVE");
+  if (!state) throw new SessionInvalidError("USER_INACTIVE");
+
+  // 3B-P (A5, A12): re-evaluated on every request, never trusted from login time.
+  // - An exempt demo session dies as soon as the exemption expires or is revoked, or the account stops being
+  //   demo-only (a real membership, platform administration, its organization set to real): revoked, 401.
+  // - With MFA_ENFORCEMENT=on, a session of a privileged account that never passed a second factor (opened before
+  //   enforcement) is kept but may only step up or log out: every other route answers 403 MFA_STEP_UP_REQUIRED (RE02).
+  if (session.demo_exempt && !state.demo_exempt_ok) {
+    await withUserContext(session.user_id, async (trx) => {
+      await sql`SELECT app_mfa_demo_session_ended(${session.user_id}::uuid, ${session.id}::uuid)`.execute(trx);
+    }).catch(() => undefined);
+    throw new SessionInvalidError("DEMO_EXEMPTION_ENDED");
+  }
+  const stepUpRequired = env.MFA_ENFORCEMENT === "on" && state.privileged && !session.mfa_verified_at && !session.demo_exempt;
 
   // last_seen_at strategy: only write when the existing value is missing or
   // more than 5 minutes stale. Updating on literally every request would
@@ -170,7 +227,13 @@ export async function validateSessionToken(rawToken: string): Promise<ValidatedS
   // fire-and-forget so it never adds latency to the response.
   touchLastSeen(session).catch(() => {});
 
-  return { userId: session.user_id, sessionId: session.id };
+  return {
+    userId: session.user_id, sessionId: session.id,
+    mfaVerifiedAt: session.mfa_verified_at ? new Date(session.mfa_verified_at) : null,
+    mfaVerifiedMethod: session.mfa_verified_at ? (session.mfa_verified_method ?? null) : null,
+    demoOnly: state.demo_only,
+    stepUpRequired,
+  };
 }
 
 async function touchLastSeen(session: SessionRow): Promise<void> {
@@ -220,6 +283,11 @@ const PASSWORD_RESET_TTL_MINUTES = 30;
 
 export async function requestPasswordReset(emailRaw: string): Promise<void> {
   const email = emailRaw.trim().toLowerCase();
+  // 3B-P (condition 10): persistent per-address cap; past it the answer is the same but nothing is sent.
+  if (!(await resetRequestAllowed(email))) {
+    console.info("Password reset skipped", { reason: "ADDRESS_CAP" });
+    return;
+  }
   const user = await findUserByIdentifier(email);
 
   // Deliberately return the same response for unknown/inactive accounts.
@@ -295,6 +363,13 @@ export async function confirmPasswordReset(rawToken: string, newPassword: string
       WHERE user_id = ${userId} AND revoked_at IS NULL
     `.execute(trx);
     sessionsRevoked = Number(revoked.numAffectedRows ?? 0);
+
+    // Corrección C-B5 (auditorías A y B): un dispositivo reconocido antes del cambio de contraseña deja de saltarse
+    // el límite por cuenta; quien siga siendo la dueña lo vuelve a obtener al entrar con la contraseña nueva.
+    await sql`
+      UPDATE trusted_devices SET revoked_at = now()
+      WHERE user_id = ${userId} AND revoked_at IS NULL
+    `.execute(trx);
 
     await sql`
       UPDATE password_reset_tokens SET used_at = now()

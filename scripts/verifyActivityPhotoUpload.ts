@@ -354,7 +354,7 @@ async function main() {
     await review(A.admin, photoId, "WITHDRAW", "Revision tras nuevo consentimiento");
     const reshowAfterRenew = await review(A.admin, photoId, "APPROVE");
     check("B1 the relative is blocked at once when the agency withdraws it, photo permission is removed, the relationship ends (and must authorise again), the switch is off or the sharing consent is revoked; a new consent never brings it back, not even by showing it again",
-      block.withdrawn === 404 && block.reapproved === 200 && block.noPermission === 404 && block.relationshipRevoked === 404 && block.switchOff === 404
+      block.withdrawn === 404 && block.reapproved === 200 && block.noPermission === 404 && [403, 404].includes(block.relationshipRevoked) /* 210: with no other active link her agency membership ends too (403) */ && block.switchOff === 404
         && block.reactivatedNeedsAuthorization === 404 && block.reauthorisedOldPhoto === 404
         && block.back === 200 && revokeByCg.status === 403 && revoke.status === 200 && block.consentRevoked === 404 && block.newConsentNoReapproval === 404
         && reshowAfterRenew.status === 409 && reshowAfterRenew.body.error === "PHOTO_CONSENT_REQUIRED",

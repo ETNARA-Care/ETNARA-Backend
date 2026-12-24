@@ -1,0 +1,9 @@
+| Check | Result | Detail |
+|---|---|---|
+| C2 bootstrap self-vote: refused (403 MFA_SELF_APPROVAL), no vote stored, both keys still pending, and the SELF_APPROVAL_REFUSED audit row persists | PASS | 403 MFA_SELF_APPROVAL votes=0 audit=1 |
+| B1 an approver whose last step-up in this session was a RECOVERY CODE cannot approve a key or list approvals: 401 MFA_STEP_UP_REQUIRED, the key stays pending | PASS | codes=10 recovery-stepup=204 approve=401 MFA_STEP_UP_REQUIRED list=401 key=pending_approval |
+| B2 an approver WITHOUT an anchored key (TOTP enabled + recovery-code step-up) cannot grant a demo exemption or set an organization real, by the API or by SQL as app_runtime; nothing changes | PASS | stepup=204 grant=403 MFA_APPROVER_WITHOUT_KEY set-real=403 sql=MFA_APPROVER_WITHOUT_KEY exemptions=0 demo=true |
+| B3 the same approver after a PASSKEY step-up (anchored key) approves the key (200, active) and grants the exemption (201) | PASS | stepup=204 approve=200 grant=201 |
+| C1 a refused self-approval (API and SQL as app_runtime): never approved, and each attempt leaves a persistent SELF_APPROVAL_REFUSED audit row (2 rows) | PASS | api=403 MFA_SELF_APPROVAL sql=self_approval_refused key=pending_approval audit=0->2 |
+
+PR #357 GPT findings B/C: 5/5 PASS

@@ -140,13 +140,51 @@ function isTrusted(account: string, ip: string, now: number): boolean {
   return expiry !== undefined && expiry > now;
 }
 
-export function beginLogin(req: Request, res: Response, identifier: string): Attempt | null {
+/**
+ * 3B-P (A2): a RECOGNIZED device (token checked in PostgreSQL by the route before this call) skips only the
+ * in-memory PER-ACCOUNT bucket, so the owner on that device is never locked out by an attack. Corrección M3
+ * (auditoría A): a header that is merely present, or forged, no longer skips it.
+ */
+export function beginLogin(req: Request, res: Response, identifier: string, deviceRecognized = false): Attempt | null {
+  return beginLoginAt(req, res, identifier, deviceRecognized);
+}
+
+/**
+ * Corrección B-R2 (auditoría B): synchronous look at the login counters BEFORE any database work.
+ *  - "blocked": the per-IP or per-account-and-IP counter is full; 429 already answered, nothing was queried.
+ *  - "open": the per-account counter would not block; the device does not matter, so it is not looked up.
+ *  - "lookup": only the per-account counter blocks and the request carries a device token, so the route may check
+ *    the token in PostgreSQL. That lookup is charged as one attempt on the per-IP counter now, so lookups (and the
+ *    timing of an existing account) stay bounded by the same 50-per-IP rule as passwords.
+ */
+export type LoginPrecheck = "blocked" | "open" | "lookup";
+export function precheckLogin(req: Request, res: Response, identifier: string, hasDeviceToken: boolean): LoginPrecheck {
+  const ip = rateLimitIpKey(clientIp(req));
+  const account = normalizeIdentifier(identifier);
+  const now = Date.now();
+  let wait = 0;
+  for (const [key, limit] of [[`login-ip${SEP}${ip}`, LOGIN_LIMITS.perIp], [`login-acct-ip${SEP}${account}${SEP}${ip}`, LOGIN_LIMITS.perAccountAndIp]] as const) {
+    const values = recent(key, now);
+    if (values.length >= limit) wait = Math.max(wait, Math.ceil((values[0] + WINDOW_MS - now) / 1000));
+  }
+  if (wait > 0) {
+    res.setHeader("Retry-After", String(wait));
+    res.status(429).json({ error: "TOO_MANY_ATTEMPTS" });
+    return "blocked";
+  }
+  if (!hasDeviceToken || isTrusted(account, ip, now)) return "open";
+  if (recent(`login-acct${SEP}${account}`, now).length < LOGIN_LIMITS.perAccount) return "open";
+  add(`login-ip${SEP}${ip}`, now, LOGIN_LIMITS.perIp);
+  return "lookup";
+}
+
+function beginLoginAt(req: Request, res: Response, identifier: string, deviceRecognized: boolean): Attempt | null {
   const ip = rateLimitIpKey(clientIp(req));
   const account = normalizeIdentifier(identifier);
   return begin(res, [
     { key: `login-ip${SEP}${ip}`, limit: LOGIN_LIMITS.perIp },
     { key: `login-acct-ip${SEP}${account}${SEP}${ip}`, limit: LOGIN_LIMITS.perAccountAndIp },
-    { key: `login-acct${SEP}${account}`, limit: LOGIN_LIMITS.perAccount, enforce: !isTrusted(account, ip, Date.now()) },
+    { key: `login-acct${SEP}${account}`, limit: LOGIN_LIMITS.perAccount, enforce: !deviceRecognized && !isTrusted(account, ip, Date.now()) },
   ], ip, account);
 }
 
