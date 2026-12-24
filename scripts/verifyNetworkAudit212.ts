@@ -18,6 +18,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import pg from "pg";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
+import { reapplyMigrations, revertLaterThan216 } from "./lib/laterThan216Migrations.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
 if (!serverUrl || process.env.ETNARA_DISPOSABLE_DB !== "true") throw new Error("Requires MIGRATIONS_DATABASE_URL and ETNARA_DISPOSABLE_DB=true");
@@ -71,10 +72,13 @@ async function main() {
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) {
     // N5E: la reversión de la 216 exige revertir antes la 218; la 218 no depende de la 216 y se reaplica en seguida para que
     // las acciones de Central funcionen también en PostgreSQL 16 y 17.
+    // N5E+main: la reversión de la 216 exige revertir antes toda migración 217+; las que no son de Network (217, 220, 228) se revierten aquí, de mayor a menor.
+    const later216 = await revertLaterThan216(q);
     if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
     await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
     const m218 = (await import("node:fs")).readFileSync(join(process.cwd(), "migrations", "218_network_disparador_auditoria_pg16.sql"), "utf8");
     await q(m218); await q(`INSERT INTO schema_migrations (filename) VALUES ('218_network_disparador_auditoria_pg16.sql') ON CONFLICT DO NOTHING`);
+    await reapplyMigrations(q, later216); // 217, 220 y 228 vuelven: Network se prueba con ellas presentes
   }
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
@@ -487,8 +491,11 @@ async function main() {
   const snap1 = await snapshot(), rep1 = await reportsSnap();
   const { readFileSync } = await import("node:fs");
   // Orden de reversión 215 → 214 → 213 → 212: con N5B aplicada, primero su reversión (se reaplica abajo con las demás).
+  // N5E+main: la reversión de la 216 exige revertir antes toda migración 217+; las que no son de Network (217, 220, 228) se revierten aquí, de mayor a menor.
+  const later216e = (await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount ? await revertLaterThan216(q) : [];
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
+  await reapplyMigrations(q, later216e); // 217, 220 y 228 vuelven en seguida: la API sigue funcionando durante la prueba de reversión
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '215_network_liberacion_pausa.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"));
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '214_network_avisos_paginacion.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "214_network_avisos_paginacion.rollback.sql"), "utf8"));
   if (PHASE === 2) await q(readFileSync(join(process.cwd(), "ops", "213_network_admin_audit_required.rollback.sql"), "utf8"));

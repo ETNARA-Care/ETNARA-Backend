@@ -13,6 +13,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import pg from "pg";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
+import { reapplyMigrations, revertLaterThan216 } from "./lib/laterThan216Migrations.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
 if (!serverUrl || process.env.ETNARA_DISPOSABLE_DB !== "true") throw new Error("Requires MIGRATIONS_DATABASE_URL and ETNARA_DISPOSABLE_DB=true");
@@ -313,8 +314,11 @@ async function main() {
   const refuse215 = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");
   const pendingBefore = Number((await q<{ n: string }>(`SELECT count(*) n FROM network_deferred_org_notices WHERE delivered_at IS NULL`)).rows[0].n);
   const orgBefore = await orgPaused(o3);
+  // N5E+main: la reversión de la 216 exige revertir antes toda migración 217+; las que no son de Network (217, 220, 228) se revierten aquí, de mayor a menor.
+  const later216e = await revertLaterThan216(q);
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
+  await reapplyMigrations(q, later216e); // 217, 220 y 228 vuelven en seguida: la API sigue funcionando durante la prueba de reversión
   const pendingAfter = Number((await q<{ n: string }>(`SELECT count(*) n FROM network_deferred_org_notices WHERE delivered_at IS NULL`)).rows[0].n);
   const gone = (await q<{ n: string }>(`SELECT count(*) n FROM pg_proc WHERE proname IN ('app_network_defer_report_notice','app_network_deferred_notices_tick','app_network_deferred_notices_deliver_at','app_network_report_noon','app_network_notice_window')`)).rows[0].n;
   const bodyOf = (src: string, head: string) => { const a = src.indexOf(head); return src.slice(src.indexOf("AS $$", a) + 5, src.indexOf("END $$;", a) + 3).trim(); };
