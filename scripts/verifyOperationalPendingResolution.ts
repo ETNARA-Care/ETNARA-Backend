@@ -326,8 +326,10 @@ async function main() {
         && evs.every((e) => e.code === "SUPERVISOR_OVERRIDE" && e.actor_context === "omitted_visit_correction" && e.reason === reason && e.authorized_by_user_id === sup.userId)
         && realTime && new Date(evs[1].occurred_at) > new Date(evs[0].occurred_at), `${corr.status} ${corr.raw} ${JSON.stringify(evs.map((e) => [e.event_type, e.code]))}`);
     const sheet = await one(`SELECT status, recorded_minutes, approved_minutes FROM timesheets WHERE shift_id=$1`, [forCorrection]);
+    // DUET-B-007 (200): the corrected sheet spans the scheduled 2 h (the ceiling the agency may
+    // approve; billing uses LEAST(approved, recorded)), still pending with nothing approved.
     check("C3 Hoja de horas «pendiente» (sin minutos aprobados): nada se factura hasta que una administradora indique las horas reales",
-      sheet?.status === "pending" && sheet?.approved_minutes === null && Number(sheet?.recorded_minutes) === 1, JSON.stringify(sheet));
+      sheet?.status === "pending" && sheet?.approved_minutes === null && Number(sheet?.recorded_minutes) === 120, JSON.stringify(sheet));
     check("C4 Auditoría de ambas correcciones (VERIFICATION_OVERRIDE_RECORDED ×2)", (await audits("VERIFICATION_OVERRIDE_RECORDED", forCorrection)) === 2);
     check("C5 El turno queda «completado» solo porque ahora existe evidencia registrada", (await snapshot(forCorrection)).status === "completed");
     const c2 = await center();
@@ -336,9 +338,15 @@ async function main() {
     const corrAgain = await call("POST", `${P}/shifts/${forCorrection}/verification/omitted-visit-correction`, admin.token, { organizationWorkerMembershipId: owm, reason });
     check("C7 No se puede repetir la corrección (409)", corrAgain.status === 409, corrAgain.raw);
 
-    // Existing supervisor override keeps working (now audited).
-    const ov = await call("POST", `${P}/shifts/${ongoing}/verification/supervisor-override`, admin.token, { organizationWorkerMembershipId: cg2.owm, eventType: "check_in", reason: "Corrección administrativa auditada de prueba" });
-    check("C8 La corrección administrativa existente sigue disponible y ahora queda en audit_log", ov.status === 201 && (await audits("VERIFICATION_OVERRIDE_RECORDED", ongoing)) === 1, ov.raw);
+    // Existing supervisor override keeps working (now audited). Since DUET-B-007/B-009 it
+    // also requires a pending/accepted assignment and an eligible caregiver: cg2 (synthetic,
+    // not eligible) is refused even when assigned; Carlos (eligible) on his own shift works.
+    await q(`INSERT INTO assignments (organization_id, shift_id, organization_worker_membership_id, response_status) VALUES ($1,$2,$3,'accepted')`, [orgA, ongoing, cg2.owm]);
+    const ovNo = await call("POST", `${P}/shifts/${ongoing}/verification/supervisor-override`, admin.token, { organizationWorkerMembershipId: cg2.owm, eventType: "check_in", reason: "Corrección administrativa auditada de prueba" });
+    check("C8b La corrección administrativa no salta la elegibilidad (409)", ovNo.status === 409 && String(ovNo.body?.error ?? "").startsWith("WORKER_NOT_ELIGIBLE"), ovNo.raw);
+    const ovShift = await shift(-0.5, 3, owm);
+    const ov = await call("POST", `${P}/shifts/${ovShift}/verification/supervisor-override`, admin.token, { organizationWorkerMembershipId: owm, eventType: "check_in", reason: "Corrección administrativa auditada de prueba" });
+    check("C8 La corrección administrativa existente sigue disponible y ahora queda en audit_log", ov.status === 201 && (await audits("VERIFICATION_OVERRIDE_RECORDED", ovShift)) === 1, ov.raw);
 
     // ================================================================= D. A shift in progress is unaffected
     const inProgress = await shift(-0.25, 2, owm);

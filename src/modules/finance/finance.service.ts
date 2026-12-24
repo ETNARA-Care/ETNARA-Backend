@@ -701,7 +701,9 @@ async function shiftContext(trx: Trx, organizationId: string, shiftId: string) {
       GREATEST(0, round(extract(epoch FROM (s.scheduled_end - s.scheduled_start)) / 60))::int AS scheduled_minutes,
       to_char((s.scheduled_start AT TIME ZONE ${AGENCY_TIME_ZONE})::date, 'YYYY-MM-DD') AS service_date,
       a.organization_worker_membership_id AS membership_id, w.display_name AS caregiver_name,
-      t.approved_minutes, t.status AS timesheet_status,
+      -- C9.05 / DUET-B-007: never more than the recorded minutes (the part of the visit inside the
+      -- shift, migration 200). Extra time an agency decides to pay is payroll's, not the bill's.
+      LEAST(t.approved_minutes, t.recorded_minutes) AS approved_minutes, t.status AS timesheet_status,
       ft.service_id AS terms_service_id, ft.billing_client_id AS terms_client_id, ft.authorized_units_hundredths, ft.note, ft.updated_at AS terms_updated_at,
       d.service_id AS default_service_id,
       (SELECT l.billing_client_id FROM billing_client_recipients l WHERE l.care_recipient_id = s.care_recipient_id AND l.is_primary) AS primary_client_id

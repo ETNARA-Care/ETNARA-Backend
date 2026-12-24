@@ -172,6 +172,9 @@ async function main() {
     const sWork = await shift(A.cg3, 5, 60);
     const cin = await call("POST", `/organizations/${orgA}/shifts/${sWork}/check-in`, A.cg3.token, { verificationMethodCode: "CAREGIVER_SESSION" });
     const midStatus = (await q<{ status: string }>(`SELECT status::text AS status FROM shifts WHERE id=$1`, [sWork])).rows[0].status;
+    // DUET-B-007 / VERIF-A O-3: a visit cannot end before the scheduled start, so the shift is
+    // moved to have started a minute ago before the check-out.
+    await q(`UPDATE shifts SET scheduled_start = now() - interval '1 minute' WHERE id = $1`, [sWork]);
     const cout = await call("POST", `/organizations/${orgA}/shifts/${sWork}/check-out`, A.cg3.token, {});
     const endStatus = (await q<{ status: string }>(`SELECT status::text AS status FROM shifts WHERE id=$1`, [sWork])).rows[0].status;
     check("B5 caregiver check-in / check-out still move the shift to in_progress / completed", cin.status === 201 && midStatus === "in_progress" && [200, 201].includes(cout.status) && endStatus === "completed", `${cin.status},${midStatus},${cout.status},${endStatus}`);

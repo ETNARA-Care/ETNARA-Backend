@@ -20,9 +20,11 @@ import {
   AlreadyCheckedInError,
   OccurredAtOutOfRangeError,
   CheckInOutsideWindowError,
+  CheckOutBeforeShiftStartError,
   ResidentialUsePunchesError,
   NoActiveCheckInError,
   NotOrgManagerError,
+  OverrideOwnVisitError,
 } from "./verification.service.js";
 import { requireAuth, type AuthenticatedRequest } from "../../middleware/auth.js";
 import {
@@ -89,6 +91,10 @@ function handleError(err: unknown, res: Response): boolean {
     res.status(409).json({ error: "RESIDENTIAL_USE_PUNCHES" });
     return true;
   }
+  if (err instanceof CheckOutBeforeShiftStartError) {
+    res.status(409).json({ error: "CHECK_OUT_BEFORE_SHIFT_START" });
+    return true;
+  }
   if (err instanceof CheckInOutsideWindowError) {
     res.status(409).json({ error: "CHECK_IN_OUTSIDE_WINDOW" });
     return true;
@@ -119,6 +125,10 @@ function handleError(err: unknown, res: Response): boolean {
   }
   if (err instanceof NotOrgManagerError) {
     res.status(403).json({ error: "SUPERVISOR_OVERRIDE_REQUIRES_ORG_MANAGER" });
+    return true;
+  }
+  if (err instanceof OverrideOwnVisitError) {
+    res.status(403).json({ error: "SUPERVISOR_OVERRIDE_OWN_VISIT_FORBIDDEN" });
     return true;
   }
   return false;

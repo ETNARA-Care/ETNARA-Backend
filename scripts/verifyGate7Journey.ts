@@ -224,6 +224,13 @@ async function main() {
     const famArr = await notices(A.family, "FAMILY_CAREGIVER_ARRIVED");
     check("S4 relative notified «Llegó» once, with no review detail", famArr.length === 1 && !/review|revis|FAR|lejos/i.test(JSON.stringify(famArr)), `n=${famArr.length}`);
     const cin = await call("POST", `/organizations/${orgA}/shifts/${sMain}/check-in`, A.cg1.token, { verificationMethodCode: "CAREGIVER_SESSION" });
+    // DUET-B-007 / VERIF-A O-3: a visit cannot end before the scheduled start, so the shift is
+    // moved to have started a minute ago before the check-out.
+    // The schedule is locked once the caregiver is en route or arrived (app_shift_update_guard),
+    // so this test-only time shift skips triggers in its own transaction (superuser client).
+    await q("BEGIN"); await q("SET LOCAL session_replication_role = replica");
+    await q(`UPDATE shifts SET scheduled_start = now() - interval '1 minute' WHERE id = $1`, [sMain]);
+    await q("COMMIT");
     const cout = await call("POST", `/organizations/${orgA}/shifts/${sMain}/check-out`, A.cg1.token, {});
     const endState = await call("GET", J(sMain), A.admin.token);
     const famStart = (await notices(A.family, "SHIFT_STARTED")).length;

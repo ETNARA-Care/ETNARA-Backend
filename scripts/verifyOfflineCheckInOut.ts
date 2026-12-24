@@ -75,7 +75,14 @@ async function main() {
     const shift = await call("POST", `/organizations/${org}/shifts`, adminToken, { careRecipientId: recipientId, scheduledStart: start, scheduledEnd: end });
     const shiftId = (shift.body.shift as { id: string }).id;
     await call("POST", `/organizations/${org}/shifts/${shiftId}/assignments`, adminToken, { organizationWorkerMembershipId: carlosOwm });
+    // DUET-B-007 (migration 200): the server refuses a check-in more than 2 h
+    // before the scheduled start, so each shift is moved to the present (same
+    // length) right before its check-in.
+    const toNow = (id: string, minutesAgo: number) => admin.query(
+      `UPDATE shifts SET scheduled_end = now() - make_interval(mins => $2::int) + (scheduled_end - scheduled_start),
+                         scheduled_start = now() - make_interval(mins => $2::int) WHERE id = $1`, [id, minutesAgo]);
     await call("POST", `/organizations/${org}/me/shifts/${shiftId}/respond`, carlos, { decision: "accepted" });
+    await toNow(shiftId, 60);
     const inPath = `/organizations/${org}/shifts/${shiftId}/check-in`;
     const outPath = `/organizations/${org}/shifts/${shiftId}/check-out`;
 
@@ -137,6 +144,7 @@ async function main() {
     const shift3Id = (shift3.body.shift as { id: string }).id;
     await call("POST", `/organizations/${org}/shifts/${shift3Id}/assignments`, adminToken, { organizationWorkerMembershipId: carlosOwm });
     await call("POST", `/organizations/${org}/me/shifts/${shift3Id}/respond`, carlos, { decision: "accepted" });
+    await toNow(shift3Id, 30);
     const shortIn = await call("POST", `/organizations/${org}/shifts/${shift3Id}/check-in`, carlos, { verificationMethodCode: "CAREGIVER_SESSION", clientEventId: randomUUID(), occurredAt: new Date(Date.now() - 5000).toISOString(), recordedOffline: true });
     await call("POST", `/organizations/${org}/shifts/${shift3Id}/check-out`, carlos, {});
     check("A short outage is still marked 'sin conexión' when the phone waited for signal",
@@ -147,6 +155,7 @@ async function main() {
     const shift2Id = (shift2.body.shift as { id: string }).id;
     await call("POST", `/organizations/${org}/shifts/${shift2Id}/assignments`, adminToken, { organizationWorkerMembershipId: carlosOwm });
     await call("POST", `/organizations/${org}/me/shifts/${shift2Id}/respond`, carlos, { decision: "accepted" });
+    await toNow(shift2Id, 30);
     const onlineIn = await call("POST", `/organizations/${org}/shifts/${shift2Id}/check-in`, carlos, { verificationMethodCode: "CAREGIVER_SESSION" });
     const onlineOut = await call("POST", `/organizations/${org}/shifts/${shift2Id}/check-out`, carlos, {});
     check("Without signal fields, check-in/out work as before and are not marked offline",
