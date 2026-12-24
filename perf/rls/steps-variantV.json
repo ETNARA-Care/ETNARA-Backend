@@ -1,0 +1,2 @@
+[{"name": "1 shifts (sin shifts_admin_supervisor_full_tenant)", "tables": ["shifts"], "exclude": ["shifts.shifts_admin_supervisor_full_tenant"]},
+ {"name": "2 assignments", "tables": ["assignments"]}]

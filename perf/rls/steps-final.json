@@ -1,0 +1,3 @@
+[{"name": "1 shifts", "tables": ["shifts"]},
+ {"name": "2 assignments", "tables": ["assignments"]},
+ {"name": "3 (antes paso 4) users, care_events, organization_memberships, care_recipients", "tables": ["users", "care_events", "organization_memberships", "care_recipients"]}]
