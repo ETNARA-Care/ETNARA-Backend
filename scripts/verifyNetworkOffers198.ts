@@ -116,12 +116,18 @@ async function main() {
   const login = async (e: string) => ((await call("POST", "/auth/login", "", { email: e, password })).body.token as string | undefined) ?? "";
   // Cuentas FICTICIAS: el teléfono que se comparte es el de contacto del perfil profesional (194); el de la cuenta es otro
   // (939…) y nunca debe salir. Correo verificado (restablecimiento usado) y 3 días de antigüedad salvo que se pida otra cosa.
+  // FOTO-219-D: teléfonos ficticios deterministas y únicos dentro de la ejecución (users.phone es UNIQUE desde la 003). Antes
+  // eran 4 cifras al azar (8.999 valores) para 38 cuidadoras: coincidían en ~7,5 % de las ejecuciones (users_phone_key).
+  // Empiezan en 2000 para no coincidir con los teléfonos fijos de este verificador (p. ej. 787-555-0142 o 787-555-1234).
+  let phoneSeq = 0;
+  const fakePhone = (prefix: string, n: number) => { if (n > 7999) throw new Error("fakePhone: secuencia agotada"); return `${prefix}${2000 + n}`; };
   const caregiver = async (key: string, name: string, muni = "Ponce", profile = true, opts: { verified?: boolean; ageDays?: number; contactPhone?: boolean } = {}) => {
+    const seq = ++phoneSeq;
     const x = await user(key);
     const w = (await q<{ id: string }>(`INSERT INTO workers (user_id, display_name) VALUES ($1,$2) RETURNING id`, [x.id, name])).rows[0].id;
     if (profile) await q(`INSERT INTO worker_professional_profiles (worker_id, origin, residence_municipality, headline_role, terms_version, terms_accepted_at, privacy_version, privacy_accepted_at, contact_phone)
-                          VALUES ($1,'SELF_SIGNUP',$2,'Cuidador/a','t',now(),'p',now(),$3)`, [w, muni, opts.contactPhone === false ? null : `787555${Math.floor(1000 + Math.random() * 8999)}`]);
-    await q(`UPDATE users SET phone = $2, created_at = now() - make_interval(days => $3) WHERE id = $1`, [x.id, `939000${Math.floor(1000 + Math.random() * 8999)}`, opts.ageDays ?? 3]);
+                          VALUES ($1,'SELF_SIGNUP',$2,'Cuidador/a','t',now(),'p',now(),$3)`, [w, muni, opts.contactPhone === false ? null : fakePhone("787555", seq)]);
+    await q(`UPDATE users SET phone = $2, created_at = now() - make_interval(days => $3) WHERE id = $1`, [x.id, fakePhone("939000", seq), opts.ageDays ?? 3]);
     if (opts.verified !== false) await q(`INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used_at) VALUES ($1, $2, now() + interval '1 hour', now())`, [x.id, randomBytes(32).toString("hex")]);
     return { ...x, worker: w };
   };
