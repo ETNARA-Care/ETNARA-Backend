@@ -772,6 +772,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMfaEmailReservation.ts --keyless
 
+      - name: PostgreSQL MFA email code HKDF and concurrency (M1 3B1-HKDF, M2 3B1-CONC)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMfaHkdfConcurrency.ts
+
       - name: PostgreSQL passkeys, approvals, bootstrap, demo exemption and persistent limits (3B-P, PG16)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -1097,6 +1103,7 @@ jobs:
           npx tsx scripts/verifyMfaLogin.ts
           npx tsx scripts/verifyMfaEmailReservation.ts
           npx tsx scripts/verifyMfaEmailReservation.ts --keyless
+          npx tsx scripts/verifyMfaHkdfConcurrency.ts
           npx tsx scripts/verifyPasswordRecovery.ts
 
       - name: PostgreSQL 18 migration 217 rollback verification (3B-P)

@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
+import { deriveEmailCode, emailCodeIdempotencyKey as idempotencyKeyFor, hashEmailCode as keyedEmailCodeHash, isCurrentEmailCodeHash, sameEmailCodeHash } from "../../security/mfaEmailCode.js";
 import { sql, type Transaction } from "kysely";
 import { db, type Database } from "../../config/db.js";
 import { env } from "../../config/env.js";
@@ -263,29 +264,24 @@ async function accountEmail(trx: Trx, userId: string): Promise<string | null> {
 }
 
 /**
- * 3B-1 (R-07): the email code is DERIVED (HMAC with a subkey of MFA_ENCRYPTION_KEY) from the account and the
- * moment it expires. Only its hash is stored, as before; deriving it lets a re-send inside the 60 s window
- * repeat exactly the same email body, which Resend's Idempotency-Key requires to deduplicate.
+ * 3B-1 (R-07): the email code is DERIVED from the account and the moment it expires. Only a keyed hash of it is
+ * stored. Deriving it lets a re-send inside the 60 s window repeat exactly the same email body, which Resend's
+ * Idempotency-Key requires to deduplicate.
+ *
+ * 3B1-HKDF: subkeys through HKDF and a keyed stored hash (src/security/mfaEmailCode.ts). A pending code stored by
+ * the previous version counts as expired; MFA is off in production with 0 rows (P1), so nothing in use is lost.
  */
-function emailCodeSubkey(): Buffer {
-  return createHmac("sha256", requireKey()).update("etnara-mfa-email-code-v1").digest();
-}
 function derivedEmailCode(userId: string, nonce: string): string {
-  const mac = createHmac("sha256", emailCodeSubkey()).update(`code:${userId}:${nonce}`).digest();
-  return String(mac.readBigUInt64BE(0) % 100_000_000n).padStart(8, "0");
+  return deriveEmailCode(requireKey(), userId, nonce);
 }
-/** Idempotency-Key for one email code: opaque, no personal data, not reversible to the code. */
 function emailCodeIdempotencyKey(userId: string, nonce: string): string {
-  return `mfa-code/${createHmac("sha256", emailCodeSubkey()).update(`idem:${userId}:${nonce}`).digest("hex").slice(0, 40)}`;
+  return idempotencyKeyFor(requireKey(), userId, nonce);
 }
 function hashEmailCode(userId: string, code: string): string {
-  return createHash("sha256").update(`etnara-mfa-email:${userId}:${code.trim()}`).digest("hex");
+  return keyedEmailCodeHash(requireKey(), userId, code);
 }
-function sameHash(a: string, b: string): boolean {
-  const x = Buffer.from(a, "hex");
-  const y = Buffer.from(b, "hex");
-  return x.length === y.length && timingSafeEqual(x, y);
-}
+const sameHash = sameEmailCodeHash;
+const currentFormat = isCurrentEmailCodeHash;
 /** "ad***@example.com": enough for the person to recognise the mailbox, not to read it out. */
 export function maskEmail(email: string): string {
   const at = email.lastIndexOf("@");
@@ -293,7 +289,7 @@ export function maskEmail(email: string): string {
   return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
 }
 function emailCodeOpen(row: MfaRow): boolean {
-  return !!row.email_code_hash && !!row.email_code_expires_at
+  return currentFormat(row.email_code_hash) && !!row.email_code_expires_at
     && new Date(row.email_code_expires_at).getTime() > Date.now()
     && row.email_code_attempts < MFA_EMAIL_CODE_MAX_ATTEMPTS;
 }
@@ -464,6 +460,12 @@ interface PendingEmailCode {
   idempotencyKey: string;
   /** A new code reserved by this request (false: re-send of the code already reserved in the last 60 s). */
   fresh: boolean;
+  /**
+   * 3B1-CONC: the row's updated_at written by THIS reservation (text, exact). Only set for a fresh code. A re-send
+   * of the same code by another request moves updated_at, so this request can no longer release a code that the
+   * other request may already have delivered.
+   */
+  reservedAt?: string;
 }
 
 interface ReservedEnrollment { start: Omit<EnrollmentStart, "emailDelivery">; mail: PendingEmailCode }
@@ -505,6 +507,9 @@ async function reserveEmailCode(trx: Trx, userId: string, row: MfaRow, email: st
   if (reservedRecently) {
     const code = derivedEmailCode(userId, row.email_code_nonce!);
     if (sameHash(hashEmailCode(userId, code), row.email_code_hash!)) {
+      // 3B1-CONC: this request is about to hand out the same code. Mark the row (still under FOR UPDATE) so that a
+      // concurrent first request whose own send is rejected does not release it afterwards (see releaseEmailReservation).
+      await sql`UPDATE user_mfa SET updated_at = clock_timestamp() WHERE user_id = ${userId}`.execute(trx);
       return { userId, to: email, code, codeHash: row.email_code_hash!, idempotencyKey: emailCodeIdempotencyKey(userId, row.email_code_nonce!), fresh: false };
     }
   }
@@ -514,23 +519,38 @@ async function reserveEmailCode(trx: Trx, userId: string, row: MfaRow, email: st
   const nonce = expires.rows[0].nonce;
   const code = derivedEmailCode(userId, nonce);
   const codeHash = hashEmailCode(userId, code);
-  await sql`
+  const reserved = await sql<{ reserved_at: string }>`
     UPDATE user_mfa
     SET email_code_hash = ${codeHash},
         email_code_expires_at = to_timestamp(${nonce}::numeric / 1000),
-        email_code_sent_at = now(), email_code_attempts = 0, updated_at = now()
+        email_code_sent_at = now(), email_code_attempts = 0, updated_at = clock_timestamp()
     WHERE user_id = ${userId}
+    RETURNING updated_at::text AS reserved_at
   `.execute(trx);
-  return { userId, to: email, code, codeHash, idempotencyKey: emailCodeIdempotencyKey(userId, nonce), fresh: true };
+  return { userId, to: email, code, codeHash, idempotencyKey: emailCodeIdempotencyKey(userId, nonce), fresh: true, reservedAt: reserved.rows[0].reserved_at };
 }
 
-/** Frees a reservation whose email was definitely NOT sent. Only if it is still this request's code (M29). */
-async function releaseEmailReservation(userId: string, codeHash: string): Promise<void> {
-  await withUserContext(userId, async (trx) => {
-    await sql`
-      UPDATE user_mfa SET email_code_hash = NULL, email_code_expires_at = NULL, email_code_sent_at = NULL, updated_at = now()
-      WHERE user_id = ${userId} AND email_code_hash = ${codeHash}
-    `.execute(trx);
+/**
+ * Frees a reservation whose email was definitely NOT sent. Only if it is still this request's code (M29) AND nobody
+ * touched the row since this request reserved it (3B1-CONC, DUET question 1): a concurrent re-send of the same code,
+ * a failed attempt or a confirmation all move updated_at. Outcomes:
+ *  - "released": freed, as before;
+ *  - "replaced": another request already reserved a newer code; nothing is touched (M29, as before);
+ *  - "shared": the SAME code was handed out or used by another request since; it is kept, because it may have
+ *    reached the mailbox through that request. It still expires on its own (10 min) and keeps its attempt count.
+ */
+type ReleaseOutcome = "released" | "replaced" | "shared";
+async function releaseEmailReservation(userId: string, codeHash: string, reservedAt: string | undefined): Promise<ReleaseOutcome> {
+  return withUserContext(userId, async (trx) => {
+    if (reservedAt) {
+      const r = await sql`
+        UPDATE user_mfa SET email_code_hash = NULL, email_code_expires_at = NULL, email_code_sent_at = NULL, updated_at = clock_timestamp()
+        WHERE user_id = ${userId} AND email_code_hash = ${codeHash} AND updated_at = ${reservedAt}::timestamptz
+      `.execute(trx);
+      if (Number(r.numAffectedRows ?? 0) === 1) return "released";
+    }
+    const now = await sql<{ same: boolean }>`SELECT email_code_hash IS NOT DISTINCT FROM ${codeHash} AS same FROM user_mfa WHERE user_id = ${userId}`.execute(trx);
+    return now.rows[0]?.same ? "shared" : "replaced";
   });
 }
 
@@ -550,7 +570,10 @@ async function deliverEmailCode(mail: PendingEmailCode, method: "app" | "passkey
   if (first === "sent") return "sent";
   if (first === "rejected") {
     if (!mail.fresh) return "unconfirmed";
-    await releaseEmailReservation(mail.userId, mail.codeHash);
+    // 3B1-CONC: if another request already handed out this same code, it is kept and this request reports
+    // "unconfirmed" (the email may have arrived through the other request) instead of 503. A code already replaced
+    // by a newer one, or released, answers 503 as before (M24, M29).
+    if ((await releaseEmailReservation(mail.userId, mail.codeHash, mail.reservedAt)) === "shared") return "unconfirmed";
     throw new MfaEmailUnavailableError();
   }
   if (first === "mismatch") return "unconfirmed";

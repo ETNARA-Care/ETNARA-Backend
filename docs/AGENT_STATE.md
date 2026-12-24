@@ -1631,3 +1631,20 @@ Verify actual deployment configuration before changing deployment behavior.
 - Backend TypeScript build passes; 11 tests pass.
 - Exact next step: publish the isolated PR and merge only with user approval,
   then deploy the paired V23 care-actions PR.
+
+## 19-dic-2026 · M1 (3B1-HKDF) y M2 (3B1-CONC), apilados sobre #357 (rama `claude/mfa-hkdf-concurrencia`)
+
+- **M1:** subclaves HKDF-SHA256 por propósito y hash con clave (prefijo `v2:`) para el código de correo, en
+  `src/security/mfaEmailCode.ts`. Un código pendiente guardado con el formato anterior cuenta como caducado.
+- **M2 (3B1-CONC):** una petición cuyo envío se rechaza ya no libera un código que otra petición entregó a la vez
+  (reenvío del mismo código, intento fallido o confirmación en medio). Mueve `updated_at`; la liberación es
+  condicional a él. En ese caso responde «unconfirmed» en vez de 503. M24 y M29 siguen igual.
+- **Pruebas:**
+  - `scripts/verifyMfaHkdfConcurrency.ts` (9/9). Sobre 511329c da 3/9, lo que demuestra la carrera.
+  - `tests/mfaEmailCodeHkdf.test.ts`.
+  - Regresión: 3B-1 27/27 (M23 acotado a la base), MFA login 22/22, #357 26/26, GPT B/C 5/5, negativos 7/7 y
+    `npm test` 1186/1186.
+  - SR01 y SR02 fallaron solo por la carga del clúster local compartido.
+- **C-1** (pregunta 2 de DUET, «pantalla», plazo 3B-2) **no se implementó**: su texto no está en el repositorio ni
+  en el paquete de auditoría local. Pendiente de recibirlo.
+- #357 no se tocó. Sin migración, merge ni despliegue.
