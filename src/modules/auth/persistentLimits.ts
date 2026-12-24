@@ -113,10 +113,29 @@ async function readDelay(identifier: string, cacheKey: string): Promise<number> 
   return wait;
 }
 
-/** A failed password for this identifier (existing account or not: the key never reveals which). */
-export async function recordLoginFailure(identifier: string): Promise<void> {
+/**
+ * A failed password for this identifier (existing account or not: the key never reveals which).
+ *
+ * L3 / DUET-B-003: the limit is per ACCOUNT, not per typed text. When the account exists, the failure also counts on
+ * every other identifier of that account (its email and its phone), so an account with email and phone no longer
+ * gets one budget for each. The check stays as it was (one look by the typed identifier, before any user lookup):
+ * the counters it reads are now shared by all identifiers of the account.
+ *
+ * Always ONE statement, whether the account exists or not, so the response time does not tell which.
+ */
+export async function recordLoginFailure(identifier: string, accountIdentifiers: ReadonlyArray<string | null | undefined> = []): Promise<void> {
   if (env.AUTH_PERSISTENT_LIMITS !== "on") return;
-  await Promise.all([hit(counterKey("acct", identifier), ACCOUNT_WINDOW_SECONDS), hit(counterKey("glob", "all"), GLOBAL_WINDOW_SECONDS)]);
+  const keys = [...new Set([identifier, ...accountIdentifiers].filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => counterKey("acct", v)))];
+  const allKeys = [...keys, counterKey("glob", "all")];
+  const windows = [...keys.map(() => ACCOUNT_WINDOW_SECONDS), GLOBAL_WINDOW_SECONDS];
+  await sql`
+    SELECT h.failures FROM unnest(${allKeys}::text[], ${windows}::int[]) AS t(k, w), LATERAL app_auth_failure_hit(t.k, t.w) h
+  `.execute(db);
+  for (const k of keys) waitUntil.delete(k);
+  if (++hitsSinceCleanup >= CLEANUP_EVERY) {
+    hitsSinceCleanup = 0;
+    sql`SELECT app_auth_failure_cleanup(${COUNTER_ROW_CAP})`.execute(db).catch(() => undefined);
+  }
 }
 
 /** Password-reset requests for one address in the last hour; past the cap the request is answered the same but not sent. */
