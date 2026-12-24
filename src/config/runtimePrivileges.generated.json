@@ -917,6 +917,7 @@
     "app_wallet_eligibility_basis",
     "app_wallet_grant",
     "app_wallet_issue_download",
+    "app_wallet_job_alert_created_at",
     "app_wallet_job_alert_email_result",
     "app_wallet_job_alerts",
     "app_wallet_job_complete_closure",

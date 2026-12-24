@@ -357,6 +357,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyContract158.ts
 
+      - name: PostgreSQL R07-RESTO contract signature code email (no transaction open while the provider answers, time limit, one retry with the same Idempotency-Key, one code and one email for simultaneous requests, failed code unusable)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyR07Resto.ts contracts
+
       - name: PostgreSQL 158 rollback (schema identical to 157, every row unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -1007,6 +1013,18 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 197
+
+      - name: PostgreSQL R07-RESTO caregiver emails (signup and wallet expiry - no transaction open while the provider answers, time limit, one retry with the same Idempotency-Key, no duplicate delivery across retries or two job instances, consistent state on failure)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyR07Resto.ts caregivers
+
+      - name: PostgreSQL 227 rollback (schema identical to the previous migration, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 227
 
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
