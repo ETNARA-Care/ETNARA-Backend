@@ -44,7 +44,7 @@ Este expediente consolida lo que sigue abierto tras el acta de cierre técnico `
 
 - **Contenido:** cabeza `f1de182`, que contiene `main` 82fc79b. El diff funcional contra `main` es idéntico al auditado (`677e645`): 6 archivos, +466/−29.
 - **CI oficial** sobre `5c82e1a` (`main` f254a92 + #378): verde, ejecución 51634156969.
-- **CI oficial** sobre `f1de182` (con #374): *ver §8*.
+- **CI oficial** sobre `f1de182` (con #374): verde, 161/161 y 17/17 (§8).
 - **Pendiente de confirmar por DUET:**
   - que 3B1-CONC es exactamente la carrera que corrige #378;
   - la severidad de la limitación declarada: los códigos de recuperación siguen con SHA-256 sin clave, fuera del alcance de M1.
@@ -92,7 +92,7 @@ Tiempos de trabajo efectivo, sin contar la espera de revisión.
 | # | Pendiente | Responsable | Tiempo |
 |---|---|---|---|
 | P-01 | Vigilar #374 con tráfico real (30 min de uso y revisión de 5xx) | Rafa usa la app; Claude revisa métricas | 30 min |
-| P-02 | #378: CI final sobre `f1de182` y dictamen de DUET | Claude (CI), DUET | 1 h + revisión |
+| P-02 | #378: dictamen de DUET (su CI final ya está en verde, §8) | DUET | Revisión |
 | P-03 | Rebasar sobre `main` #372, #376 y #375 (sin conflictos) y pasar su CI | Claude | 2 h |
 | P-04 | Rebasar #373 + MVP #360: CORS y `client.ts` | Claude | 1,5 h |
 | P-05 | Rebasar #379 (223) y #377 + MVP #361 (224): importación de `email.service.ts` | Claude | 2,5 h |
@@ -126,4 +126,12 @@ Tiempos de trabajo efectivo, sin contar la espera de revisión.
 
 ## 8. CI de #378 sobre `f1de182`
 
-*(se completa al terminar)*
+**Verde.** Ejecución 51655149359, intento 2:
+
+| Trabajo | Resultado |
+|---|---|
+| `validate-backend` (PostgreSQL 16) | **161/161** |
+| `passkeys-pg18` (PostgreSQL 18) | **17/17** |
+| SmartMatch | Verde |
+
+**Por qué hubo un segundo intento.** El primero falló en `verifyCaregiverWallet191`: el script terminó a los pocos segundos con `57P01 terminating connection due to administrator command`. Es el mismo fallo de infraestructura que ya se vio en #372 (ejecución 50486196979), que pasó al relanzarlo. Ese verificador no toca nada de #378. Se relanzó solo el trabajo fallido, sin cambiar código, y pasó completo.

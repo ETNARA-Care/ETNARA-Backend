@@ -1611,3 +1611,11 @@ Pendiente:
 - **#374 y #378:** compatibles e independientes.
 - **Precondiciones:** `ops/integracion-controlada/AUTENTICACION-357-PRECONDICIONES.md`.
 - Sin merges ni despliegues.
+
+## 24-dic-2026 · Fase final de cierre
+
+- **#374:** desplegado (`ddadb2ab`, 82fc79b). Estable, con 0 errores tras el arranque y la memoria plana. Sin tráfico registrado todavía (P-01).
+- **#378:** `f1de182`, con el diff funcional igual al auditado. CI 161/161 + 17/17; el primer intento falló por un 57P01 ajeno a #378.
+- **Expediente único:** `EXPEDIENTE-UNICO-CIERRE-FINAL.md`.
+- **Solicitud a DUET:** `SOLICITUD-DICTAMEN-DUET-DEFINITIVO.md`.
+- Sin merges, despliegues, activación de interruptores ni gastos.
