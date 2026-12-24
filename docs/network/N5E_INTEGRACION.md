@@ -74,12 +74,14 @@ Funciona en todos los estados ensayados:
 | --- | --- |
 | Las 7 de Network aplicadas | S5 |
 | Despliegue parcial (198–213) | S5b |
-| Tras la reversión ordinaria del esquema | S6h |
-| Con Passkeys (217) aplicada | S7e |
+| Con el esquema completo de Network y 217, 220 y 228 aplicadas (producción hoy) | S6c-PROD, S7e |
+| Tras la reversión ordinaria del esquema (solo laboratorio) | S6h-LAB |
 
 No toca la evidencia ni Passkeys. **Es la única recuperación permitida si la 217 ya está en producción.**
 
 ### 3.2 Solo si es necesario y seguro: reversión ordinaria del esquema
+
+> **Hoy no es aplicable en producción (24-dic).** `main` ya contiene la 217 (Passkeys), la 220 (RLS) y la 228 (formulario de demostración). Con ellas aplicadas, la reversión de la 216 se niega sin cambiar nada (S6b-PROD), y la 217 nunca se revierte (decisión de Rafa, 16-dic 19:23). Revertirla borraría las llaves de acceso, y revertir la 228, las solicitudes de demostración. La recuperación permitida es la del **código** (3.1; S6c-PROD y S7e). Lo que sigue describe la reversión **histórica de laboratorio** (S6-LAB): en un clon desechable se revierten antes 228 → 220 → 217, y después la cadena de Network.
 
 Requisitos: la 217 y cualquier migración posterior a la 216 **no** deben estar aplicadas (salvo la 218, que es de Network). El código anterior ya debe estar desplegado.
 
@@ -153,8 +155,12 @@ Están en `scripts/n5e/simulacrosMigracion.ts`, en un clúster PostgreSQL 18 ais
 - **S3. Proceso muerto (`kill -9`) a mitad de la 214.** No queda nada a medias, el candado se libera y el reintento termina completo.
 - **S4. Dos despliegues a la vez.** El candado los ordena y el resultado es idéntico.
 - **S5. Código de `main` con las 6 aplicadas** (la ventana del `preDeploy`) **y tras un despliegue parcial** (198–213). Inicia sesión, `/me` y avisos responden; una notificación de Care se guarda y no se difiere.
-- **S6. Reversión con datos del escenario de L3.** Evidencia exportada con sha256 (13 conjuntos). Reversión ordinaria 216 → 212 correcta. La 198 con confirmación se niega sin dejar nada a medias. Frente a P0 solo quedan objetos de Network; los datos de Care son idénticos y la evidencia sigue en la base. El código de `main` funciona sobre ese estado.
-- **S7. Passkeys (217).** Se aplica encima, sin dependencias de objetos; la guarda de la 216 se niega con la 217 aplicada y procede al revertirla.
+- **S6 (actualizado el 24-dic sobre `main` `82fc79b`).** Con datos del escenario de L3 y evidencia exportada con sha256.
+  - **S6-PROD:** con 217, 220 y 228 aplicadas, la reversión de la 216 se niega sin cambiar el esquema ni los datos de Care o de Network. El código de `main` funciona sobre el esquema completo, y esa es la recuperación permitida.
+  - **S6-LAB:** en un clon, tras revertir 228 → 220 → 217 solo ahí, la cadena 218 → 212 termina y la 216 entrega el aviso pendiente una vez. Después se reaplican 217, 220 y 228; la 198 con confirmación se niega sin dejar nada a medias. Frente a P0 solo difieren objetos de Network. Los datos de Care no cambian, salvo el aviso; las tablas de 217 y 228 quedan vacías, que es por lo que esto no se hace en producción.
+- **S6 (versión del 16-dic, sin 217 en `main`). Reversión con datos del escenario de L3.** Evidencia exportada con sha256 (13 conjuntos). Reversión ordinaria 216 → 212 correcta. La 198 con confirmación se niega sin dejar nada a medias. Frente a P0 solo quedan objetos de Network; los datos de Care son idénticos y la evidencia sigue en la base. El código de `main` funciona sobre ese estado.
+- **S7. Passkeys (217 de `main`).** Ya está en P0, con una llave y un dispositivo de confianza ficticios. Network se aplica encima sin errores, la 218 queda en vigor y los datos de Passkeys no cambian. No hay dependencias de objetos. La reversión del esquema de Network se niega y el código de `main` funciona. En laboratorio, el orden histórico (Network primero, 217, 220 y 228 después) también funciona.
+- **P0a (24-dic).** P0 tiene exactamente las migraciones de `main` (mismos archivos y contenido), incluidas 217, 220 y 228. Resultado: **47/47** (`docs/network/evidencias/N5E_SIMULACROS_2026-12-24.json`).
 
 ## 7. Lista de acceso para cuidadoras en el piloto privado (evaluación, sin implementar)
 

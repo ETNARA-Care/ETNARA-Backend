@@ -1,0 +1,237 @@
+[
+ {
+  "check": "P0a. P0 = main actual: mismas migraciones y mismo contenido que N5E_MAIN_WORKTREE (incluidas 217, 220 y 228), con datos ficticios de Passkeys",
+  "pass": true,
+  "detail": "{\"main\":200,\"base\":200,\"igual\":true,\"m\":3,\"k\":1,\"d\":1}"
+ },
+ {
+  "check": "P0. Base equivalente a producción: migraciones de main + datos ficticios de Care, sin Network",
+  "pass": true,
+  "detail": "{\"tablas\":205,\"filas\":169}"
+ },
+ {
+  "check": "S1. Bloque: las 7 migraciones de Network (198, 212–216, 218) en un solo despliegue, esquema esperado, idempotente",
+  "pass": true,
+  "detail": "{\"ms\":126,\"aplicadas\":7}"
+ },
+ {
+  "check": "S1b. Los datos de Care (todas las tablas y columnas previas) quedan idénticos",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.198 Fallo inyectado en la 198: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo",
+  "pass": true,
+  "detail": "{\"err\":\"Migracion 198_network_job_offers.sql fallo y fue revertida: N5E_FALLO_INYECTADO_\",\"aplicadas\":[],\"onlyBefore\":[],\"onlyAfter\":[]}"
+ },
+ {
+  "check": "S2.198b Datos de Care intactos tras el fallo",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.198c Reintento con los archivos correctos: completo e idéntico a S1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S2.212 Fallo inyectado en la 212: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo",
+  "pass": true,
+  "detail": "{\"err\":\"Migracion 212_network_admin_audit.sql fallo y fue revertida: N5E_FALLO_INYECTADO\",\"aplicadas\":[\"198_network_job_offers.sql\"],\"onlyBefore\":[],\"onlyAfter\":[]}"
+ },
+ {
+  "check": "S2.212b Datos de Care intactos tras el fallo",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.212c Reintento con los archivos correctos: completo e idéntico a S1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S2.213 Fallo inyectado en la 213: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo",
+  "pass": true,
+  "detail": "{\"err\":\"Migracion 213_network_admin_audit_required.sql fallo y fue revertida: N5E_FALLO_\",\"aplicadas\":[\"198_network_job_offers.sql\",\"212_network_admin_audit.sql\"],\"onlyBefore\":[],\"onlyAfter\":[]}"
+ },
+ {
+  "check": "S2.213b Datos de Care intactos tras el fallo",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.213c Reintento con los archivos correctos: completo e idéntico a S1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S2.214 Fallo inyectado en la 214: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo",
+  "pass": true,
+  "detail": "{\"err\":\"Migracion 214_network_avisos_paginacion.sql fallo y fue revertida: N5E_FALLO_INY\",\"aplicadas\":[\"198_network_job_offers.sql\",\"212_network_admin_audit.sql\",\"213_network_admin_audit_required.sql\"],\"onlyBefore\":[],\"onlyAfter\":[]}"
+ },
+ {
+  "check": "S2.214b Datos de Care intactos tras el fallo",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.214c Reintento con los archivos correctos: completo e idéntico a S1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S2.215 Fallo inyectado en la 215: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo",
+  "pass": true,
+  "detail": "{\"err\":\"Migracion 215_network_liberacion_pausa.sql fallo y fue revertida: N5E_FALLO_INYE\",\"aplicadas\":[\"198_network_job_offers.sql\",\"212_network_admin_audit.sql\",\"213_network_admin_audit_required.sql\",\"214_network_avisos_paginacion.sql\"],\"onlyBefore\":[],\"onlyAfter\":[]}"
+ },
+ {
+  "check": "S2.215b Datos de Care intactos tras el fallo",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.215c Reintento con los archivos correctos: completo e idéntico a S1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S2.216 Fallo inyectado en la 216: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo",
+  "pass": true,
+  "detail": "{\"err\":\"Migracion 216_network_privacidad_horas.sql fallo y fue revertida: N5E_FALLO_INYE\",\"aplicadas\":[\"198_network_job_offers.sql\",\"212_network_admin_audit.sql\",\"213_network_admin_audit_required.sql\",\"214_network_avisos_paginacion.sql\",\"215_network_liberacion_pausa.sql\"],\"onlyBefore\":[],\"onlyAfter\":[]}"
+ },
+ {
+  "check": "S2.216b Datos de Care intactos tras el fallo",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.216c Reintento con los archivos correctos: completo e idéntico a S1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S2.218 Fallo inyectado en la 218: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo",
+  "pass": true,
+  "detail": "{\"err\":\"Migracion 218_network_disparador_auditoria_pg16.sql fallo y fue revertida: N5E_F\",\"aplicadas\":[\"198_network_job_offers.sql\",\"212_network_admin_audit.sql\",\"213_network_admin_audit_required.sql\",\"214_network_avisos_paginacion.sql\",\"215_network_liberacion_pausa.sql\",\"216_network_privacidad_horas.sql\"],\"onlyBefore\":[],\"onlyAfter\":[]}"
+ },
+ {
+  "check": "S2.218b Datos de Care intactos tras el fallo",
+  "pass": true,
+  "detail": "[]"
+ },
+ {
+  "check": "S2.218c Reintento con los archivos correctos: completo e idéntico a S1",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S3. Proceso muerto a mitad de la 214: la 214 no deja nada, 198–213 quedan, el candado de migraciones se libera",
+  "pass": true,
+  "detail": "{\"vista\":true,\"aplicadas\":[\"198_network_job_offers.sql\",\"212_network_admin_audit.sql\",\"213_network_admin_audit_required.sql\"],\"candados\":0}"
+ },
+ {
+  "check": "S3b. Reintento tras el reinicio: completo e idéntico a S1; datos de Care intactos",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S4. Dos despliegues a la vez: ambos terminan bien, el candado los ordena (uno aplica, el otro omite las 7) y el resultado es idéntico a S1",
+  "pass": true,
+  "detail": "{\"codes\":[0,0],\"skips\":[0,7]}"
+ },
+ {
+  "check": "S5. Código de main con las 7 migraciones ya aplicadas (ventana del preDeploy): inicia sesión, /me y avisos 200; una notificación de Care se guarda y no se difiere",
+  "pass": true,
+  "detail": "{\"login\":200,\"me\":200,\"avisos\":200,\"insercion\":\"OK\",\"diferidos\":0}"
+ },
+ {
+  "check": "S5c. Desde el estado parcial (198–213, sin datos) la reversión 213 → 212 funciona: queda la 198 y, de más, solo objetos de Network (la evidencia que la 212 conserva)",
+  "pass": true,
+  "detail": "{\"r\":[\"OK\",\"OK\"],\"aplicadas\":[\"198_network_job_offers.sql\"],\"noNetwork\":[]}"
+ },
+ {
+  "check": "S5b. Código de main tras un despliegue parcial (falló la 214; 198–213 aplicadas): sigue funcionando",
+  "pass": true,
+  "detail": "{\"login\":200,\"me\":200,\"avisos\":200,\"insercion\":\"OK\",\"diferidos\":0}"
+ },
+ {
+  "check": "S6a. Evidencia exportada antes de revertir: cada tabla de Network, sus avisos y su documento legal, con sha256 y permisos 600",
+  "pass": true,
+  "detail": "{\"tablas\":11,\"reportes\":2}"
+ },
+ {
+  "check": "S6b-PROD. Producción: con 217, 220 y 228 aplicadas, la reversión de la 216 se niega («revert later migrations first») sin cambiar nada: esquema, datos de Care y de Network idénticos",
+  "pass": true,
+  "detail": "{\"prod216\":\"psql:/tmp/n5e-simulacros/rb_n5e_sim_s6.sql:18: ERROR:  216 rollback: revert later migrations first | \",\"migraciones\":[\"198_network_job_offers.sql\",\"212_network_admin_audit.sql\",\"213_network_admin_audit_required.sql\",\"214_network_avisos_paginacion.sql\",\"215_network_liberacion_pausa.sql\",\"216_network_privacidad_horas.sql\",\"217_mfa_passkeys.sql\",\"218_network_disparador_auditoria_pg16.sql\",\"220_rls_selected_helpers_once_per_statement.sql\",\"228_demo_requests.sql\"]}"
+ },
+ {
+  "check": "S6c-PROD. Recuperación permitida en producción = la del código: el código de main sobre el esquema completo de Network (217, 220 y 228 intactas) inicia sesión, /me y avisos 200; una notificación de Care se guarda",
+  "pass": true,
+  "detail": "{\"login\":200,\"me\":200,\"avisos\":200,\"insercion\":\"OK\",\"diferidos\":1}"
+ },
+ {
+  "check": "S6b-LAB. Laboratorio histórico (NO producción): revertidas antes 228 → 220 → 217 en el clon, la reversión ordinaria 218 → 216 → 215 → 214 → 213 → 212 termina",
+  "pass": true,
+  "detail": "{\"later\":[\"228_demo_requests.sql\",\"220_rls_selected_helpers_once_per_statement.sql\",\"217_mfa_passkeys.sql\"],\"steps\":[\"218:OK\",\"216:OK\",\"215:OK\",\"214:OK\",\"213:OK\",\"212:OK\"]}"
+ },
+ {
+  "check": "S6b2-LAB. La reversión de la 216 entrega el aviso pendiente una sola vez (y conserva la fila como evidencia)",
+  "pass": true,
+  "detail": "{\"notesBefore\":0,\"notesAfter\":1,\"pendRow\":{\"delivered_count\":1}}"
+ },
+ {
+  "check": "S6c-LAB. La 198 con confirmación NO puede borrar Network mientras exista la evidencia conservada (FK de la cola de avisos de la 216) y se deshace entera: el esquema no cambia",
+  "pass": true,
+  "detail": "psql:/tmp/n5e-simulacros/rb_n5e_sim_s6_lab.sql:72: ERROR:  cannot drop table network_offers because other objects depend on it | DETAIL:  constraint network_deferred_org_notices_offer_id_fkey on table network_deferred_org_notices depends on table network_offers"
+ },
+ {
+  "check": "S6d-LAB. Frente al esquema tras la 198 solo difieren objetos con nombre de Network (la evidencia conservada); el resto del delta frente a P0 es exactamente el de la 198",
+  "pass": true,
+  "detail": "{\"noNetwork\":[],\"onlyBefore\":[],\"onlyAfter\":[\"col:network_admin_decisions:action:text:NO:\",\"col:network_admin_decisions:actor_user_id:uuid:NO:\",\"col:network_admin_decisions:after_values:jsonb:YES:\",\"col:network_admin_decisions:batch_of_report_id:uuid:YES:\",\"col:network_admin_decisions:before_values:jsonb:YES:\",\"col:network_admin_decisions:id:bigint:NO:nextval('network_admin_decisions_id_seq'::regclass)\",\"col:network_admin_decisions:kind:text:NO:\",\"col:network_admin_decisions:occurred_at:timestamp with time zone:NO:now()\"]}"
+ },
+ {
+  "check": "S6e-LAB. Datos de Care idénticos tras la reversión de laboratorio, salvo el aviso entregado por la 216 (una fila más en notifications); las tablas de 217/228 quedan vacías por su reversión (por eso no se hace en producción)",
+  "pass": true,
+  "detail": "{\"care\":[\"notifications\"],\"vaciadasPor217o228\":[\"trusted_devices\"]}"
+ },
+ {
+  "check": "S6f-LAB. La evidencia sigue en la base, protegida (reportes, decisiones y eventos)",
+  "pass": true,
+  "detail": "{\"filas\":\"114\"}"
+ },
+ {
+  "check": "S6g. La evidencia exportada sigue íntegra después de revertir (sha256 sin cambios)",
+  "pass": true,
+  "detail": ""
+ },
+ {
+  "check": "S6h-LAB. Código de main tras la reversión de laboratorio (esquema de la 198 + evidencia, 217/220/228 reaplicadas): inicia sesión, /me y avisos 200; una notificación de Care se guarda",
+  "pass": true,
+  "detail": "{\"login\":200,\"me\":200,\"avisos\":200,\"insercion\":\"OK\",\"diferidos\":1}"
+ },
+ {
+  "check": "S7a. Passkeys (217 de main) ya aplicada en P0: las 7 de Network se aplican encima sin errores, la 218 queda en vigor (SECURITY DEFINER) y los datos de Passkeys siguen idénticos",
+  "pass": true,
+  "detail": "{\"e7\":\"\",\"has217\":true,\"tablasPasskeys\":9,\"cambiadas\":[],\"llaves\":\"1:f9fb215d6a47a5f61ad4561f09940e4a\"}"
+ },
+ {
+  "check": "S7b. Ningún objeto de Passkeys depende de objetos de Network (la única relación es la guarda por número de la reversión de la 216)",
+  "pass": true,
+  "detail": "{\"funcionesQueMencionanNetwork\":0}"
+ },
+ {
+  "check": "S7d. Con la 217 aplicada, la reversión del esquema de Network se niega (guarda por número): la recuperación es la del código, nunca revertir la 217",
+  "pass": true,
+  "detail": "psql:/tmp/n5e-simulacros/rb_n5e_sim_s7.sql:18: ERROR:  216 rollback: revert later migrations first | "
+ },
+ {
+  "check": "S7e. Código de main sobre Network + 218 + Passkeys 217: inicia sesión, /me y avisos 200; una notificación de Care se guarda (reversión del código sin tocar Passkeys)",
+  "pass": true,
+  "detail": "{\"login\":200,\"me\":200,\"avisos\":200,\"insercion\":\"OK\",\"diferidos\":0}"
+ },
+ {
+  "check": "S7c-LAB. Orden histórico (laboratorio): Network primero y 217, 220 y 228 después: sin errores, las 7 de Network aplicadas y la 218 en vigor",
+  "pass": true,
+  "detail": "{\"e1\":\"\",\"e2\":\"\",\"later\":[\"228_demo_requests.sql\",\"220_rls_selected_helpers_once_per_statement.sql\",\"217_mfa_passkeys.sql\"],\"aplicadas\":7}"
+ }
+]
