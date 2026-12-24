@@ -193,7 +193,13 @@ async function main() {
   }
   const assign = (shift: string, m = anaA) => call("POST", `/organizations/${A}/shifts/${shift}/assignments`, tAdminA, { organizationWorkerMembershipId: m });
   const accept = (shift: string) => call("POST", `/organizations/${A}/me/shifts/${shift}/respond`, tAna, { decision: "accepted" });
-  const checkIn = (shift: string) => call("POST", `/organizations/${A}/shifts/${shift}/check-in`, tAna, { verificationMethodCode: "CAREGIVER_SESSION" });
+  // DUET-B-007: «Comenzar turno» solo se acepta desde 2 h antes del inicio programado. Los turnos de esta
+  // prueba se crean días después (para no solaparse); justo antes de iniciarlo, el turno se acerca a «ahora»
+  // para que el resultado dependa de la cartera y no de la ventana horaria.
+  const checkIn = async (shift: string) => {
+    await q(`UPDATE shifts SET scheduled_start = now() + interval '30 minutes', scheduled_end = now() + interval '3 hours 30 minutes' WHERE id = $1`, [shift]);
+    return call("POST", `/organizations/${A}/shifts/${shift}/check-in`, tAna, { verificationMethodCode: "CAREGIVER_SESSION" });
+  };
 
   // ------------------------------------------------------------------------------- 1. Valores por defecto y permisos
   const sw = (await q<{ code: string; enabled: boolean }>(`SELECT code, enabled FROM platform_feature_switches ORDER BY code`)).rows;
@@ -395,7 +401,7 @@ async function main() {
   await call("DELETE", `/me/wallet/grants/${gA}`, tAna);
   const legal = await call("POST", `/organizations/${A}/wallet-verifications/${vA3}/annul`, tAdminA, { reason: "LEGAL_IMPEDIMENT" });
   const ci5 = await checkIn(s5);
-  check("X3. Impedimento legal sobre una verificación ya histórica: también deja de valer para la asignación existente", legal.status === 200 && ci5.status === 409, [legal.status, ci5.status]);
+  check("X3. Impedimento legal sobre una verificación ya histórica: también deja de valer para la asignación existente", legal.status === 200 && ci5.status === 409 && String(ci5.body.error).startsWith("WORKER_NOT_ELIGIBLE"), [legal.status, ci5.status, ci5.body.error]);
   // Vencimiento: la base guardada no vale si la credencial venció (fecha copiada al verificar).
   gA = await grant(cred, A);
   await download(tAdminA, A, gA);
@@ -406,7 +412,7 @@ async function main() {
   await q(`UPDATE caregiver_wallet_credentials SET expires_at = public.app_wallet_today() - 1 WHERE id=$1`, [cred]);
   const ci6 = await checkIn(s6);
   const v4Row = (await q<{ invalidation_reason: string }>(`SELECT invalidation_reason FROM caregiver_wallet_org_verifications WHERE id=$1`, [vA4])).rows[0];
-  check("X4. Vencimiento: con la credencial vencida, ni la verificación ni la base guardada valen (inicio 409)", ci6.status === 409 && v4Row.invalidation_reason === "CREDENTIAL_CHANGED", [ci6.status, v4Row]);
+  check("X4. Vencimiento: con la credencial vencida, ni la verificación ni la base guardada valen (inicio 409)", ci6.status === 409 && String(ci6.body.error).startsWith("WORKER_NOT_ELIGIBLE") && v4Row.invalidation_reason === "CREDENTIAL_CHANGED", [ci6.status, ci6.body.error, v4Row]);
   check("N1e. «Verificada» (198): vigente → true; credencial vencida → false", preX4 === true && (await nv(A)) === false, preX4);
   await q(`UPDATE caregiver_wallet_credentials SET expires_at = '2030-01-01' WHERE id=$1`, [cred]);
 

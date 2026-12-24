@@ -4,6 +4,7 @@ import { startupDatabaseCheck } from "./config/dbRuntimeRole.js";
 import { photoStorageSelfCheck, photoStorageSelfCheckPassed } from "./modules/activityPhotos/photoStorage.js";
 import { startPhotoRetentionWorker } from "./modules/activityPhotos/retentionJob.js";
 import { startSignupPurgeWorker } from "./modules/caregiverProfile/signupPurgeJob.js";
+import { startDemoRequestNotifyWorker } from "./modules/publicDemoRequests/demoRequests.worker.js";
 import { startCaregiverWalletWorker } from "./modules/caregiverWallet/walletJob.js";
 import { startLegalReviewNoticeWorker } from "./modules/activityPhotos/legalReviewNotice.js";
 import { photoStorageIdentityCached } from "./modules/activityPhotos/storageIdentity.js";
@@ -47,6 +48,8 @@ app.listen(env.PORT, () => {
   startSignupPurgeWorker();
   // ETNARA Network (198): vencimientos. Apagada salvo NETWORK_JOB=on y SHIFT_BOARD encendido. Solo conteos en logs.
   startNetworkWorker();
+  // Formulario público (228): reintento por hora del aviso de solicitudes sin avisar. Apagado salvo PUBLIC_DEMO_REQUESTS=true.
+  startDemoRequestNotifyWorker({ enabled: env.PUBLIC_DEMO_REQUESTS, notifyTo: env.DEMO_REQUESTS_NOTIFY_TO });
   // Activity photos: once per start, only if the private photo bucket is configured.
   // Logs yes/no values only (no keys, names or URLs); never blocks the server.
   void photoStorageSelfCheck().then((r) => {
