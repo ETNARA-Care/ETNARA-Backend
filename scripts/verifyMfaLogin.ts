@@ -28,6 +28,8 @@ if (/railway|rlwy|amazonaws|supabase|neon\.tech/i.test(adminUrl)) throw new Erro
 
 // A throwaway key generated for this run only.
 process.env.MFA_ENFORCEMENT = "on";
+// 3B-P: TOTP is off by default (D-PK1); this suite covers the TOTP code path, so it runs with the flag on.
+process.env.MFA_TOTP_ENABLED = "on";
 process.env.MFA_ENCRYPTION_KEY = randomBytes(32).toString("base64");
 const PADDING_IPS = Number.parseInt(process.env.MFA_VERIFY_PADDING_IPS ?? "210", 10);
 // Simulated mailbox: every second-factor email is written here instead of being sent.

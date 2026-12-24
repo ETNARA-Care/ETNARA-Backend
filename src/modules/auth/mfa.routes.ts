@@ -11,6 +11,7 @@ import {
   MfaLockedError,
   MfaNotConfiguredError,
   MfaStateError,
+  MfaTotpDisabledError,
   confirmEnrollmentForSelf,
   confirmEnrollmentFromChallenge,
   disableForSelf,
@@ -71,8 +72,11 @@ const selfEnrollSchema = z.object({ code: totpCode, emailCode }).strict();
 const passwordSchema = z.object({ password: z.string().min(1).max(256) }).strict();
 const codeSchema = z.object({ code: totpCode }).strict();
 
-function sendMfaError(res: Response, err: unknown, req: Request): void {
-  if (err instanceof MfaChallengeInvalidError) {
+export function sendMfaError(res: Response, err: unknown, req: Request): void {
+  if (err instanceof MfaTotpDisabledError) {
+    // 3B-P (D-PK1/F10): no authenticator apps; the TOTP routes stay in code but answer this while MFA_TOTP_ENABLED=off.
+    res.status(403).json({ error: "MFA_TOTP_DISABLED" });
+  } else if (err instanceof MfaChallengeInvalidError) {
     recordAttempt(req);
     res.status(401).json({ error: "MFA_CHALLENGE_INVALID" });
   } else if (err instanceof MfaCodeInvalidError) {

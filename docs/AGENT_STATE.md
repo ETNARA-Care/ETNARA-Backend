@@ -18,6 +18,60 @@
   superusuario y no superusuario), con datos ficticios.
 - Pendiente antes de encender: texto de privacidad (abogada), aplicar 228 antes del despliegue (el manifiesto de
   privilegios ya incluye las tres funciones) y `FORM_ENDPOINT` en el sitio.
+## 2026-12-16 — 3B-P · llaves de acceso (passkeys) como segundo factor (rama claude/3bp-passkeys, PR en borrador)
+
+- Autorizado por Rafa (16-dic, 07:18 AST): desarrollo aislado, con el diseño A12 (cuentas demo) y los controles 1–6.
+  Sin merge, despliegue, variables, MFA activado ni excepciones reales. Migración 217 (reservada en el PR #356).
+- **Todo apagado por defecto:** sin `WEBAUTHN_RP_ID`/`WEBAUTHN_ORIGIN` las rutas de llaves responden 503; sin
+  `MFA_ENFORCEMENT=on` nada exige llaves; `MFA_TOTP_ENABLED` vale `off` (las rutas TOTP responden
+  `403 MFA_TOTP_DISABLED`); `MFA_PILOT_USER_IDS` vacío; ninguna organización es demo y nadie está exento.
+- **Migración 217:** `organizations.is_demo` (solo demo→real, por función), `sessions.mfa_verified_at` y
+  `sessions.demo_exempt`; tablas `webauthn_credentials`, `webauthn_challenges`, `mfa_approvers`,
+  `mfa_security_events` (solo se añade), `mfa_bootstrap` (una fila, inmutable), `mfa_bootstrap_votes`,
+  `mfa_demo_exemptions`, `auth_failure_counters`, `trusted_devices`; todas con RLS forzada. El estado de una llave,
+  la aprobación, la lista de aprobadores, las exenciones y la marca demo solo cambian con funciones
+  `SECURITY DEFINER`. Reversión: `ops/217_mfa_passkeys.rollback.sql` (verificada R1–R4).
+- **Código:** `passkey.service.ts` y `passkey.routes.ts` (@simplewebauthn/server 13.3.3); `persistentLimits.ts`
+  (límites persistentes, 429 + Retry-After, dispositivos reconocidos); `demoAccountRules.ts` y `demoAccountGate.ts`
+  (bloqueo de SmartMatch, turnos disponibles, contratos, facturación, invitaciones, Network y plataforma para cuentas
+  solo-demo); la sesión se reevalúa en cada petición (`app_mfa_session_policy`).
+- **Pruebas:** `scripts/verifyMfaPasskeys.ts` (autenticador por software, 67 comprobaciones (más 26 de verifyPr357Corrections): PK01–PK31, PK-DEV, AP01–AP06,
+  RE00–RE04, BS01–BS05, SR01–SR03, DM01–DM14 y DM07b); `scripts/verifyMfaPasskeysNegative.ts` (7 controles negativos);
+  `tests/mfaPasskeys3bp.test.ts` (RE05, PK14, PK15, puerta demo). CI: pasos nuevos en PG16 y un trabajo PG18.
+- **Desviación a decidir por GPT (RE01/RE03):** al conceder un rol privilegiado, la sesión sin segundo factor no se
+  revoca: queda bloqueada (403 `MFA_STEP_UP_REQUIRED`) mientras `MFA_ENFORCEMENT=on`. Revocarla desde un trigger
+  cerraba la sesión también con MFA apagado y rompió la CI (151, comprobación 17); RE00 lo cubre ahora.
+- **Desviación a decidir por GPT:** SR01 tal como está escrito (< 200 ms para cada una de 500 respuestas simultáneas)
+  no lo cumple ni un servidor vacío en el runner de 2 núcleos. Se comprueba < 200 ms (p95) para 50 simultáneas y se
+  informa la cifra de 500 junto a la referencia sin base de datos.
+- **Revisión propia (16-dic, 11:00 AST):**
+  - avisos de correo exactos para las llaves: añadida, pendiente de aprobación o quitada (antes decía «se desactivó
+    la verificación»), y el código de alta menciona la llave de acceso, no la app;
+  - aviso también en el alta forzada;
+  - máximo 20 dispositivos reconocidos activos por cuenta y limpieza periódica de los caducados (PK-DEV).
+- **Requisito heredado de 3B-3 (cerrado con alcance parcial):** antes de activar las passkeys obligatorias y antes
+  del lanzamiento comercial debe pasar la prueba positiva completa de recuperación con una cuenta demo: E1b, E1c(a),
+  E1d, E1e y el panel de Resend. Antes hace falta O-3B3-1: registrar el motivo de los 400 del `confirm`.
+  REC-PASO2-1 sigue abierto.
+- **Hallazgos GPT B, C y D sobre `8635033` (17-dic):**
+  - **B, el aprobador debe usar su segundo factor:** reproducido y corregido. Las operaciones de aprobador exigen una
+    verificación reciente **con llave anclada**; nueva columna `sessions.mfa_verified_method`.
+  - **C, la auditoría de una autoaprobación rechazada se conservaba mal:** reproducido y corregido. Las funciones
+    devuelven el rechazo en vez de hacer `RAISE`.
+  - **D:** documentado en `docs/3BP-CONDICIONES-ACTIVACION.md` §4.
+  - `verifyPr357GptFindings.ts`: 0/5 en `8635033` y 5/5 con la corrección.
+  - **A** sigue condicionado a TOTP apagado y a cero cuentas con TOTP activo.
+  - **SR01** es una prueba de laboratorio; no demuestra el objetivo de rendimiento.
+- **Entrega final de DUET incorporada (17-dic):** parches 0001–0007 de los auditores A y B. Corrigen M1–M5, B-R1,
+  B-R1b, B-R2, C-B5 y V-1. Se fusionó `main` (PR #360) sin conflictos.
+  - Resultados (PG16): 26/26, 67/67, 7/7, 18/18, 4/4 y 1177/1177.
+  - Las 8 condiciones están en `docs/3BP-CONDICIONES-ACTIVACION.md`, entre ellas TOTP apagado y TOTP activos en 0
+    antes de activar.
+  - Nueva variable `AUTH_PERSISTENT_LIMITS`, apagada por defecto.
+  - Los demás hallazgos de GPT siguen abiertos hasta demostrar su resolución.
+- **Pendiente:** revisión de GPT y DUET; designar aprobadores y segunda persona de recuperación; clasificar cuentas y
+  organizaciones demo (las existentes no pueden pasar a demo con la regla actual: requiere un procedimiento de
+  superusuario aparte); `ACTIVATION_BASE_URL` y 3B-3 a la espera de Rafa. B-004 y REC-PASO2-1 siguen abiertos.
 
 ## 2026-12-14 — 3B-1 · R-07, IC-1, IC-3 y caducidades del segundo factor (rama claude/3b1-r07-ic1-ic3, PR en borrador)
 
