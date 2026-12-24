@@ -330,3 +330,72 @@ export async function sendMfaAccountEmail(recipientEmail: string, mail: MfaAccou
   const { subject, html } = renderMfaAccountEmail(mail, config.senderName);
   return postResendEmail({ from: `${config.senderName} <${config.senderEmail}>`, to: recipientEmail, subject, html }, config, { idempotencyKey });
 }
+
+// ------------------------------------------------------------------------------------------------------------------
+// DUET-B-025: family and caregiver access invitations travel ONLY to the invited address. The manager who invites
+// never receives the token, so activating the account requires control of that mailbox.
+// Sent after the transaction commits, with a time limit and an idempotency key derived from the token (a retry of the
+// same token never sends twice). When main's R-07 helper (postResendEmail) is in this branch, this uses it instead.
+// ------------------------------------------------------------------------------------------------------------------
+export const ACCESS_INVITATION_EMAIL_TIMEOUT_MS = 10_000;
+
+export interface AccessInvitationEmail {
+  recipientEmail: string;
+  organizationName: string;
+  invitationType: "worker" | "family";
+  activationToken: string;
+}
+
+export function accessInvitationActivationLink(token: string, config: EmailConfig): string {
+  return `${config.activationBaseUrl.replace(/\/+$/, "")}/activate#token=${encodeURIComponent(token)}`;
+}
+
+export async function sendAccessInvitationEmail(
+  payload: AccessInvitationEmail,
+  config: EmailConfig,
+  timeoutMs = ACCESS_INVITATION_EMAIL_TIMEOUT_MS
+): Promise<EmailDeliveryResult> {
+  if (!config.apiKey) return { status: "failed", error: "EMAIL_NOT_CONFIGURED" };
+  const link = accessInvitationActivationLink(payload.activationToken, config);
+  const what = payload.invitationType === "family" ? "acceder como familiar" : "acceder como cuidador o cuidadora";
+  const html = `
+<html>
+  <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.5; color: #333;">
+    <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+      <h1>${escapeHtml(config.senderName)}</h1>
+      <p>Hola,</p>
+      <p>${escapeHtml(payload.organizationName)} te invita a ${what} en ${escapeHtml(config.senderName)}.</p>
+      <p>Para activar tu cuenta, abre este enlace y elige tu contraseña. Caduca en 7 días y solo sirve una vez.</p>
+      <p><a href="${escapeHtml(link)}" style="display: inline-block; padding: 10px 20px; background-color: #007bff; color: white; text-decoration: none; border-radius: 4px;">Activar mi cuenta</a></p>
+      <p>Si el botón no funciona, copia este enlace en tu navegador:</p>
+      <p><code>${escapeHtml(link)}</code></p>
+      <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
+      <p style="font-size: 12px; color: #999;">Si no esperabas esta invitación, ignora este correo: nadie podrá activar la cuenta sin este enlace.</p>
+    </div>
+  </body>
+</html>`.trim();
+  const idempotencyKey = `access-invitation-${createHash("sha256").update(`etnara-access-invitation:${payload.activationToken}`).digest("hex").slice(0, 48)}`;
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({
+        from: `${config.senderName} <${config.senderEmail}>`,
+        to: payload.recipientEmail,
+        subject: `Invitación a ${config.senderName}`,
+        html,
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      console.error("Access invitation email: provider error", { status: response.status });
+      return { status: "failed", error: `HTTP ${response.status}` };
+    }
+    const result = (await response.json()) as { id?: string };
+    return result.id ? { status: "sent", messageId: result.id } : { status: "failed", error: "INVALID_RESPONSE" };
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "Error";
+    console.error("Access invitation email: delivery failed", { name });
+    return { status: "failed", error: name === "TimeoutError" ? "TIMEOUT" : "DELIVERY_FAILED" };
+  }
+}

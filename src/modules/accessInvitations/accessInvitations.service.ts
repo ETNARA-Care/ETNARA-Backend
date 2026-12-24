@@ -5,6 +5,7 @@ import { db } from "../../config/db.js";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { hashPassword } from "../../security/password.js";
 import { hashToken } from "../../security/sessionToken.js";
+import { loadEmailConfig, sendAccessInvitationEmail } from "../email/email.service.js";
 
 const INVITATION_TTL_DAYS = 7;
 
@@ -58,6 +59,36 @@ interface InvitationRow {
   updated_at: string;
   target_name: string;
   account_linked: boolean;
+  /** DUET-B-025: who created the access (shown to managers in the list). */
+  invited_by_email?: string | null;
+}
+
+/** DUET-B-025: what the manager gets back. Never the token: it only travels by email to the invited address. */
+export type InvitationDelivery = "sent" | "failed";
+
+interface IssuedInvitation {
+  invitation: InvitationRow;
+  rawToken: string;
+  organizationName: string;
+}
+
+/**
+ * Sends the invitation to the invited address, AFTER the transaction committed (a slow or failing provider never
+ * holds a transaction or undoes the invitation). On failure the manager renews it, which issues a new token.
+ */
+async function deliver(issued: IssuedInvitation): Promise<{ invitation: InvitationRow; delivery: InvitationDelivery }> {
+  const result = await sendAccessInvitationEmail({
+    recipientEmail: issued.invitation.email,
+    organizationName: issued.organizationName,
+    invitationType: issued.invitation.invitation_type,
+    activationToken: issued.rawToken,
+  }, loadEmailConfig());
+  return { invitation: issued.invitation, delivery: result.status };
+}
+
+async function organizationName(trx: Parameters<Parameters<typeof withTenantContext>[1]>[0], organizationId: string) {
+  const r = await sql<{ name: string }>`SELECT name FROM organizations WHERE id = ${organizationId} LIMIT 1`.execute(trx);
+  return r.rows[0]?.name ?? "Tu agencia";
 }
 
 async function assertManager(trx: Parameters<Parameters<typeof withTenantContext>[1]>[0]) {
@@ -96,7 +127,15 @@ export async function createAccessInvitation(
   userId: string,
   organizationId: string,
   input: CreateAccessInvitationInput
-): Promise<{ invitation: InvitationRow; rawToken: string }> {
+): Promise<{ invitation: InvitationRow; delivery: InvitationDelivery }> {
+  return deliver(await issueAccessInvitation(userId, organizationId, input));
+}
+
+async function issueAccessInvitation(
+  userId: string,
+  organizationId: string,
+  input: CreateAccessInvitationInput
+): Promise<IssuedInvitation> {
   return withTenantContext({ userId, organizationId }, async (trx) => {
     await assertManager(trx);
     const email = input.email.toLowerCase();
@@ -170,6 +209,7 @@ export async function createAccessInvitation(
     return {
       invitation: { ...result.rows[0], target_name: targetName, account_linked: false },
       rawToken,
+      organizationName: await organizationName(trx, organizationId),
     };
   });
 }
@@ -200,8 +240,10 @@ export async function listAccessInvitations(
                       AND fr.care_recipient_id = ai.care_recipient_id
                       AND fr.status = 'active'
                   )
-             END AS account_linked
+             END AS account_linked,
+             inviter.email AS invited_by_email
       FROM access_invitations ai
+      LEFT JOIN users inviter ON inviter.id = ai.invited_by_user_id
       LEFT JOIN organization_worker_memberships owm ON owm.id = ai.worker_membership_id
       LEFT JOIN workers w ON w.id = owm.worker_id
       LEFT JOIN care_recipients cr ON cr.id = ai.care_recipient_id
@@ -269,6 +311,12 @@ export async function deactivateInvitedAccess(userId: string, organizationId: st
       `.execute(trx);
       if (!result.rows[0]) throw new AccessInvitationError("ACCESS_ALREADY_INACTIVE");
     }
+    // DUET-B-025: deactivating an invited access is audited (who, which invitation, which target; no address).
+    await sql`
+      INSERT INTO audit_log (actor_user_id, organization_id, target_organization_id, action, entity_type, entity_id, new_value)
+      VALUES (${userId}, ${organizationId}, ${organizationId}, 'ACCESS_INVITATION_ACCESS_DEACTIVATED', 'access_invitation',
+              ${invitationId}, ${JSON.stringify({ invitation_type: row.invitation_type, worker_membership_id: row.worker_membership_id, care_recipient_id: row.care_recipient_id })}::jsonb)
+    `.execute(trx);
   });
 }
 
@@ -276,7 +324,15 @@ export async function renewAccessInvitation(
   userId: string,
   organizationId: string,
   invitationId: string
-): Promise<{ invitation: InvitationRow; rawToken: string }> {
+): Promise<{ invitation: InvitationRow; delivery: InvitationDelivery }> {
+  return deliver(await reissueAccessInvitation(userId, organizationId, invitationId));
+}
+
+async function reissueAccessInvitation(
+  userId: string,
+  organizationId: string,
+  invitationId: string
+): Promise<IssuedInvitation> {
   return withTenantContext({ userId, organizationId }, async (trx) => {
     await assertManager(trx);
     const { rawToken, tokenHash } = invitationToken();
@@ -306,6 +362,7 @@ export async function renewAccessInvitation(
     return {
       invitation: { ...row, target_name: target.rows[0]?.target_name ?? "Invitación", account_linked: false },
       rawToken,
+      organizationName: await organizationName(trx, organizationId),
     };
   });
 }
