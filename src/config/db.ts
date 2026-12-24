@@ -49,6 +49,21 @@ pool.on("error", (err) => {
   });
 });
 
+// DUET-N-001: the listener above only covers IDLE clients (pg-pool removes its own listener when it lends one).
+// If PostgreSQL closes the connection of a client in use, node-postgres emits 'error' on that client even when no
+// query is running; with no listener, Node ends the whole process. One listener per client, for its whole life,
+// keeps the damage to the request that was using it: that request still gets its own error and the pool discards
+// the broken client on release. Only name and code are logged, never the message or connection data.
+pool.on("connect", (client) => {
+  client.on("error", (err: Error & { code?: unknown }) => {
+    // eslint-disable-next-line no-console
+    console.error("PostgreSQL client error", {
+      name: err.name,
+      code: typeof err.code === "string" ? err.code : "UNKNOWN",
+    });
+  });
+});
+
 export interface Database {
   // Intentionally left minimal for this stage: only the DB/context layer
   // is being built right now, not product modules. Table typings for

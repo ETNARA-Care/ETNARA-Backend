@@ -59,6 +59,12 @@ jobs:
           npm run bootstrap:staging
           npm run bootstrap:staging
 
+      - name: PostgreSQL DUET-N-001 connection loss (an idle client, a transaction between queries, a query in flight, a raw client and a real HTTP request are cut; only the affected work fails, the process stays up, the broken client is never reused, logs without connection or personal data, clean exit; negative control without the fix ends the process)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyDbConnectionLoss.ts
+
       - name: PostgreSQL tenant isolation verification
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -1050,6 +1056,12 @@ jobs:
           export DEMO_PASSWORD="$(openssl rand -hex 24)"
           export PLATFORM_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           npm run bootstrap:staging
+
+      - name: PostgreSQL 18 DUET-N-001 connection loss (an idle client, a transaction between queries, a query in flight, a raw client and a real HTTP request are cut; only the affected work fails, the process stays up, the broken client is never reused, logs without connection or personal data, clean exit; negative control without the fix ends the process)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyDbConnectionLoss.ts
 
       - name: PostgreSQL 18 passkeys suite (3B-P)
         env:
