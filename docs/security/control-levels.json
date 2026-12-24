@@ -1,0 +1,18 @@
+{
+  "_doc": "Registro de niveles de los controles de seguridad (protocolo, sección 2). Refleja main. Lo valida scripts/ci/securityProtocolGate.ts (G5): nivel 1–6; los niveles 1, 5 y 6 con evidencia existente; el nivel 1 con control negativo y evidencia que corre en el CI. Un PR que corrige un control cambia aquí su nivel y su evidencia.",
+  "updated": "2026-12-09",
+  "controls": [
+    { "id": "assignments.removal-with-evidence", "module": "assignments", "control": "No se retira una asignación con evidencia de servicio; el historial no se borra; retiro y escritores de evidencia atómicos", "level": 4, "note": "Corregido en backend #330 (sin merge)" },
+    { "id": "verification.override-requires-accepted-assignment", "module": "verification", "control": "La corrección del supervisor y el ponche manual exigen una asignación aceptada", "level": 4, "note": "Corregido en backend #334 (sin merge)" },
+    { "id": "assignments.wallet-basis-race-409", "module": "assignments", "control": "Una revocación de la cartera en mitad de una asignación responde 409, nunca 500", "level": 4, "note": "Corregido en backend #340 (sin merge)" },
+    { "id": "uploads.content-inspection", "module": "storage", "control": "Todo archivo subido se inspecciona por su contenido real antes de guardarse", "level": 4, "note": "Corregido en backend #321 y #335 (sin merge)" },
+    { "id": "uploads.credential-image-metadata", "module": "credentialing", "control": "Las imágenes de credenciales no conservan EXIF/GPS ni contenido añadido", "level": 4, "note": "Investigación del 9-dic; sin corrección" },
+    { "id": "idor.writes-valid-body", "module": "transversal", "control": "Toda escritura entre organizaciones se rechaza con cuerpo válido (201/201)", "level": 3, "note": "Barrido V4 en backend #325 (sin merge)" },
+    { "id": "idor.reads", "module": "transversal", "control": "Ninguna lectura entre organizaciones devuelve datos de otra organización", "level": 2, "evidence": ["scripts/verifyCrossTenantRls.ts"], "note": "Probado en la base; falta el barrido HTTP de familia y Central y el control negativo por módulo" },
+    { "id": "db-guards.unmapped-codes", "module": "transversal", "control": "Todo error de una guarda de la base alcanzable por la API se traduce a 4xx, nunca 500", "level": 4, "note": "127 códigos sin traducción (9-dic); clasificar por alcanzabilidad en las olas 1–2" },
+    { "id": "verifiers.5xx-assertion", "module": "transversal", "control": "Todo verificador HTTP comprueba que no hubo respuestas 5xx", "level": 2, "evidence": ["scripts/ci/securityProtocolGate.ts", "docs/security/protocol-baseline.json"], "note": "34 verificadores anteriores congelados en la línea base" },
+    { "id": "central.mfa", "module": "auth", "control": "Segundo factor para ETNARA Central", "level": 4, "note": "No existe" },
+    { "id": "auth.persistent-rate-limit", "module": "auth", "control": "Límites de intentos persistentes (no solo en memoria)", "level": 4, "note": "Solo en memoria" },
+    { "id": "uploads.antivirus", "module": "storage", "control": "Análisis antivirus de los archivos subidos", "level": 3, "note": "Diseño" }
+  ]
+}

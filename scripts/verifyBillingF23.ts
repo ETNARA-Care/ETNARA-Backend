@@ -366,7 +366,7 @@ async function main() {
     const lastDl = await fetch(`${base}${I}/${d1}/pdf`, { headers: { Authorization: `Bearer ${adm.token}` } });
     const downloads = (await q<{ n: number }>("SELECT count(*)::int n FROM finance_events WHERE action='FINANCE_BILLING_PDF_DOWNLOADED' AND entity_id=$1", [d1])).rows[0].n;
     check("E11 download: billing.view gets the PDF (attachment, private no-store) only if its SHA-256 matches; altered object 409 BILLING_DOCUMENT_INTEGRITY; supervisor 403, other agency 403/404, ETNARA central and anonymous refused; downloads audited",
-      [200, 409, 503].includes(dl.status) && restored.status === 200 && restored.headers.get("cache-control") === "private, no-store" && (restored.headers.get("content-disposition") ?? "").includes("CS-000001.pdf")
+      [200, 409, 503].includes(dl.status) /* protocolo: 5xx esperado — E08 recreó el bucket y falta el objeto (BILLING_STORAGE_UNAVAILABLE); fijar un único resultado en la ola 1 */ && restored.status === 200 && restored.headers.get("cache-control") === "private, no-store" && (restored.headers.get("content-disposition") ?? "").includes("CS-000001.pdf")
         && tampered.status === 409 && tampered.body.error === "BILLING_DOCUMENT_INTEGRITY" && lastDl.status === 200
         && supDl.status === 403 && [403, 404].includes(crossDl.status) && [403, 404].includes(centralDl.status) && anonDl.status === 401 && downloads >= 2,
       `first=${dl.status}(${dlBody.length}B) restored=${restored.status} ${restored.headers.get("content-disposition")} tampered=${S(tampered)} sup=${S(supDl)} cross=${S(crossDl)} central=${S(centralDl)} anon=${S(anonDl)} audited=${downloads}`);
