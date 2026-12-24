@@ -63,7 +63,7 @@ describe("Gate 7 «En Camino»: API", () => {
 describe("Gate 7: «Servicio finalizado» reaches the family (existing notice fixed)", () => {
   it("SHIFT_COMPLETED is sent before the shift becomes completed (076 hides completed shifts from the caregiver)", () => {
     const v = read("src/modules/verification/verification.service.ts");
-    const notifyAt = v.indexOf('await notifyShiftStatus(trx, userId, organizationId, shiftId, "SHIFT_COMPLETED")');
+    const notifyAt = v.indexOf('await notifyShiftStatus(trx, userId, organizationId, shiftId, "SHIFT_COMPLETED"');
     const completeAt = v.indexOf("UPDATE shifts SET status = 'completed'");
     expect(notifyAt).toBeGreaterThan(0);
     expect(notifyAt).toBeLessThan(completeAt);

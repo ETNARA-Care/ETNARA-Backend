@@ -343,6 +343,9 @@ async function main() {
   const loc = (await q<{ id: string }>(`INSERT INTO locations (organization_id,name) VALUES ($1,$2) RETURNING id`, [orgA, `Hogar ${tag}`])).rows[0].id;
   const rE = (await q<{ id: string }>(`INSERT INTO care_recipients (organization_id,first_name,last_name,location_id) VALUES ($1,'Sintetico',$2,$3) RETURNING id`, [orgA, `RE-${tag}`, loc])).rows[0].id;
   const cgE = await person("cg-est-admin", orgA, ["WORKER"], true);
+  // 210: the API only names establishment admins who hold a supervision role (here, internal role SUPERVISOR), and
+  // the database now requires it too; the fixture models a state the API can create.
+  await q(`UPDATE organization_worker_memberships SET internal_role='SUPERVISOR' WHERE id=$1`, [cgE.membershipId]);
   await q(`INSERT INTO establishment_admin_assignments (organization_id,location_id,organization_membership_id) VALUES ($1,$2,$3)`, [orgA, loc, cgE.orgMembershipId]);
   const estShift = await expectAllowed("crear turno de su establecimiento", cgE, "POST", `${A}/shifts`, { careRecipientId: rE, ...future });
   await expectDenied("crear turno fuera de su establecimiento", cgE, "POST", `${A}/shifts`, { careRecipientId: r1, ...future });

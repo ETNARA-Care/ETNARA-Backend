@@ -287,17 +287,29 @@ export async function sendCaregiverCredentialExpiryEmail(
  * DUET-B-004 (verificación A, O-1): correos del segundo factor. Solo textos fijos y, en el
  * primero, el código de un solo uso; nunca el secreto de la app ni códigos de recuperación.
  */
-export type MfaAccountEmail = { kind: "email_code"; code: string; minutes: number } | { kind: "enabled" } | { kind: "replaced" } | { kind: "disabled" };
+export type MfaAccountEmail = { kind: "email_code"; code: string; minutes: number; method?: "app" | "passkey" } | { kind: "enabled" } | { kind: "replaced" } | { kind: "disabled" }
+  // 3B-P: notices about passkeys (never the device name or any key data).
+  | { kind: "passkey_added"; pending: boolean } | { kind: "passkey_removed" };
 
 export function renderMfaAccountEmail(mail: MfaAccountEmail, senderName = "ETNARA Care"): { subject: string; html: string; text: string } {
   const warn = "Si no fuiste tú, cambia tu contraseña de inmediato y avisa a soporte. Nadie de ETNARA te pedirá este código.";
   if (mail.kind === "email_code") {
-    const text = `Alguien con tu contraseña está activando la verificación en dos pasos (app autenticadora) en tu cuenta de ${senderName}. Tu código de correo es ${mail.code}. Vence en ${mail.minutes} minutos y solo sirve una vez. ${warn}`;
+    const how = mail.method === "passkey" ? "llave de acceso" : "app autenticadora";
+    const text = `Alguien con tu contraseña está activando la verificación en dos pasos (${how}) en tu cuenta de ${senderName}. Tu código de correo es ${mail.code}. Vence en ${mail.minutes} minutos y solo sirve una vez. ${warn}`;
     const html = caregiverEmailShellFor(senderName,
-      `<p>Alguien con tu contraseña está activando la verificación en dos pasos (app autenticadora) en tu cuenta.</p>` +
+      `<p>Alguien con tu contraseña está activando la verificación en dos pasos (${how}) en tu cuenta.</p>` +
       `<p>Tu código de correo es:</p><p style="font-size:28px;letter-spacing:6px;font-weight:bold">${escapeHtml(mail.code)}</p>` +
       `<p>Vence en ${mail.minutes} minutos y solo sirve una vez.</p><p>${escapeHtml(warn)}</p>`);
     return { subject: `Tu código para activar la verificación en dos pasos en ${senderName}`, html, text };
+  }
+  if (mail.kind === "passkey_added" || mail.kind === "passkey_removed") {
+    const plain = warn.replace(" Nadie de ETNARA te pedirá este código.", "");
+    const line = mail.kind === "passkey_removed" ? "se quitó una llave de acceso"
+      : mail.pending ? "se registró una llave de acceso nueva, pendiente de aprobación por otra persona de ETNARA" : "se añadió una llave de acceso nueva";
+    const subject = mail.kind === "passkey_removed" ? `Se quitó una llave de acceso de tu cuenta de ${senderName}` : `Nueva llave de acceso en tu cuenta de ${senderName}`;
+    const text = `En tu cuenta de ${senderName} ${line}. ${plain}`;
+    const html = caregiverEmailShellFor(senderName, `<p>En tu cuenta ${escapeHtml(line)}.</p><p>Si fuiste tú, no tienes que hacer nada.</p><p>${escapeHtml(plain)}</p>`);
+    return { subject, html, text };
   }
   const what = mail.kind === "enabled" ? "se activó" : mail.kind === "replaced" ? "se cambió la app de" : "se desactivó";
   const text = `En tu cuenta de ${senderName} ${what} la verificación en dos pasos (app autenticadora). ${warn.replace(" Nadie de ETNARA te pedirá este código.", "")}`;
