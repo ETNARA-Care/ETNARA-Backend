@@ -2,6 +2,15 @@
 
 ## In Progress
 
+### N5E-CIERRE-386 — Cierre técnico de N5E: PR #386 congelado en `6ef166c` (24-dic-2026)
+- **Dictamen definitivo de GPT (24-dic, 21:11 AST):** CONFORME con la revisión técnica independiente del PR #386, commit `6ef166c`. Rafa autoriza congelarlo y registrar el cierre técnico de N5E.
+- **Congelado:** backend #386 `6ef166c6bf8360458ce97e41e52e95109b491d0c` (borrador, sin fusionar; rama `integracion/network-backend-main-2026-12-24`). No se añaden commits a esa rama.
+- **Contenido:** #359 (`89d073b`, sigue congelado e intacto) + `main` `82fc79b` combinado (`d9b56c6`); verificadores 212–216 con la opción A (`4e61ede`); FOTO-219-D en el 198 (`44cc348`); simulacro N5E sobre `main` actual (`6ef166c`, 47/47).
+- **CI oficial en `6ef166c`:** los cinco trabajos en verde (validate-backend en PostgreSQL 16, 170/170 pasos; validate-backend-pg18, 164/164; passkeys-pg18, tenant-isolation y migration-prefix-gate).
+- **Sigue sin autorizar:** fusiones, despliegues, encender interruptores y cambios en I1, producción o Connect. R5 sigue congelado.
+- **Riesgo residual NO bloqueante (autorizado registrarlo así):** los verificadores 212, 213, 214, 215 y 216, y `scripts/n5e/servidorE2E.ts`, siguen asignando a `users.phone` teléfonos ficticios con 4 cifras al azar (8.999 valores). `users.phone` es UNIQUE, así que pueden fallar de forma intermitente con `users_phone_key` sin que haya ningún defecto en el producto. Solo afecta a pruebas con datos ficticios. Se repite la ejecución y, si se autoriza, se corrige como el 198 (`44cc348`). El 198 ya está corregido.
+- **Pendiente para integrar:** el plan de integración controlada, que se presenta aparte. Además, el frontend de Network (ETNARAMVP #355, `ca49174`) tiene 6 conflictos con `main` `0350245`.
+
 ### NETWORK-LINEA-BASE-17DIC — Línea base congelada, riesgos residuales y discrepancia documental (solo registro)
 - Congelado por Rafa el 17-dic-2026, 09:13. No modificar estos commits.
   - Backend #359 `89d073b`.
