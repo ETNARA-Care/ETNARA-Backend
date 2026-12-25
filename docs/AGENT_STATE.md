@@ -1631,3 +1631,21 @@ Verify actual deployment configuration before changing deployment behavior.
 - Backend TypeScript build passes; 11 tests pass.
 - Exact next step: publish the isolated PR and merge only with user approval,
   then deploy the paired V23 care-actions PR.
+
+## 19-dic-2026 · Auditoría Duet, frente 1 (B-010, A-010, A-008), apilado sobre B-007 (#371)
+
+- Rama `claude/duet-frente1-asistencia-hojas`, migración 225 con su reversión en `ops/`.
+- **B-010:** una precisión de ubicación inverosímil (< 3 m) o ausente deja la llegada «Llegué» NEAR y el ponche del hogar
+  para revisión. El método «PIN» ya se rechaza desde B-007.
+- **A-010:** tarifa propia y revisión de la propia hoja → 403. La base lo impone con disparadores.
+- **A-008:** periodos de pago sin solaparse (disparador con bloqueo por agencia). Las hojas tardías entran una vez
+  como ajuste en el siguiente cierre. La vista previa marca lo guardado y la diferencia.
+- **Pruebas:**
+  - `scripts/verifyDuetFrente1.ts`: 21/21 en ambos modos.
+  - `verifyDuetB007`: 30/30 en ambos modos.
+  - Finanzas, independiente, horas del hogar, autoridad y Gate 6 en verde.
+  - vitest en verde salvo `edgeSecurityHttp` (timeout por carga del laboratorio, falla igual en la base #371).
+  - Reversión comprobada en una base desechable.
+- **Recomendaciones de la ficha no implementadas:** rotación del PIN por persona o más frecuente (B-010); inmutabilidad
+  de `pay_periods` salvo función auditada (A-008).
+- **Siguiente paso:** revisión de GPT y DUET. Sin merge ni despliegue.
