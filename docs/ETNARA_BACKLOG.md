@@ -2,6 +2,11 @@
 
 ## In Progress
 
+### DUET-B001-B002-223 — Rol vigente exigido en la base de datos (auditoría Duet: B-001, B-002)
+
+- Estado: PR borrador apilado sobre #346. Migración 223 con verificador y reversión. Falta la revisión de GPT y DUET. Sin merge ni despliegue.
+- Cierre (05-PLAN §3): que `verifyDuetB001B002.ts` y las pruebas B-T1, B-T2, B-T4 y B-T5 del auditor B den 0 filas sobre el commit desplegado, y que lo reproduzca el auditor A.
+
 ### WEB-DEMO — Formulario público de demostración de etnaracare.com
 - Rama claude/web-demo-requests, migración 228, PR en borrador. Apagado por defecto (`PUBLIC_DEMO_REQUESTS`).
 - Pendiente: revisión, texto de privacidad (abogada), autorización de Rafa para fusionar, aplicar 228, encender la
