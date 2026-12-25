@@ -15,7 +15,6 @@
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db> npx tsx scripts/verifyCaregiverWallet191.ts
  *   opcional: WALLET_TEST_S3_PORT (4571), PHOTO_TEST_PYTHON (python con moto[server]).
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -24,6 +23,7 @@ import { deflateSync } from "node:zlib";
 import { CreateBucketCommand, HeadObjectCommand, ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import pg from "pg";
 import sharp from "sharp";
+import { closeHttpServer, endPoolFully, startLocalS3, stopChildProcess, TestCleanup } from "./lib/closeTestResources.js";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
@@ -44,6 +44,9 @@ for (const k of ["log", "warn", "error", "info"] as const) {
 
 const mails: Array<{ to: string; subject: string; html: string }> = [];
 const realFetch = globalThis.fetch;
+/** Cada recurso se registra al crearse y se cierra también si una prueba falla (scripts/lib/closeTestResources.ts). */
+const cleanup = new TestCleanup();
+cleanup.installProcessHandlers();
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url.startsWith("https://api.resend.com/")) {
@@ -73,16 +76,11 @@ function pdfWithFlate(inner: string): Buffer {
 async function main() {
   // ------------------------------------------------------------ S3 local (moto)
   const s3Port = Number(process.env.WALLET_TEST_S3_PORT ?? 4571);
-  const motoLog: string[] = [];
-  const moto: ChildProcess = spawn(process.env.PHOTO_TEST_PYTHON ?? "python3", ["-m", "moto.server", "-H", "127.0.0.1", "-p", String(s3Port)], { stdio: ["ignore", "pipe", "pipe"] });
-  moto.stdout?.on("data", (d) => motoLog.push(String(d)));
-  moto.stderr?.on("data", (d) => motoLog.push(String(d)));
-  const endpoint = `http://127.0.0.1:${s3Port}`;
-  let up = false;
-  for (let i = 0; i < 360; i++) { try { await realFetch(endpoint); up = true; break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
-  if (!up) { process.stdout.write(`Local S3 (moto) did not start ${motoLog.join("").slice(-800)}\n`); moto.kill(); process.exit(1); }
+  const { child: moto, endpoint } = await startLocalS3(s3Port);
+  cleanup.add("procesos", "S3 local (moto)", () => stopChildProcess(moto));
   const bucket = `etnara-wallet-test-${randomBytes(4).toString("hex")}`;
   const s3 = new S3Client({ endpoint, region: "us-east-1", forcePathStyle: true, credentials: { accessKeyId: "test", secretAccessKey: "test" } });
+  cleanup.add("conexiones", "cliente S3 de la prueba", async () => { s3.destroy(); });
   await s3.send(new CreateBucketCommand({ Bucket: bucket }));
   Object.assign(process.env, {
     STORAGE_ENDPOINT: endpoint, STORAGE_REGION: "us-east-1", STORAGE_BUCKET: bucket,
@@ -94,18 +92,24 @@ async function main() {
   // ------------------------------------------------------------ base propia
   const own = `etnara_w191_${randomBytes(4).toString("hex")}`;
   const srv = new pg.Client({ connectionString: serverUrl }); await srv.connect();
+  let ownDbCreated = false;
+  cleanup.add("bases", "base ficticia", async () => { if (ownDbCreated) await srv.query(`DROP DATABASE IF EXISTS ${own} WITH (FORCE)`); await srv.end(); });
   await srv.query(`CREATE DATABASE ${own}`);
+  ownDbCreated = true;
   const ownUrl = new URL(serverUrl!); ownUrl.pathname = `/${own}`; const adminUrl = ownUrl.toString();
   { const m = new pg.Client({ connectionString: adminUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
     try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } }
   const db = new pg.Client({ connectionString: adminUrl }); await db.connect();
+  cleanup.add("conexiones", "cliente de administración", () => db.end());
   const q = <T extends pg.QueryResultRow = pg.QueryResultRow>(s: string, p: unknown[] = []) => db.query<T>(s, p);
   const runtimePassword = randomBytes(24).toString("hex");
   await q(`ALTER ROLE app_runtime WITH LOGIN PASSWORD '${runtimePassword}'`);
   const u = new URL(adminUrl); u.username = "app_runtime"; u.password = runtimePassword;
   process.env.DATABASE_URL = u.toString();
   const rt = new pg.Client({ connectionString: u.toString() }); await rt.connect();
+  cleanup.add("conexiones", "cliente app_runtime", () => rt.end());
   const rtPool = new pg.Pool({ connectionString: u.toString(), max: 40 });
+  cleanup.add("conexiones", "pool app_runtime", () => endPoolFully(rtPool));
   /** Como app_runtime con una persona (y opcionalmente organización o superadmin), en su propia transacción. */
   const asCtx = async <T extends pg.QueryResultRow = pg.QueryResultRow>(client: pg.Client | pg.PoolClient, userId: string, s: string, p: unknown[] = [], orgId = "", superadmin = false) => {
     await client.query("BEGIN");
@@ -124,9 +128,11 @@ async function main() {
   const { hashPassword } = await import("../src/security/password.js");
   const { createApp } = await import("../src/app.js");
   const { pool } = await import("../src/config/db.js");
+  cleanup.add("conexiones", "pool de la app", () => endPoolFully(pool));
   const { runWalletCycle } = await import("../src/modules/caregiverWallet/walletJob.js");
   const { resetLimitsForTests } = await import("../src/modules/auth/auth.rateLimit.js");
   const server = createApp().listen(0);
+  cleanup.add("conexiones", "servidor HTTP", () => closeHttpServer(server));
   await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const password = randomBytes(18).toString("hex");
@@ -513,12 +519,11 @@ async function main() {
   check("S2. Los logs de la app no contienen claves de almacenamiento, nombres de archivo, correos ni contenido", leakedLogs.length === 0, leakedLogs.slice(0, 3));
   check("Z1. Ningún 500 en todo el recorrido", errors500.length === 0, errors500);
 
-  server.close(); await pool.end(); await rtPool.end(); await rt.end(); await db.end(); moto.kill();
-  await srv.query(`DROP DATABASE ${own} WITH (FORCE)`); await srv.end();
+  await cleanup.run();
   for (const r of results) process.stdout.write(`${r.pass ? "PASS" : "FAIL"} ${r.check}${r.pass ? "" : ` — ${r.detail}`}\n`);
   const passed = results.filter((r) => r.pass).length;
   process.stdout.write(`\nCAREGIVER_WALLET_191 ${passed}/${results.length}\n`);
-  if (passed !== results.length) process.exit(1);
+  cleanup.exit(passed === results.length ? 0 : 1);
 }
 
-main().catch((e) => { process.stdout.write(String((e as Error)?.stack ?? e) + "\n"); process.exit(1); });
+main().catch((e) => cleanup.failAndExit(e));

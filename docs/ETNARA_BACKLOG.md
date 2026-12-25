@@ -12,6 +12,24 @@
   demo con aislamiento (A12 y controles 1–6), límites persistentes, TOTP apagado por defecto.
 - Siguiente: revisión de GPT y DUET; decidir la desviación SR01; designar aprobadores; 3B-5 (piloto) con autorización.
 
+### NETWORK-218 — Compatibilidad del disparador de auditoría de la 213 con PostgreSQL 16 y 17 (16-dic)
+- Migración 218 aditiva en #359 (reserva #361). Pendiente: aprobación de Rafa y respuesta de la Auditoría Maestra en #358.
+
+### NETWORK-N5E — Integración, validación y apertura privada (L1–L7 en curso, 16-dic)
+- PR de integración #359 (backend) y #355 (frontend) en borrador contra main: NO fusionar (fusionar = desplegar).
+- Pendiente de autorización: I1 (entorno aislado), I2 (copia de esquema), I3 (dispositivos), I4 (NETWORK_JOB, respaldos, despliegue).
+- Decisiones abiertas: orden Network/Passkeys o guardas de reversión solo de Network (#358); lista de cuidadoras del piloto
+  (opciones A/B/C en N5E_INTEGRACION.md §7); retirar PostgreSQL 16 de la CI cuando se autorice.
+- Observación previa (no de Network): una membresía sin rol o una familia sin relación activa vuelve a /login sin mensaje.
+
+### WALLET-CI-CIERRE — Estabilidad de los verificadores de Wallet 191, 192 y 193 (solo pruebas)
+- Rama claude/wallet-191-192-cierre-pruebas, PR #362 en borrador. Autorizado por Rafa el 17-dic-2026. Sin cambios en la lógica de Wallet, migraciones, permisos ni seguridad.
+- Cierre: en pg-pool 3.x, `pool.end()` resuelve antes de que cada conexión cierre. El `DROP DATABASE … WITH (FORCE)` inmediato terminaba esos backends (57P01), y `rtPool`, sin manejador de `error`, tumbaba el proceso. scripts/lib/closeTestResources.ts espera el cierre real de cada recurso.
+- Limpieza ante fallos: cada recurso (conexiones, servidor, moto, base ficticia) se registra al crearse y se cierra también cuando una prueba lanza, ante errores no capturados y con SIGINT/SIGTERM. Un cierre fallido hace fallar el verificador. Solo SIGKILL, que no se puede atender, la evita.
+- Puertos: antes de arrancar moto se comprueba que el puerto está libre. Solo se da por listo cuando el propio moto anuncia que escucha en ese puerto y responde.
+- Cobertura: X4 y X5 ya no detienen al cliente, sino la lectura de S3. El caso de cliente detenido lo ejerce X10 (lector lento) dentro de la medición de memoria de X8.
+- 192, X4 y X5: ya no hay esperas fijas. Un proxy de prueba delante de moto retiene la lectura de S3 tras su primer fragmento. Con la transmisión activa (comprobado en el limitador real), se prueba el cupo y la revocación.
+
 ### MFA-3B1 — R-07, IC-1, IC-3 y caducidades alineadas (paso 3B-1 de la integración controlada)
 - PR en borrador (rama claude/3b1-r07-ic1-ic3). Envío del código tras el COMMIT con idempotencia y tiempo límite; el
   código de recuperación se gasta al confirmar el cambio de app; inscripción voluntaria solo para MFA_PILOT_USER_IDS.
@@ -26,6 +44,35 @@
 
 - Hallazgos CF-H13, CF-H14, CF-H17, CF-H18, CF-H19, CF-H20 del registro maestro de seguridad. Rama claude/cf-fase0-borde-ip-limites. Todo desactivado por defecto (ORIGIN_VERIFY_MODE=off, HEALTH_DB_TOKEN sin definir).
 - Pendiente de Rafa: confirmar el valor de ALLOWED_ORIGIN en Railway; aprobar merge y despliegue. H15 (endpoint único) va en ETNARAMVP.
+
+### NETWORK-N5C — Liberación individual, pausa voluntaria y reanudación por la organización (215)
+- Rama claude/n5c-network-liberacion-pausa (sobre N5B `b2e603b`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5B (214), N5A (212/213), #339 y del Issue #349.
+- Orden de despliegue (cuando se autorice): después de 214; luego el frontend N5C (detecta `capabilities.orgPause`, `release`, `decisions` y, en Central, `orgDecisions`). El frontend N5C funciona igual con un backend sin 215.
+- **Despliegue conjunto obligatorio:** backend N5C y frontend N5C van juntos (liberar exige `confirm: true`; un backend anterior rechaza ese cuerpo y este backend rechaza el del frontend anterior). Las capacidades de la organización se calculan según la 215 esté aplicada de verdad.
+- Riesgo residual documentado: si Central reanuda una retención por reportes con una pausa voluntaria debajo sin descartar los reportes, estos siguen pendientes y, cuando la organización reanude, la oferta vuelve a quedar retenida por reportes. Recomendación operativa: descartar o confirmar los reportes en lugar de reanudar.
+- Vuelta atrás: `ops/215…rollback.sql` se niega mientras haya ofertas en pausa voluntaria, visibles o debajo de una retención (reanudarlas o cerrarlas antes). Mismo requisito que N5B: tras una apertura real, suspender antes las operaciones afectadas.
+
+### NETWORK-PRIV-HORAS / N5P — Privacidad de las horas exactas de reportes y avisos (216) · OBLIGATORIO antes de la apertura privada
+- Implementado en la rama claude/n5p-network-privacidad-horas (sobre N5C `ae96112`), PR en borrador. NO autorizado: merge ni despliegue.
+- Orden de despliegue: código N5P → migración 216 → frontend N5P (solo textos, en cualquier orden). No aplicar la 216 sin el código N5P (los avisos se diferirían sin entregarse).
+- Riesgo residual (sin anonimato absoluto): con la retención inmediata, consultar el estado de la oferta repetidamente revela cuándo se alcanzó el umbral. Ver `docs/network/PRIVACIDAD_HORAS_REPORTES.md`.
+
+### NETWORK-N5B — Avisos de identidad, paginación, motivos por categoría y cursor de auditoría (214)
+- Rama claude/n5b-network-avisos-paginacion (sobre N5A, `4261bd4`), PR en borrador. NO autorizado: merge ni despliegue. Depende de N5A (212/213), de #339 y del Issue #349.
+- Contenido: A5 (avisos de identidad por vencer a Central a 30 y 7 días y al vencer; recordatorio de 7 días a la organización; idempotentes; fecha de Puerto Rico), A6 (ofertas y reportes paginados con cursor), motivos por categoría con nota de hasta 200, nombres en motivos sin falsos positivos por palabras corrientes, auditoría con «hasta» fijo (asOf) y detección de filas tardías.
+- Orden de despliegue (cuando se autorice): después de 213 y su código de fase 2; luego el frontend N5B (detecta `capabilities.reasonCodes`, `pagedLists`, `identityExpiring`, `auditAsOf`). El frontend N5B funciona igual con un backend de N5A o de N4.
+- Vuelta atrás ordinaria: `ops/214…rollback.sql`, luego `ops/213…`, luego `ops/212…` (cada una se niega si la siguiente sigue aplicada). Conservan la evidencia, su protección, la fase 2 (al revertir solo 214) y los avisos ya enviados; reaplicar no repite avisos.
+- **Después de cualquier apertura con usuarios reales, ninguna reversión se ejecuta con Central operando:** antes hay que suspender las operaciones administrativas afectadas (moderación de reportes, acciones sobre ofertas y cambios de límites) y la tarea periódica (`NETWORK_JOB`), y volver el código a la versión anterior. Si no, la interfaz llamaría a funciones que ya no existen.
+- Reserva de migraciones: 214 = N5B (usada). **Propuesta para N5C: 215** (libre en las 349 ramas remotas a 15-dic). La 216 queda sin reservar.
+
+### NETWORK-N5A — Auditoría administrativa de ETNARA Network (212 fase 1 y 213 fase 2)
+- Rama claude/n5a-network-auditoria (sobre N1 #339), PR en borrador. NO autorizado: merge ni despliegue. Depende de #339 y del Issue #349.
+- Orden de despliegue (cuando se autorice):
+  1. N1 (198), con su respaldo;
+  2. 212 con el código de fase 1;
+  3. frontend N5A (detecta `capabilities.auditV2`);
+  4. 213 con el código de fase 2, cuando no quede ningún frontend N4 en uso y SIEMPRE antes de cualquier apertura con usuarios reales.
+- Vuelta atrás ordinaria: `ops/213…rollback.sql` y luego `ops/212…rollback.sql`. Conservan toda la evidencia y su protección; reaplicar la mantiene idéntica.
 
 ### PUSH-211 — Limpieza de Web Push bloqueada desde el 10-dic (23514)
 - Rama claude/push-limpieza-motivo, migración 211, PR en borrador. NO autorizado: merge, despliegue.
