@@ -2,6 +2,10 @@
 
 ## In Progress
 
+### DUET-N-001 — Una conexión de PostgreSQL cortada en uso ya no tumba el backend
+- Rama claude/duet-n001-cliente-pg-cortado, sin migración, PR en borrador. NO autorizado: merge, despliegue.
+- Debe entrar antes, o a la vez, que cualquier límite de tiempo de sesión en la base (DUET-B-016). B-016 no se corrige aquí.
+
 ### WEB-DEMO — Formulario público de demostración de etnaracare.com
 - Rama claude/web-demo-requests, migración 228, PR en borrador. Apagado por defecto (`PUBLIC_DEMO_REQUESTS`).
 - Pendiente: revisión, texto de privacidad (abogada), autorización de Rafa para fusionar, aplicar 228, encender la
