@@ -357,6 +357,12 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyContract158.ts
 
+      - name: PostgreSQL R07-RESTO contract signature code email (no transaction open while the provider answers, time limit, one retry with the same Idempotency-Key, one code and one email for simultaneous requests, failed code unusable)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyR07Resto.ts contracts
+
       - name: PostgreSQL 158 rollback (schema identical to 157, every row unchanged, re-apply, idempotent)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -887,6 +893,17 @@ jobs:
           # 210 (DUET-B-008/B-028/A-003/A-006): removing a role, a home or a person takes access away at once,
           # flags future shifts left without an active caregiver (alert, not counted as covered), and is audited. Self-seeding fictitious agency; as app_runtime.
           npx tsx scripts/verifyPrivilegeRevocation.ts
+          # 223 (DUET-B-001/B-002): a caregiver, family member or member without a role no longer reads or changes a colleague's
+          # credentials, documents and professional files, nor renames/suspends the agency. Self-seeding fictitious agencies; as app_runtime.
+          npx tsx scripts/verifyDuetB001B002.ts
+          # 224 (DUET-B-025): access invitations travel only by email (never in the response or the list), the list
+          # shows who created each access, every step is audited without address or token. In-memory provider (both modes).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB025.ts
+          npx tsx scripts/verifyDuetB025.ts
+          # 224 (DUET-B-012): reads of resident records and documents, clinical changes (previous and new value) and
+          # archives are audited; those rows are readable only by an agency administrator (both modes).
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB012.ts
+          npx tsx scripts/verifyDuetB012.ts
           # Etapa 0 (9-nov): Central never receives the agency administrator's activation link; list, resend with
           # token rotation, revoke, audit without secrets, limits. In-memory email provider (nothing is sent). Both modes.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyCentralAdminInvitations.ts
@@ -923,6 +940,10 @@ jobs:
           # cancelled shifts out of payroll. Both modes.
           DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetB007.ts
           npx tsx scripts/verifyDuetB007.ts
+          # 225 (auditoría Duet, frente 1: B-010, A-010, A-008): precisión inverosímil a revisión, separación de
+          # funciones en finanzas (tarifa y hoja propias), hojas tardías y periodos sin solaparse. Both modes.
+          DATABASE_URL="$MIGRATIONS_DATABASE_URL" npx tsx scripts/verifyDuetFrente1.ts
+          npx tsx scripts/verifyDuetFrente1.ts
 
       - name: PostgreSQL 190 Perfil Profesional PR 1 (switch and legal versions validated by the database, uniform answer, Turnstile and honeypot, request limits, sign-up without organization, membership or role, single-use token and races, one account per e-mail, access kept with the switch off, owner-only profile, limits under concurrency, marketing consent, isolation from agencies, homes and sensitive tables, later invitation joins the same profile)
         env:
@@ -1007,6 +1028,23 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 197
+
+      - name: PostgreSQL R07-RESTO caregiver emails (signup and wallet expiry - no transaction open while the provider answers, time limit, one retry with the same Idempotency-Key, no duplicate delivery across retries or two job instances, consistent state on failure)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyR07Resto.ts caregivers
+
+      - name: PostgreSQL 227 rollback (schema identical to the previous migration, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 227
+      - name: PostgreSQL 223 rollback (DUET-B-001/B-002; schema identical to before 223, every row unchanged, re-apply, idempotent)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 223
 
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:

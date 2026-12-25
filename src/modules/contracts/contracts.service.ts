@@ -13,7 +13,7 @@ import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
 import { sql, type Transaction } from "kysely";
 import type { Database } from "../../config/db.js";
 import { withPlatformContext, withTenantContext } from "../../context/tenantContext.js";
-import { loadEmailConfig, sendContractSignatureCodeEmail } from "../email/email.service.js";
+import { loadEmailConfig, idempotencyKeyFor, sendContractSignatureCodeEmail } from "../email/email.service.js";
 import { renderAcceptanceCertificatePdf, renderContractDocumentPdf } from "./contractsPdf.js";
 
 import { acceptanceStatement, officialPublishingEnabled, testSigningEnabled, type ContractSigner } from "./contracts.rules.js";
@@ -324,6 +324,9 @@ export async function orgRequestSignatureCode(userId: string, organizationId: st
   const prepared = await withTenantContext({ userId, organizationId }, async (trx) => {
     await requireOrgAdmin(trx);
     const v = await loadAcceptableVersion(trx, organizationId, versionId, contentSha256);
+    // R07-RESTO: two simultaneous requests (double click, client retry) for the same person and version are
+    // serialized here, so the 60 s rule sees the first one and only ONE code and ONE email are produced.
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`contract-signature-code:${userId}:${versionId}`}, 0))`.execute(trx);
     const recent = (await sql<{ n: number; last: string | null }>`SELECT count(*)::int AS n, max(created_at) AS last FROM contract_signature_challenges
       WHERE user_id = ${userId} AND document_version_id = ${versionId} AND created_at > now() - interval '1 hour'`.execute(trx)).rows[0];
     if (recent.last && Date.now() - new Date(recent.last).getTime() < RESEND_SECONDS * 1000) {
@@ -338,8 +341,11 @@ export async function orgRequestSignatureCode(userId: string, organizationId: st
       return { email: c.email as string, expiresAt: c.expires_at as string, title: v.title as string, versionLabel: v.version_label as string, organizationName: v.organization_name as string };
     } catch (err) { mapDbError(err); }
   });
-  // El correo se envía fuera de la transacción; el resultado se anota en el código.
-  const sent = await sendContractSignatureCodeEmail({ recipientEmail: prepared!.email, code, organizationName: prepared!.organizationName, documentTitle: prepared!.title, versionLabel: prepared!.versionLabel }, loadEmailConfig());
+  // El correo se envía fuera de la transacción (ninguna fila queda bloqueada mientras responde el proveedor); el
+  // resultado se anota en el código. R07-RESTO: tiempo límite, clave de idempotencia derivada del reto (nunca el código)
+  // y un único reintento seguro. Si no se confirma, el código queda «failed» y no sirve: estado coherente.
+  const sent = await sendContractSignatureCodeEmail({ recipientEmail: prepared!.email, code, organizationName: prepared!.organizationName, documentTitle: prepared!.title, versionLabel: prepared!.versionLabel },
+    loadEmailConfig(), idempotencyKeyFor("contract-code", `${challengeId}:${codeHash(challengeId, code)}`));
   await withTenantContext({ userId, organizationId }, (trx) =>
     sql`UPDATE contract_signature_challenges SET delivery_status = ${sent.status === "sent" ? "sent" : "failed"} WHERE id = ${challengeId}`.execute(trx));
   if (sent.status !== "sent") throw new ContractRuleError("CONTRACT_CODE_DELIVERY_FAILED", 503);

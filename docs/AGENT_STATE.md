@@ -1,5 +1,24 @@
 # ETNARA Agent State
 
+## 2026-12-19 — 223 · DUET-B-001 y DUET-B-002: hace falta el rol, no basta con ser miembro (rama claude/duet-b001-b002-rls, apilada sobre #346, PR borrador)
+
+- **Qué.** La migración 223 solo AÑADE políticas RESTRICTIVE (TO app_runtime), una guarda y un disparador. No altera ni borra ninguna política existente. Cada política se comprueba por md5, y también las 6 permisivas en las que se apoya.
+  - credentials: lectura para la persona titular, la gestión, la administración de establecimiento o la familia (lo que ya veía); escritura para titular o gestión.
+  - documents, document_versions y archivos PLATFORM_PROFESSIONAL: titular o gestión.
+  - documents.status distinto de 'presented': solo la gestión.
+  - organizations: escritura solo la plataforma.
+  - organization_settings: escritura la plataforma o ORGANIZATION_ADMIN.
+- **Pruebas.**
+  - `scripts/verifyDuetB001B002.ts`: 26/42 en #346 (81c178e), con los hallazgos reproducidos; 42/42 con 223.
+  - Script de los auditores 02 (B-T1, B-T2, B-T4, B-T5): antes 1 fila, después 0.
+  - Prueba estructural: `tests/duetB001B002RoleRequired.test.ts`.
+  - Reversión verificada en la CI local: `verifyMigrationRollback.ts 223`.
+  - Idempotente: aplicada dos veces. Independiente de 220 en ambos órdenes. Compatible con main + 210.
+- **Expectativas de verificadores actualizadas** (denegación más temprana: 0 filas por RLS en vez del error del disparador; la fila no cambia en ninguno de los dos casos):
+  - `verifyCredentialSelfApproval.ts` R2 (administración de establecimiento sobre la credencial de un compañero).
+  - `verifyOrganizationProducts197.ts` P1 (ORGANIZATION_ADMIN que escribe en organizations).
+- **Pendiente:** revisión de GPT y DUET. AUTH-RLS-006 (asignaciones) no lo cubre 223.
+
 ## 2026-12-21 — Formulario público de demostración del sitio (rama claude/web-demo-requests, PR en borrador)
 
 - Autorizado por Rafa (21-dic, 14:37 AST): abrir el PR. Sin merge, despliegue, migración en producción ni variables.
@@ -1631,3 +1650,31 @@ Verify actual deployment configuration before changing deployment behavior.
 - Backend TypeScript build passes; 11 tests pass.
 - Exact next step: publish the isolated PR and merge only with user approval,
   then deploy the paired V23 care-actions PR.
+
+## 19-dic-2026 · DUET-B-013 (documentos de residentes y establecimientos)
+
+Rama `claude/duet-b013-documentos`, PR en borrador (frontend: ETNARAMVP, rama del mismo nombre).
+
+- **Tipos.** Lista cerrada: PDF, JPEG y PNG. El tipo se comprueba por los bytes iniciales y debe coincidir con el declarado. Lo demás recibe 415 `UNSUPPORTED_DOCUMENT_TYPE`.
+- **Metadatos.** Viajan en la cabecera `X-Document-Metadata` (JSON en base64url, permitida en CORS). Durante la transición se sigue aceptando la query.
+- **Claves de los objetos.** Las nuevas son `<prefijo>/<id>/file`, sin nombre original. Las antiguas se siguen leyendo desde `storage_key`.
+- **Descargas.** Siempre `attachment`, con el nombre neutro `documento-<id8>.<ext>`. Si el tipo guardado está fuera de la lista, se sirve como octet-stream.
+- **Pruebas.** `tests/duetB013Documents.test.ts` (13 pruebas). Hoy la suite completa da 1153/1154. El fallo es `edgeSecurityHttp` H18 por tiempo de espera local, y también falla sobre `main` limpio.
+- **Pendiente.** Quitar la lectura de la query cuando el frontend con la cabecera esté publicado.
+## 19-dic-2026 · Auditoría Duet, frente 1 (B-010, A-010, A-008), apilado sobre B-007 (#371)
+
+- Rama `claude/duet-frente1-asistencia-hojas`, migración 225 con su reversión en `ops/`.
+- **B-010:** una precisión de ubicación inverosímil (< 3 m) o ausente deja la llegada «Llegué» NEAR y el ponche del hogar
+  para revisión. El método «PIN» ya se rechaza desde B-007.
+- **A-010:** tarifa propia y revisión de la propia hoja → 403. La base lo impone con disparadores.
+- **A-008:** periodos de pago sin solaparse (disparador con bloqueo por agencia). Las hojas tardías entran una vez
+  como ajuste en el siguiente cierre. La vista previa marca lo guardado y la diferencia.
+- **Pruebas:**
+  - `scripts/verifyDuetFrente1.ts`: 21/21 en ambos modos.
+  - `verifyDuetB007`: 30/30 en ambos modos.
+  - Finanzas, independiente, horas del hogar, autoridad y Gate 6 en verde.
+  - vitest en verde salvo `edgeSecurityHttp` (timeout por carga del laboratorio, falla igual en la base #371).
+  - Reversión comprobada en una base desechable.
+- **Recomendaciones de la ficha no implementadas:** rotación del PIN por persona o más frecuente (B-010); inmutabilidad
+  de `pay_periods` salvo función auditada (A-008).
+- **Siguiente paso:** revisión de GPT y DUET. Sin merge ni despliegue.

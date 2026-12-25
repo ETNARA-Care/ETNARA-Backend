@@ -129,7 +129,7 @@ async function main() {
     const cP = (await call("POST", `/organizations/${P}/care-recipients`, tP, { firstName: "Carmen", lastName: "Ficticia" })).body;
     const cPid = (cP.careRecipient ?? cP.recipient ?? cP).id as string;
     const fam = await call("POST", `/organizations/${P}/access-invitations`, tP, { type: "family", email: `m164-familia-${tag}@example.invalid`, careRecipientId: cPid, relationshipType: "hija" });
-    await call("POST", "/access-invitations/activate", "", { token: fam.body.token, password });
+    await call("POST", "/access-invitations/activate", "", { token: tokenFor(`m164-familia-${tag}@example.invalid`), password });
     const famUser = (await q<{ id: string }>(`SELECT id FROM users WHERE email=$1`, [`m164-familia-${tag}@example.invalid`])).rows[0].id;
     const sP = (await call("POST", `/organizations/${P}/shifts`, tP, { careRecipientId: cPid, scheduledStart: at(5), scheduledEnd: at(65) })).body.shift.id as string;
     const sa = await call("POST", `/organizations/${P}/me/shifts/${sP}/self-assign`, tP, {});
@@ -155,7 +155,7 @@ async function main() {
     const cg = await user("cuidadora-agencia");
     const mem = (await call("POST", `/organizations/${A}/workers`, tA, { displayName: "Ana Ficticia", internalRole: "CNA" })).body.membership.id as string;
     const inv = await call("POST", `/organizations/${A}/access-invitations`, tA, { type: "worker", email: `m164-cg2-${tag}@example.invalid`, workerMembershipId: mem });
-    const actCg = await call("POST", "/access-invitations/activate", "", { token: inv.body.token, password });
+    const actCg = await call("POST", "/access-invitations/activate", "", { token: tokenFor(`m164-cg2-${tag}@example.invalid`), password });
     void cg;
     const tCg = await login(`m164-cg2-${tag}@example.invalid`, A);
     // Elegibilidad de agencia (igual que verifyGate7Journey): requisito BLS sin revisión, credencial vigente y disponibilidad.
