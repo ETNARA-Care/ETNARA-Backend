@@ -479,6 +479,39 @@ async function main() {
       userFailed <= 5 && burst.filter((r) => r.status === 429).length >= 7 && locFailed <= 30 && [...burst, ...burst2].every((r) => r.status < 500),
       { userFailed, blocked: burst.filter((r) => r.status === 429).length, locFailed, statuses: [...new Set([...burst, ...burst2].map((r) => r.status))] });
   }
+  // K5. DUET-B-011 (221): una sola persona ya no bloquea todo el hogar. Sus intentos bloqueados no cuentan como fallos
+  // nuevos (ni para ella ni para el establecimiento); el límite por persona y el del establecimiento siguen activos.
+  {
+    const L4 = await loc(H, "Casa B-011");
+    await call("GET", `${AT(H)}/establishments/${L4}/codes`, adminH.token);
+    const PIN4 = (await call("POST", `${AT(H)}/establishments/${L4}/codes/print`, adminH.token, { weekStart: week })).body.print?.pin as string;
+    const pinBody = (who: { w: P; s: string }, pin: string, type = "in") => call("POST", `${AT(H)}/me/punch`, who.w.token, punchBody(who.s, type, { method: "pin", pin }));
+    const wrongPin = (i: number) => String(100000 + ((Number(PIN4) + 1 + i) % 899999)).padStart(6, "0");
+    const x = await fresh("w-b011-x", L4);
+    const xStatuses: number[] = [];
+    for (let i = 0; i < 30; i++) xStatuses.push((await pinBody(x, wrongPin(i))).status);
+    const xRight = await pinBody(x, PIN4);
+    const y = await fresh("w-b011-y", L4);
+    const yRight = await pinBody(y, PIN4);
+    const failed = async () => (await q(`SELECT count(*)::int n FROM attendance_code_attempts WHERE location_id=$1 AND outcome NOT IN ('current','transition','blocked')`, [L4])).rows[0].n;
+    const afterX = await failed();
+    const xBlockedRows = (await q(`SELECT count(*)::int n FROM attendance_code_attempts WHERE user_id=$1 AND outcome='blocked'`, [x.w.userId])).rows[0].n;
+    check("K5. DUET-B-011: tras 30 intentos fallidos de una persona, otra con el PIN correcto poncha (201); la primera sigue bloqueada (429), sus bloqueados se registran pero no suman fallos",
+      PIN4?.length === 6 && xStatuses.slice(0, 5).every((s) => s < 300) && xStatuses.slice(5).every((s) => s === 429)
+      && xRight.status === 429 && xRight.body.error === "ATTENDANCE_TOO_MANY_ATTEMPTS"
+      && yRight.status === 201 && yRight.body.punch?.code.status === "current" && afterX === 5 && xBlockedRows === 26,
+      { first5: xStatuses.slice(0, 5), rest: [...new Set(xStatuses.slice(5))], xRight: [xRight.status, xRight.body.error], yRight: [yRight.status, yRight.body.punch?.code.status], afterX, xBlockedRows });
+    // Límite del establecimiento: 5 personas más con 5 fallos cada una (30 en total) → el establecimiento se bloquea para
+    // una persona nueva aunque traiga el PIN correcto.
+    const others: { w: P; s: string }[] = [];
+    for (let k = 0; k < 5; k++) others.push(await fresh(`w-b011-o${k}`, L4));
+    for (const o of others) for (let i = 0; i < 5; i++) await pinBody(o, wrongPin(100 + i));
+    const z = await fresh("w-b011-z", L4);
+    const zRight = await pinBody(z, PIN4);
+    const afterAll = await failed();
+    check("K6. DUET-B-011: el límite del establecimiento sigue: 30 fallos de 6 personas distintas bloquean (429) a una persona nueva con el PIN correcto",
+      afterAll === 30 && zRight.status === 429 && zRight.body.error === "ATTENDANCE_TOO_MANY_ATTEMPTS", { afterAll, zRight: [zRight.status, zRight.body.error] });
+  }
   // R3. Revocación con ponches simultáneos: todo ponche posterior a la revocación lleva el código «revocado»; nunca un 500.
   {
     const people: { w: P; s: string }[] = [];
