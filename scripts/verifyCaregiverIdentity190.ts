@@ -465,7 +465,9 @@ async function main() {
   // ---------------------------------------------------------------------------------- 14. Invitación posterior (159)
   const w = await call("POST", `/organizations/${agency}/workers`, tAgencyAdmin, { displayName: "Ana (ficha de la agencia)", internalRole: "CNA" });
   const inv = await call("POST", `/organizations/${agency}/access-invitations`, tAgencyAdmin, { type: "worker", email: ana, workerMembershipId: w.body.membership?.id });
-  const acc = await call("POST", "/access-invitations/accept", await login(ana), { token: inv.body.token });
+  // DUET-B-025: the token travels only by email to the invited address (captured here), never in the response.
+  const invMail = [...mails].reverse().find((m) => m.to === ana.toLowerCase() && m.subject.startsWith("Invitación a"));
+  const acc = await call("POST", "/access-invitations/accept", await login(ana), { token: /token=([a-f0-9]{64})/i.exec(invMail?.html ?? "")?.[1] ?? "" });
   const anaWorkers = (await q<{ id: string }>(`SELECT id FROM workers WHERE user_id=$1`, [anaUser.id])).rows;
   const linked = (await q<{ worker_id: string }>(`SELECT worker_id FROM organization_worker_memberships WHERE id=$1`, [w.body.membership?.id])).rows[0];
   const anaUsers = Number((await q(`SELECT count(*) c FROM users WHERE lower(email)=$1`, [ana])).rows[0].c);

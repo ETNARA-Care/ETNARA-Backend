@@ -88,7 +88,8 @@ router.post(
     if (!organizationId.success || !body.success) return void res.status(400).json({ error: "INVALID_PAYLOAD" });
     try {
       const result = await createAccessInvitation(req.auth!.userId, organizationId.data, body.data);
-      res.status(201).json({ invitation: result.invitation, token: result.rawToken });
+      // DUET-B-025: never the token; it only travels by email to the invited address.
+      res.status(201).json({ invitation: result.invitation, delivery: result.delivery });
     } catch (error) {
       handleError(error, res);
     }
@@ -158,7 +159,7 @@ router.post(
     if (!organizationId.success || !invitationId.success) return void res.status(400).json({ error: "INVALID_ID" });
     try {
       const result = await renewAccessInvitation(req.auth!.userId, organizationId.data, invitationId.data);
-      res.status(200).json({ invitation: result.invitation, token: result.rawToken });
+      res.status(200).json({ invitation: result.invitation, delivery: result.delivery });
     } catch (error) {
       handleError(error, res);
     }
