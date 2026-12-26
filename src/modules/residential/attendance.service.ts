@@ -304,6 +304,8 @@ export function punch(userId: string, organizationId: string, input: z.infer<typ
     const shift = await myShift(trx, input.shiftId);
     if (!shift || shift.shift_status === "cancelled") throw new AttendanceError("ATTENDANCE_NOT_AUTHORIZED", 403);
 
+    // 221 (DUET-B-011): app_attendance_failed_attempts no cuenta los intentos 'blocked'. Una persona bloqueada aporta como
+    // mucho 5 fallos al establecimiento y no puede bloquear al resto del hogar; el límite de 30 sigue para muchas personas.
     // 27-nov (auditoría GPT, C): los intentos de un establecimiento se cuentan y registran de uno en uno (bloqueo hasta el
     // final de la transacción). Antes, varios intentos incorrectos simultáneos leían el mismo recuento y rebasaban el
     // límite (comprobado: 12 de 12 a la vez para una persona). Se toma ANTES del bloqueo por persona y turno (orden fijo).
