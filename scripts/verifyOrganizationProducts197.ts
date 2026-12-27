@@ -121,8 +121,12 @@ async function main() {
   check("D3. Inicios de sesión de prueba", [tA, tSupA, tWrkA, tFamA, tB, tC, tCentral].every(Boolean));
 
   // --- Quién puede cambiar productos ------------------------------------------------------------------------------
+  // 223 (DUET-B-002): la administración de la agencia ya no puede escribir en organizations (RLS: 0 filas); antes llegaba
+  // al disparador de 197. Cualquiera de las dos respuestas deja la fila sin cambiar.
+  const p1Admin = await asUser(adminA.id, `UPDATE organizations SET care_enabled = false, network_enabled = true WHERE id = $1`, [A], A)
+    .then((r) => `rows=${r.rowCount}`, (e: Error) => e.message);
   check("P1. app_runtime no puede cambiar las columnas de producto con un UPDATE directo, ni siendo Central",
-    (await err(() => asUser(adminA.id, `UPDATE organizations SET care_enabled = false, network_enabled = true WHERE id = $1`, [A], A))).includes("ORGANIZATION_PRODUCT_CHANGE_FORBIDDEN")
+    (p1Admin.includes("ORGANIZATION_PRODUCT_CHANGE_FORBIDDEN") || p1Admin === "rows=0")
       && (await err(() => asUser(central.id, `UPDATE organizations SET network_enabled = true WHERE id = $1`, [A], "", true))).includes("ORGANIZATION_PRODUCT_CHANGE_FORBIDDEN"));
   check("P2. app_runtime no crea una organización sin Care ni con Network",
     (await err(() => asUser(central.id, `INSERT INTO organizations (name,organization_type,status,care_enabled,network_enabled) VALUES ('X ${tag}','HOME_CARE_AGENCY','active',false,true)`, [], "", true))).includes("ORGANIZATION_PRODUCT_CHANGE_FORBIDDEN"));
