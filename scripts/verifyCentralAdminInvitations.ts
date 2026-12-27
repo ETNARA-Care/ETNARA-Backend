@@ -60,7 +60,9 @@ async function main() {
   const noSecret = (text: string) => !HEX64.test(text) && !/activationToken|"token"|token_hash/i.test(text);
   const inspect = (token: string) => call("GET", `/platform/admin-invitations/inspect?token=${token}`);
   const audit = (id: string) => q<{ action: string; new_value: Json; organization_id: string | null; target_organization_id: string | null }>(
-    `SELECT action, new_value, organization_id, target_organization_id FROM audit_log WHERE entity_type='access_invitation' AND entity_id=$1 ORDER BY occurred_at, action`, [id]);
+    `SELECT action, new_value, organization_id, target_organization_id FROM audit_log WHERE entity_type='access_invitation' AND entity_id=$1 AND action LIKE 'ORG_ADMIN_INVITATION_%' ORDER BY occurred_at, action`, [id]);
+  // 224 (DUET-B-025) also writes its own ACCESS_INVITATION_* rows for every invitation; the checks below are about
+  // Central's ORG_ADMIN_INVITATION_* rows, so they read only those. The 224 rows are checked in T07b.
 
   try {
     resetCentralResendLimit();
@@ -108,10 +110,13 @@ async function main() {
     // access_invitations for the address), what happened and the delivery outcome.
     const full = (await q<Json>(`SELECT al.id, al.actor_user_id, al.occurred_at, al.target_organization_id, al.entity_type, al.entity_id, al.action, al.new_value,
         ai.email, ai.organization_id AS inv_org FROM audit_log al JOIN access_invitations ai ON ai.id = al.entity_id
-       WHERE al.entity_type='access_invitation' AND al.entity_id=$1`, [id1])).rows[0];
+       WHERE al.entity_type='access_invitation' AND al.entity_id=$1 AND al.action LIKE 'ORG_ADMIN_INVITATION_%'`, [id1])).rows[0];
     check("T08 la auditoría identifica actor, fecha, agencia, invitación y resultado (investigable uniéndola a la invitación)",
       !!full?.id && full.actor_user_id === platUser && full.occurred_at instanceof Date && full.target_organization_id === org && full.entity_id === id1
       && full.inv_org === org && full.email === e1 && full.new_value?.emailDelivery === "failed" && full.new_value?.error === "EMAIL_NOT_CONFIGURED" && typeof full.new_value?.expiresAt === "string", JSON.stringify(full));
+    const a224 = (await q<Json>(`SELECT action, new_value FROM audit_log WHERE entity_type='access_invitation' AND entity_id=$1 AND action = 'ACCESS_INVITATION_CREATED'`, [id1])).rows;
+    check("T07b 224 también registra la creación (ACCESS_INVITATION_CREATED) sin correo ni secretos",
+      a224.length === 1 && !JSON.stringify(a224[0]).includes(e1) && noSecret(JSON.stringify(a224[0].new_value)), JSON.stringify(a224));
     check("T07 auditoría ORG_ADMIN_INVITATION_CREATED sin correo ni secretos", a1.length === 1 && a1[0].action === "ORG_ADMIN_INVITATION_CREATED" && a1[0].target_organization_id === org && a1[0].organization_id === org
       && !JSON.stringify(a1[0]).includes(e1) && noSecret(JSON.stringify(a1[0].new_value)), JSON.stringify(a1));
 

@@ -1,5 +1,14 @@
 # ETNARA Agent State
 
+## 2026-12-26 — DUET B-025/B-012 · corrección previa a integración de #377 (rama gpt-duet-377-224-r07-20261226)
+- Autorización: exclusivamente ramas de revisión, sin fusionar PR, desplegar, enviar correos reales, ejecutar SQL en producción, cambiar interruptores ni tocar Network/Connect.
+- Base de la rama corregida: main `16c936b4d3f46cc1764cff46e4cdd37f8587505e`. Cabeza original #377 conservada: `125282286c4d16cf1b71fd8b921707583787d9f8`.
+- Se preservó 223 en CI y B-013 en documentos al resolver los conflictos con main. Se mantuvo el contrato de invitaciones `delivery: sent | failed` con el frontend #361.
+- Rollback 224 se niega con SQLSTATE 55000 si existen registros de auditoría clínica; serializa tablas/insertos y usa row_security=off para fallar cerrado, sin borrar registros. Con registros, usar corrección hacia adelante.
+- El remitente usa postResendEmailConfirmed + idempotencyKeyFor; máximo dos intentos con la misma clave y cuerpo dentro de un presupuesto de transporte de 10 s. Pruebas nuevas de rechazo, resultado ambiguo y rollback con datos.
+- Validación local limitada: 6 comprobaciones de correo en memoria, 3 controles estáticos (rollback, CI y B-013), parseo de los TS editados y prueba específica frontend 3/3. Sin PostgreSQL ni dependencias completas en esta sesión; no se certifican typecheck, build, suite de CI ni regresión RLS real.
+- Siguiente: abrir/actualizar PR borrador solo con autorización, regenerar CI sobre esta base, ejecutar rollback en laboratorio desechable (sin registros y con registros), verificación independiente Duet y plan coordinado de backend/frontend. Ninguna integración o despliegue autorizado.
+
 ## 2026-12-19 — 223 · DUET-B-001 y DUET-B-002: hace falta el rol, no basta con ser miembro (rama claude/duet-b001-b002-rls, apilada sobre #346, PR borrador)
 
 - **Qué.** La migración 223 solo AÑADE políticas RESTRICTIVE (TO app_runtime), una guarda y un disparador. No altera ni borra ninguna política existente. Cada política se comprueba por md5, y también las 6 permisivas en las que se apoya.

@@ -1,5 +1,11 @@
 # ETNARA Backlog
 
+## DUET #377 / 224 — corrección en revisión (26-dic-2026)
+- [ ] Validar la rama `gpt-duet-377-224-r07-20261226` en CI/laboratorio aislado, incluidos rechazo de rollback con trazas clínicas (RLS conservada), reversión limpia sin trazas, upgrade desde el main actual con 223/227/228, roles y aislamiento entre organizaciones.
+- [ ] Verificar B-025: enlace solo al correo invitado, respuesta sin token, 2 intentos máximos con la misma clave/cuerpo, rechazo definitivo no reintenta.
+- [ ] Revisión independiente GPT/Duet de los SHA resultantes, reserva de migración 224 y despliegue coordinado con frontend #361, solo bajo autorización posterior.
+- [ ] Pendiente fuera de alcance: invitaciones de equipo que devuelven token (REV-006 2a) y validación funcional/capacidad en producción.
+
 ## In Progress
 
 ### DUET-B001-B002-223 — Rol vigente exigido en la base de datos (auditoría Duet: B-001, B-002)

@@ -330,3 +330,54 @@ export async function sendMfaAccountEmail(recipientEmail: string, mail: MfaAccou
   const { subject, html } = renderMfaAccountEmail(mail, config.senderName);
   return postResendEmail({ from: `${config.senderName} <${config.senderEmail}>`, to: recipientEmail, subject, html }, config, { idempotencyKey });
 }
+
+// ------------------------------------------------------------------------------------------------------------------
+// DUET-B-025: family and caregiver access invitations travel ONLY to the invited address. The manager who invites
+// never receives the token, so activating the account requires control of that mailbox.
+// Sent after the transaction commits, using the shared R-07 transport and a token-derived idempotency key.
+// An ambiguous response gets one retry with the identical key/body; both attempts share the transport budget.
+// ------------------------------------------------------------------------------------------------------------------
+export const ACCESS_INVITATION_EMAIL_TIMEOUT_MS = 10_000;
+
+export interface AccessInvitationEmail {
+  recipientEmail: string;
+  organizationName: string;
+  invitationType: "worker" | "family";
+  activationToken: string;
+}
+
+export function accessInvitationActivationLink(token: string, config: EmailConfig): string {
+  return `${config.activationBaseUrl.replace(/\/+$/, "")}/activate#token=${encodeURIComponent(token)}`;
+}
+
+export async function sendAccessInvitationEmail(
+  payload: AccessInvitationEmail,
+  config: EmailConfig,
+  timeoutMs = ACCESS_INVITATION_EMAIL_TIMEOUT_MS
+): Promise<EmailDeliveryResult> {
+  const link = accessInvitationActivationLink(payload.activationToken, config);
+  const what = payload.invitationType === "family" ? "acceder como familiar" : "acceder como cuidador o cuidadora";
+  const html = `
+<html>
+  <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.5; color: #333;">
+    <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+      <h1>${escapeHtml(config.senderName)}</h1>
+      <p>Hola,</p>
+      <p>${escapeHtml(payload.organizationName)} te invita a ${what} en ${escapeHtml(config.senderName)}.</p>
+      <p>Para activar tu cuenta, abre este enlace y elige tu contraseña. Caduca en 7 días y solo sirve una vez.</p>
+      <p><a href="${escapeHtml(link)}" style="display: inline-block; padding: 10px 20px; background-color: #007bff; color: white; text-decoration: none; border-radius: 4px;">Activar mi cuenta</a></p>
+      <p>Si el botón no funciona, copia este enlace en tu navegador:</p>
+      <p><code>${escapeHtml(link)}</code></p>
+      <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;" />
+      <p style="font-size: 12px; color: #999;">Si no esperabas esta invitación, ignora este correo: nadie podrá activar la cuenta sin este enlace.</p>
+    </div>
+  </body>
+</html>`.trim();
+  const idempotencyKey = idempotencyKeyFor("access-invitation", payload.activationToken);
+  return postResendEmailConfirmed({
+    from: `${config.senderName} <${config.senderEmail}>`,
+    to: payload.recipientEmail,
+    subject: `Invitación a ${config.senderName}`,
+    html,
+  }, config, idempotencyKey, { timeoutMs: Math.max(1, Math.floor(timeoutMs / 2)) });
+}

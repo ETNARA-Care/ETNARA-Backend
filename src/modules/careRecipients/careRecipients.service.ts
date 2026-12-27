@@ -1,4 +1,5 @@
 import { sql, type RawBuilder } from "kysely";
+import { auditClinicalRead } from "../audit/clinicalReadAudit.js";
 import { z } from "zod";
 import { withTenantContext } from "../../context/tenantContext.js";
 import { InvalidTenantContextError } from "../../context/errors.js";
@@ -111,6 +112,10 @@ export async function listCareRecipients(userId: string, organizationId: string)
         AND ${recipientVisibleSql(sql`care_recipients.id`)}
       ORDER BY last_name, first_name
     `.execute(trx);
+    // DUET-B-012: the list carries clinical fields (allergies, routines): one audit row per read, with the count.
+    if (result.rows.length > 0) {
+      await auditClinicalRead(trx, { actorUserId: userId, organizationId, action: "CARE_RECIPIENT_LIST_VIEWED", entityType: "care_recipient", entityId: null, detail: { count: result.rows.length } });
+    }
     return result.rows;
   });
 }
@@ -127,6 +132,8 @@ export async function getCareRecipient(userId: string, organizationId: string, r
       LIMIT 1
     `.execute(trx);
     if (!result.rows[0]) throw new RecipientNotFoundError();
+    // DUET-B-012: reading a resident's record is audited (who and which record).
+    await auditClinicalRead(trx, { actorUserId: userId, organizationId, action: "CARE_RECIPIENT_RECORD_VIEWED", entityType: "care_recipient", entityId: recipientId });
     return result.rows[0];
   });
 }
