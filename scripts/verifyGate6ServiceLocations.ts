@@ -7,7 +7,7 @@
  * Disposable databases only:
  *   ETNARA_DISPOSABLE_DB=true MIGRATIONS_DATABASE_URL=postgres://<superuser>@<local>/<db>
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import pg from "pg";
 
@@ -329,7 +329,10 @@ async function main() {
     // Product path: secure access invitation (SECURITY DEFINER activation) still links the relative.
     const accInv = await call("POST", `/organizations/${orgA}/access-invitations`, A.admin.token,
       { type: "family", email: A.invitee.email, careRecipientId: rA2, relationshipType: "nieta" });
-    const accepted = await call("POST", "/access-invitations/accept", A.invitee.token, { token: accInv.body.token });
+    // DUET-B-025: the token only travels by email (none in this test): a known token is set in the disposable database.
+    const knownToken = randomBytes(32).toString("hex");
+    await q(`UPDATE access_invitations SET token_hash=$1 WHERE id=$2`, [createHash("sha256").update(knownToken).digest("hex"), accInv.body.invitation?.id]);
+    const accepted = await call("POST", "/access-invitations/accept", A.invitee.token, { token: knownToken });
     const newRow = (await q<Json>(`SELECT * FROM family_relationships WHERE user_id=$1 AND care_recipient_id=$2`, [A.invitee.userId, rA2])).rows[0];
     check("FP6 an invited relative still activates access through the secure invitation (default permissions)",
       accInv.status === 201 && accepted.status === 200 && newRow?.status === "active" && newRow?.can_participate_in_verification === false,
