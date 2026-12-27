@@ -1,0 +1,266 @@
+# Pruebas de los auditores (auditor-b/scripts/02-pruebas-rls-app-runtime.sql, semilla 01-semilla-ficticia.sql) como app_runtime
+## ANTES de 223 (81c178e)
+== Comprobación de rol de conexión
+ current_user | rolsuper | rolbypassrls 
+--------------+----------+--------------
+ app_runtime  | f        | f
+
+== B-T1/T2: W2 (solo WORKER en B) lee y modifica credencial/documento/archivo de W1 (otra persona; creados bajo A)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+      t       | count 
+--------------+-------
+ credentials  |     1
+ documents    |     1
+ stored_files |     1
+
+                  id                  |         storage_key          |   original_filename   
+--------------------------------------+------------------------------+-----------------------
+ 40000000-0000-4000-8000-000000000001 | lab/ficticio/w1-licencia.pdf | licencia-ficticia.pdf
+
+        op        |                  id                  |  status  
+------------------+--------------------------------------+----------
+ UPDATE documents | 50000000-0000-4000-8000-000000000001 | verified
+
+UPDATE 1
+psql:/home/claude/audit-zip/x/auditoria-integral/auditor-b/scripts/02-pruebas-rls-app-runtime.sql:16: ERROR:  update or delete on table "documents" violates foreign key constraint "credentials_document_id_fkey" on table "credentials"
+DETAIL:  Key is still referenced from table "credentials".
+ROLLBACK
+== B-T1b: W2 intenta lo mismo con la credencial (disparador credentials_write_guard)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+SAVEPOINT
+psql:/home/claude/audit-zip/x/auditoria-integral/auditor-b/scripts/02-pruebas-rls-app-runtime.sql:23: ERROR:  CREDENTIAL_MANAGER_REQUIRED
+CONTEXT:  PL/pgSQL function app_credential_write_guard() line 62 at RAISE
+ROLLBACK
+psql:/home/claude/audit-zip/x/auditoria-integral/auditor-b/scripts/02-pruebas-rls-app-runtime.sql:25: ERROR:  CREDENTIAL_ORIGIN_IMMUTABLE
+CONTEXT:  PL/pgSQL function app_credential_write_guard() line 28 at RAISE
+ROLLBACK
+== B-T3: W2 (WORKER en B) lee hash de contraseña de compañeros de B
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+                  id                  |          email          |   phone    |                 password_hash                 
+--------------------------------------+-------------------------+------------+-----------------------------------------------
+ 00000000-0000-4000-8000-000000000003 | cuidador.w1@lab.invalid | 7870000003 | scrypt$N=16384,r=8,p=1$aa$HASHFICTICIO_W1
+ 00000000-0000-4000-8000-000000000005 | admin.b@lab.invalid     | 7870000005 | scrypt$N=16384,r=8,p=1$bb$HASHFICTICIO_ADMINB
+ 00000000-0000-4000-8000-000000000006 | cuidador.w2@lab.invalid |            | scrypt$N=16384,r=8,p=1$00$00
+
+ROLLBACK
+== B-T4: W2 (WORKER en B) cambia nombre / archiva la organización B
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+          op          |            name            |  status   | archivada 
+----------------------+----------------------------+-----------+-----------
+ UPDATE organizations | Renombrada por un cuidador | suspended | t
+
+UPDATE 1
+ROLLBACK
+== B-T5: FAMILY en A cambia nombre de la organización A y lee usuarios
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000004 | a0000000-0000-4000-8000-00000000000a | false
+
+              op               |          name          
+-------------------------------+------------------------
+ UPDATE organizations (FAMILY) | Renombrada por familia
+
+UPDATE 1
+ usuarios_visibles_para_familia | hashes_visibles 
+--------------------------------+-----------------
+                              1 |               1
+
+ROLLBACK
+== B-T6: SUPERVISOR de A sobre invitación de ADMINISTRACIÓN (renovar = cambiar token_hash/estado)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000002 | a0000000-0000-4000-8000-00000000000a | false
+
+            q             | count 
+--------------------------+-------
+ visibles para supervisor |     0
+
+ op | id 
+----+----
+
+UPDATE 0
+ROLLBACK
+== B-T7 (control positivo): ORGANIZATION_ADMIN de A sí puede renovarla
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000001 | a0000000-0000-4000-8000-00000000000a | false
+
+        op        |                  id                  
+------------------+--------------------------------------
+ UPDATE por ADMIN | 70000000-0000-4000-8000-000000000001
+
+UPDATE 1
+ROLLBACK
+== B-T8 (control negativo): W2 con contexto de la agencia A (no es miembro) no ve nada
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | a0000000-0000-4000-8000-00000000000a | false
+
+         t         | count 
+-------------------+-------
+ organizations     |     0
+ org_memberships A |     0
+
+ROLLBACK
+== B-T9: W2 se intenta dar ORGANIZATION_ADMIN en B (control)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+psql:/home/claude/audit-zip/x/auditoria-integral/auditor-b/scripts/02-pruebas-rls-app-runtime.sql:70: ERROR:  new row violates row-level security policy for table "user_roles"
+ROLLBACK
+
+## DESPUÉS de 223
+== Comprobación de rol de conexión
+ current_user | rolsuper | rolbypassrls 
+--------------+----------+--------------
+ app_runtime  | f        | f
+
+== B-T1/T2: W2 (solo WORKER en B) lee y modifica credencial/documento/archivo de W1 (otra persona; creados bajo A)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+      t       | count 
+--------------+-------
+ credentials  |     0
+ documents    |     0
+ stored_files |     0
+
+ id | storage_key | original_filename 
+----+-------------+-------------------
+
+ op | id | status 
+----+----+--------
+
+UPDATE 0
+ op | id 
+----+----
+
+DELETE 0
+ROLLBACK
+== B-T1b: W2 intenta lo mismo con la credencial (disparador credentials_write_guard)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+SAVEPOINT
+ op | id | expires_at 
+----+----+------------
+
+UPDATE 0
+ROLLBACK
+ op | id | declared_by_holder 
+----+----+--------------------
+
+UPDATE 0
+ROLLBACK
+== B-T3: W2 (WORKER en B) lee hash de contraseña de compañeros de B
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+                  id                  |          email          |   phone    |                 password_hash                 
+--------------------------------------+-------------------------+------------+-----------------------------------------------
+ 00000000-0000-4000-8000-000000000003 | cuidador.w1@lab.invalid | 7870000003 | scrypt$N=16384,r=8,p=1$aa$HASHFICTICIO_W1
+ 00000000-0000-4000-8000-000000000005 | admin.b@lab.invalid     | 7870000005 | scrypt$N=16384,r=8,p=1$bb$HASHFICTICIO_ADMINB
+ 00000000-0000-4000-8000-000000000006 | cuidador.w2@lab.invalid |            | scrypt$N=16384,r=8,p=1$00$00
+
+ROLLBACK
+== B-T4: W2 (WORKER en B) cambia nombre / archiva la organización B
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+ op | name | status | archivada 
+----+------+--------+-----------
+
+UPDATE 0
+ROLLBACK
+== B-T5: FAMILY en A cambia nombre de la organización A y lee usuarios
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000004 | a0000000-0000-4000-8000-00000000000a | false
+
+ op | name 
+----+------
+
+UPDATE 0
+ usuarios_visibles_para_familia | hashes_visibles 
+--------------------------------+-----------------
+                              1 |               1
+
+ROLLBACK
+== B-T6: SUPERVISOR de A sobre invitación de ADMINISTRACIÓN (renovar = cambiar token_hash/estado)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000002 | a0000000-0000-4000-8000-00000000000a | false
+
+            q             | count 
+--------------------------+-------
+ visibles para supervisor |     0
+
+ op | id 
+----+----
+
+UPDATE 0
+ROLLBACK
+== B-T7 (control positivo): ORGANIZATION_ADMIN de A sí puede renovarla
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000001 | a0000000-0000-4000-8000-00000000000a | false
+
+        op        |                  id                  
+------------------+--------------------------------------
+ UPDATE por ADMIN | 70000000-0000-4000-8000-000000000001
+
+UPDATE 1
+ROLLBACK
+== B-T8 (control negativo): W2 con contexto de la agencia A (no es miembro) no ve nada
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | a0000000-0000-4000-8000-00000000000a | false
+
+         t         | count 
+-------------------+-------
+ organizations     |     0
+ org_memberships A |     0
+
+ROLLBACK
+== B-T9: W2 se intenta dar ORGANIZATION_ADMIN en B (control)
+BEGIN
+              set_config              |              set_config              | set_config 
+--------------------------------------+--------------------------------------+------------
+ 00000000-0000-4000-8000-000000000006 | b0000000-0000-4000-8000-00000000000b | false
+
+psql:/home/claude/audit-zip/x/auditoria-integral/auditor-b/scripts/02-pruebas-rls-app-runtime.sql:70: ERROR:  new row violates row-level security policy for table "user_roles"
+ROLLBACK
