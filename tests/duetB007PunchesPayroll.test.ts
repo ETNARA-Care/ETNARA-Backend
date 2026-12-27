@@ -121,7 +121,8 @@ describe("migration 200: the timesheet only counts time inside the shift", () =>
 describe("review, finance and payroll", () => {
   it("approving more than the recorded minutes needs a note, another approver and never beyond the real visit", () => {
     expect(timesheets).toContain('throw new RangeError("APPROVED_EXCEEDS_RECORDED");');
-    expect(timesheets).toContain('if (current.worker_user_id === userId) throw new RangeError("EXTRA_MINUTES_NEED_ANOTHER_APPROVER");');
+    // DUET-A-010 (frente 1) widened «another approver» from extra minutes to every review of one's own sheet.
+    expect(timesheets).toContain('if (current.worker_user_id === userId) throw new SelfFinanceActionForbiddenError("TIMESHEET_SELF_REVIEW_FORBIDDEN");');
     expect(timesheets).toContain('throw new RangeError("ADJUSTMENT_NOTE_REQUIRED");');
   });
 
@@ -139,7 +140,8 @@ describe("review, finance and payroll", () => {
     expect(payPeriods).toContain('import { billCapped, isResidentialOrganization, TimesheetForbiddenError } from "./timesheets.service.js";');
     expect(payPeriods).not.toContain("const billCapped");
     expect(payPeriods).toContain('${billCapped("t")} bill_amount_cents');
-    expect(payPeriods).toContain('CASE WHEN ${residential} THEN 0 ELSE ${billCapped("timesheets")} END');
+    // Frente 1 (A-008) aliased the close's timesheets as «t»; the same cap applies to both lines it inserts.
+    expect(payPeriods.match(/CASE WHEN \$\{residential\} THEN 0 ELSE \$\{billCapped\("t"\)\} END/g)?.length).toBe(2);
   });
 
   it("the timesheet list shows and sums the same capped billed amount as payroll (one ceiling everywhere)", () => {
@@ -152,7 +154,8 @@ describe("review, finance and payroll", () => {
     expect(payPeriods).toContain("ns.status='cancelled'");
     expect(payPeriods).toContain("nc.rectified_at IS NULL");
     expect(payPeriods).toContain('shiftNotServed:rows.filter((x:any)=>x.status==="approved"&&x.not_served).length');
-    expect(payPeriods).toContain("AND status='approved' AND NOT ${notServed(\"timesheets\")}");
+    expect(payPeriods).toContain("AND t.status='approved' AND NOT ${notServed(\"t\")}");
+    expect(payPeriods).toContain("${sql.raw(t)}.status='approved' AND NOT ${notServed(t)}"); // late sheets too (A-008)
     expect(payPeriods).toContain("excluded_not_served:excludedNotServed");
   });
 

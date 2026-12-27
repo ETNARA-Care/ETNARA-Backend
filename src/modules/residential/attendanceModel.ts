@@ -21,6 +21,8 @@ export const LATE_RECEIPT_MS = 72 * 3_600_000;
 export const EARLY_WINDOW_MS = 60 * 60_000;          // entrada hasta 60 min antes del turno
 export const LATE_WINDOW_MS = 4 * 3_600_000;         // hasta 4 h después del fin del turno
 export const LONG_SESSION_MS = 16 * 3_600_000;
+/** DUET-B-010: lowest precision (m) a real phone reading is believed to have; below it the reading goes to review. */
+export const MIN_PLAUSIBLE_ACCURACY_M = 3;
 
 /** Distancia en metros entre dos puntos (haversine). */
 export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
@@ -45,7 +47,9 @@ export function geofenceStatus(input: {
   if (!input.center) return { status: "unavailable", distanceM: null, accuracyM: null, flags: ["no_geofence_center"] };
   const accuracyM = Math.min(100_000, Math.max(0, Math.round(input.reading.accuracy)));
   const distanceM = Math.min(100_000, Math.round(distanceMeters(input.reading, input.center) / 10) * 10);
-  if (accuracyM > input.radiusM) return { status: "low_accuracy", distanceM, accuracyM, flags: [] };
+  // DUET-B-010: a precision no phone GPS gives (under 3 m, e.g. 0) is not believable; like a precision wider than the
+  // perimeter, it can never make the punch «validated» and leaves it for review.
+  if (accuracyM > input.radiusM || input.reading.accuracy < MIN_PLAUSIBLE_ACCURACY_M) return { status: "low_accuracy", distanceM, accuracyM, flags: [] };
   return { status: distanceM <= input.radiusM ? "inside" : "outside", distanceM, accuracyM, flags: [] };
 }
 
