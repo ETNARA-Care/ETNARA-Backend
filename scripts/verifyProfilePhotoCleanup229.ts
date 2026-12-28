@@ -216,7 +216,7 @@ async function main() {
       if (mode === "hold") { pgf.holding = true; await new Promise((r) => setTimeout(r, pgf.holdMs)); pgf.holding = false; srvSock.write(msgs); return; }
       srvSock.write(msgs);
     };
-    cli.on("data", (d) => {
+    cli.on("data", (d: Buffer) => { // corrección R5 (solo tipos): el socket entrega Buffer
       buf = Buffer.concat([buf, d]);
       const out: Buffer[] = [];
       for (;;) {
@@ -335,9 +335,10 @@ async function main() {
   // HALLAZGO (fuera de la foto): si se corta la conexión de un cliente PRESTADO por el pool (transacción en curso), node-pg
   // emite 'error' y nadie lo escucha (pg-pool solo escucha a los inactivos): el proceso del backend termina. Para poder
   // seguir probando, la prueba añade un oyente a cada cliente (equivale a la corrección opcional de src/config/db.ts).
-  const silence = (c: { on: (e: string, f: () => void) => void }) => c.on("error", () => undefined);
+  // Corrección R5 (solo tipos): el oyente acepta un PoolClient (su .on("error") recibe el error, que aquí se ignora).
+  const silence = (c: { on(e: "error", f: (err: Error) => void): unknown }) => { c.on("error", () => undefined); };
   if (process.env.LAB_NO_CLIENT_LISTENER !== "1") pool.on("connect", silence);
-  if (process.env.LAB_NO_CLIENT_LISTENER !== "1") for (const c of ((pool as unknown as { _clients?: Array<{ on: (e: string, f: () => void) => void }> })._clients ?? [])) silence(c);
+  if (process.env.LAB_NO_CLIENT_LISTENER !== "1") for (const c of ((pool as unknown as { _clients?: Array<{ on(e: "error", f: (err: Error) => void): unknown }> })._clients ?? [])) silence(c);
   const tres: Array<{ id: string; title: string; status: "PASS" | "FAIL" | "N/A"; detail: string }> = [];
   const T = (id: string, title: string, pass: boolean, detail: unknown = "", applies = true) =>
     tres.push({ id, title, status: applies ? (pass ? "PASS" : "FAIL") : "N/A", detail: typeof detail === "string" ? detail : JSON.stringify(detail) });
@@ -613,6 +614,11 @@ async function main() {
   // =====================================================================================================================
   // CUARTA ENTREGA · bloqueo 1: identidad ANTES de cada DeleteObject
   // =====================================================================================================================
+  // Corrección R5: volver a aplicar la 229 SIEMPRE con el mecanismo oficial (scripts/lib/runMigrations.ts, el del preDeploy),
+  // nunca ejecutando el archivo a mano: solo así se prueba que la reversión la desregistra y que el runner la restaura.
+  const reapplyOfficial = async () => { const m = new pg.Client({ connectionString: adminUrl }); await m.connect(); const log = console.log; console.log = () => undefined;
+    try { await applyPendingMigrations(m, join(process.cwd(), "migrations")); } finally { console.log = log; await m.end(); } };
+  const registered229 = async () => (await q<{ n: number }>(`SELECT count(*)::int n FROM schema_migrations WHERE filename ~ '^[0-9]{3}_profile_photo_storage_cleanup\\.sql$'`)).rows[0].n;
   const getBytes = async (k: string, b = bucket) => { try { const r = await s3.send(new GetObjectCommand({ Bucket: b, Key: k })); return Buffer.from(await r.Body!.transformToByteArray()); } catch { return null; } };
   {
     await call("POST", "/me/profile-photo", tAna, await png(620, 620, 71), "image/png");
@@ -783,7 +789,7 @@ async function main() {
     const a = await tryRollback(); // tarea y escrituras activas: sin pausa, interruptor encendido
     const aIntact = await exists();
     const pendingA = aIntact ? (await q<{ n: number }>(`SELECT count(*)::int n FROM profile_photo_storage_deletions`)).rows[0].n : -1;
-    if (!aIntact) { await db.query(readFileSync(join(process.cwd(), "migrations", mig), "utf8")); }
+    if (!aIntact) await reapplyOfficial();
     let b = "N/A", c = "N/A", d = "N/A", blocked: Json = {};
     if (isR4) {
       await q(`SELECT ops_profile_photo_cleanup_pause('prueba U3')`);
@@ -803,7 +809,9 @@ async function main() {
       c = await tryRollback();
       await q(`UPDATE profile_photo_upload_intents SET expires_at = clock_timestamp() - interval '1 second'`);
       d = await tryRollback(); // todo detenido: no se ejecuta aquí para no romper la prueba siguiente; ver T5f
-      if (d === "RAN") { await db.query(readFileSync(join(process.cwd(), "migrations", mig), "utf8")); }
+      const regAfterD = await registered229();
+      if (d === "RAN") await reapplyOfficial();
+      blocked.unregisteredByRollback = regAfterD === 0; blocked.reRegistered = (await registered229()) === 1;
       await setSwitch("CAREGIVER_PROFILE_PHOTO", true);
       await q(`SELECT ops_profile_photo_cleanup_resume()`).catch(() => undefined);
       await cleanJob();
@@ -813,7 +821,8 @@ async function main() {
     T("U3b", "En pausa, la base rechaza subir y eliminar fotos (503 PROFILE_PHOTO_MAINTENANCE) y la tarea no toca nada (PAUSED)",
       blocked.upload === 503 && blocked.del === 503 && blocked.job === "PAUSED" && blocked.anaStill === 200, blocked, isR4 || PATCH === "r3");
     T("U3c", "Se niega también con la pausa puesta si una pasada tiene el candado de la tarea, o si queda una reserva sin vencer; con todo detenido, se ejecuta",
-      /ROLLBACK_REFUSED.*pasada/.test(b) && /ROLLBACK_REFUSED.*reserva/.test(c) && d === "RAN", { lock: b.slice(0, 120), intent: c.slice(0, 120), stopped: d }, isR4 || PATCH === "r3");
+      /ROLLBACK_REFUSED.*pasada/.test(b) && /ROLLBACK_REFUSED.*reserva/.test(c) && d === "RAN" && blocked.unregisteredByRollback === true && blocked.reRegistered === true,
+      { lock: b.slice(0, 120), intent: c.slice(0, 120), stopped: d, unregistered: blocked.unregisteredByRollback, reRegistered: blocked.reRegistered }, isR4 || PATCH === "r3");
     const runs0 = (await q<{ n: number }>(`SELECT count(*)::int n FROM profile_photo_cleanup_runs`)).rows[0]?.n ?? 0;
     const stop = (jobMod as unknown as { startProfilePhotoCleanupWorker: () => () => void }).startProfilePhotoCleanupWorker();
     await sleep(1500); stop();
@@ -850,6 +859,11 @@ async function main() {
     const mig = readdirSync(join(process.cwd(), "migrations")).find((f) => /^\d{3}_profile_photo_storage_cleanup\.sql$/.test(f))!;
     const rb = readdirSync(join(process.cwd(), "ops")).find((f) => /^\d{3}_profile_photo_storage_cleanup\.rollback\.sql$/.test(f))!;
     const kq = await enqueueFake(zoe.worker);
+    // Corrección R5: también una clave ya borrada y cerrada pero aún EN VIGILANCIA (un PUT tardío la hace reaparecer).
+    const kw = fakeKey(zoe.worker);
+    await q(`INSERT INTO profile_photo_storage_deletions (object_key, worker_id, reason, done_at, recheck_at) VALUES ($1, $2, 'UPLOAD_ABANDONED', now(), now() + interval '5 minutes')`, [kw, zoe.worker]);
+    await putObj(kw);
+    const idBefore = (await q<Json>(`SELECT marker::text, environment, bucket_fingerprint, bound_by FROM profile_photo_storage_identity`)).rows[0] ?? null;
     let ki: string | null = null;
     if (r3only) {
       const c = new pg.Client({ connectionString: u.toString() }); await c.connect();
@@ -866,14 +880,27 @@ async function main() {
       const act = (await q<Json>(`SELECT pid, state, application_name, left(query, 120) q FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND state <> 'idle' AND query ILIKE '%app_profile_photo_%'`)).rows;
       process.stdout.write(`DEBUG T5f ${(e as Error).message} ${JSON.stringify(act)}\n`); throw e;
     }
+    const regAfterRollback = await registered229();
+    const gone = !(await q<{ ok: boolean }>(`SELECT to_regclass('public.profile_photo_storage_deletions') IS NOT NULL ok`)).rows[0].ok;
+    const preservedKeys = r3only ? new Set((await q<{ k: string }>(`SELECT object_key k FROM ops_profile_photo_cleanup_preserved`)).rows.map((r) => r.k)) : new Set<string>();
+    const preserved = preservedKeys.size;
+    const idPreserved = (await q<Json>(`SELECT marker::text, environment, bucket_fingerprint, bound_by FROM ops_profile_photo_identity_preserved`)).rows[0] ?? null;
     await setSwitch("CAREGIVER_PROFILE_PHOTO", true);
-    const preserved = r3only ? (await q<{ n: number }>(`SELECT count(*)::int n FROM ops_profile_photo_cleanup_preserved`)).rows[0].n : 0;
-    await db.query(readFileSync(join(process.cwd(), "migrations", mig), "utf8"));
-    const restored = !!(await row(kq)) && (ki ? !!(await row(ki)) : true);
+    await reapplyOfficial(); // el mecanismo oficial, como el preDeploy
+    const regAfterReapply = await registered229();
+    const restoredKeys = { kq: !!(await row(kq)), ki: ki ? !!(await row(ki)) : true, kw: (await row(kw))?.done_at === null };
+    const restored = restoredKeys.kq && restoredKeys.ki && restoredKeys.kw;
+    const idAfter = (await q<Json>(`SELECT marker::text, environment, bucket_fingerprint, bound_by FROM profile_photo_storage_identity`)).rows[0] ?? null;
+    const leftoverPreserved = (await q<{ n: number }>(`SELECT (SELECT count(*) FROM ops_profile_photo_cleanup_preserved) + (SELECT count(*) FROM ops_profile_photo_identity_preserved) AS n`)).rows[0].n;
+    const pausedAfter = (await q<{ p: boolean }>(`SELECT paused p FROM profile_photo_cleanup_control`)).rows[0]?.p;
     const j = await cleanJob();
-    T("T5f", "Revertir la migración con obligaciones pendientes (un borrado en cola y una subida a medias): se conservan, al volver a aplicarla vuelven a la cola con la identidad y la tarea las borra; no queda ningún huérfano",
-      (!r3only || preserved >= 2) && restored && !(await head(kq)) && (ki ? !(await head(ki)) : true) && (await orphans()).length === 0 && (PATCH === "r2" || j.identity === "OK"),
-      { preserved, restored, identity: j.identity, deleted: j.deletedVerified, orphans: (await orphans()).length });
+    T("T5f", "Revertir la 229 con obligaciones pendientes (borrado en cola, subida a medias y clave cerrada aún en vigilancia): la reversión la DESREGISTRA en su misma transacción; el mecanismo OFICIAL de migraciones la vuelve a aplicar y restaura TODAS las obligaciones y la identidad; la tarea las borra; no queda ningún huérfano",
+      (!r3only || (preserved >= 3 && preservedKeys.has(kq) && preservedKeys.has(kw) && (!ki || preservedKeys.has(ki))))
+        && gone && regAfterRollback === 0 && regAfterReapply === 1 && restored && Number(leftoverPreserved) === 0 && pausedAfter === false
+        && JSON.stringify(idPreserved) === JSON.stringify(idBefore) && JSON.stringify(idAfter) === JSON.stringify(idBefore)
+        && !(await head(kq)) && (ki ? !(await head(ki)) : true) && !(await head(kw)) && (await orphans()).length === 0 && (PATCH === "r2" || j.identity === "OK"),
+      { preserved, gone, regAfterRollback, regAfterReapply, restoredKeys, identityKept: JSON.stringify(idAfter) === JSON.stringify(idBefore), leftoverPreserved, pausedAfter,
+        identity: j.identity, deleted: j.deletedVerified, orphans: (await orphans()).length });
   }
 
   // --- Dependencia de la 219 -------------------------------------------------------------------------------------------

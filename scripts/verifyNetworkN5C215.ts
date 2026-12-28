@@ -13,6 +13,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
 import { reapplyMigrations, revertLaterThan216 } from "./lib/laterThan216Migrations.js";
+import { pauseProfilePhoto229 } from "./lib/profilePhotoPause229.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
 if (!serverUrl || process.env.ETNARA_DISPOSABLE_DB !== "true") throw new Error("Requires MIGRATIONS_DATABASE_URL and ETNARA_DISPOSABLE_DB=true");
@@ -418,8 +419,8 @@ async function main() {
       (SELECT md5(string_agg(row_to_json(x)::text, '|' ORDER BY id)) FROM network_org_decisions x) d,
       (SELECT md5(string_agg(row_to_json(x)::text, '|' ORDER BY id)) FROM network_admin_decisions x) o`)).rows[0];
   // 216 (N5P) se apoya en la 215: si está aplicada, se revierte antes (su propio verificador prueba esa reversión).
-  // N5E+main: la reversión de la 216 exige revertir antes toda migración 217+; las que no son de Network (217, 220, 228) se revierten aquí, de mayor a menor.
-  const later216 = (await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount ? await revertLaterThan216(q) : [];
+  // R5 (229, laboratorio): la reversión de la 216 exige revertir antes toda migración 217+ (procedimiento de #386); la 229 exige además la pausa de mantenimiento.
+  const later216 = (await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount ? (await pauseProfilePhoto229(q), await revertLaterThan216(q)) : [];
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '219_caregiver_profile_photo.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "219_caregiver_profile_photo.rollback.sql"), "utf8")); // 219 (foto de perfil) no depende de 212-216: se revierte antes que la 218
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '216_network_privacidad_horas.sql'`)).rowCount) await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));
@@ -427,7 +428,7 @@ async function main() {
     await q((await import("node:fs")).readFileSync(join(process.cwd(), "migrations", "218_network_disparador_auditoria_pg16.sql"), "utf8"));
     await q(`INSERT INTO schema_migrations (filename) VALUES ('218_network_disparador_auditoria_pg16.sql') ON CONFLICT DO NOTHING`); }
     { const m219 = (await import("node:fs")).readFileSync(join(process.cwd(), "migrations", "219_caregiver_profile_photo.sql"), "utf8"); await q(m219); await q(`INSERT INTO schema_migrations (filename) VALUES ('219_caregiver_profile_photo.sql') ON CONFLICT DO NOTHING`); } // 219 se reaplica tras la 218
-  await reapplyMigrations(q, later216); // 217, 220 y 228 vuelven en seguida, igual que la 218
+  await reapplyMigrations(q, later216); // 217+ vuelven en seguida, igual que la 218; la 229, después de la 219, de la que depende
   const s1 = await snap();
   const o10 = await publish(A, tA, { title: "Oferta en pausa al revertir" }); await pause(o10);
   const refuse = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");

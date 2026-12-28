@@ -14,6 +14,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { applyPendingMigrations } from "./lib/runMigrations.js";
 import { reapplyMigrations, revertLaterThan216 } from "./lib/laterThan216Migrations.js";
+import { pauseProfilePhoto229 } from "./lib/profilePhotoPause229.js";
 
 const serverUrl = process.env.MIGRATIONS_DATABASE_URL;
 if (!serverUrl || process.env.ETNARA_DISPOSABLE_DB !== "true") throw new Error("Requires MIGRATIONS_DATABASE_URL and ETNARA_DISPOSABLE_DB=true");
@@ -314,8 +315,9 @@ async function main() {
   const refuse215 = await err(() => q(readFileSync(join(process.cwd(), "ops", "215_network_liberacion_pausa.rollback.sql"), "utf8"))); await q("ROLLBACK");
   const pendingBefore = Number((await q<{ n: string }>(`SELECT count(*) n FROM network_deferred_org_notices WHERE delivered_at IS NULL`)).rows[0].n);
   const orgBefore = await orgPaused(o3);
-  // N5E+main: la reversión de la 216 exige revertir antes toda migración 217+; las que no son de Network (217, 220, 228) se revierten aquí, de mayor a menor.
-  const later216e = await revertLaterThan216(q);
+  // N5E+main + R5 (229, laboratorio): la reversión de la 216 exige revertir antes toda migración 217+ (procedimiento de #386); la 229 exige además la pausa.
+  // Las 217+ vuelven en seguida tras la 216 (la API sigue funcionando); la 229 no, porque depende de la 219: vuelve abajo con applyPendingMigrations.
+  const later216e = (await pauseProfilePhoto229(q), await revertLaterThan216(q)).filter((f) => !f.startsWith("229_"));
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '219_caregiver_profile_photo.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "219_caregiver_profile_photo.rollback.sql"), "utf8")); // 219 (foto de perfil) no depende de 212-216: se revierte antes que la 218
   if ((await q(`SELECT 1 FROM schema_migrations WHERE filename = '218_network_disparador_auditoria_pg16.sql'`)).rowCount) await q((await import("node:fs")).readFileSync(join(process.cwd(), "ops", "218_network_disparador_auditoria_pg16.rollback.sql"), "utf8")); // N5E: la 218 primero (guarda de la 216)
   await q(readFileSync(join(process.cwd(), "ops", "216_network_privacidad_horas.rollback.sql"), "utf8"));

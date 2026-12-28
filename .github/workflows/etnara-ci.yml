@@ -1122,6 +1122,18 @@ jobs:
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 219 platform_feature_switches
 
+      - name: PostgreSQL 229 limpieza de archivos de fotos de perfil (LABORATORIO R5; reservas, identidad, cola, vigilancia, pausa; reversión desregistrada y reaplicada con el mecanismo oficial)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProfilePhotoCleanup229.ts
+
+      - name: PostgreSQL 229 rollback (con la pausa de mantenimiento; esquema idéntico a la 219 salvo las tablas ops_…_preserved que conserva a propósito; desregistrada; reaplicar; idempotente)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 229
+
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
@@ -2172,6 +2184,18 @@ jobs:
           MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
           ETNARA_DISPOSABLE_DB: "true"
         run: npx tsx scripts/verifyMigrationRollback.ts 219 platform_feature_switches
+
+      - name: PostgreSQL 229 limpieza de archivos de fotos de perfil (LABORATORIO R5; reservas, identidad, cola, vigilancia, pausa; reversión desregistrada y reaplicada con el mecanismo oficial)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyProfilePhotoCleanup229.ts
+
+      - name: PostgreSQL 229 rollback (con la pausa de mantenimiento; esquema idéntico a la 219 salvo las tablas ops_…_preserved que conserva a propósito; desregistrada; reaplicar; idempotente)
+        env:
+          MIGRATIONS_DATABASE_URL: postgres://postgres@localhost:5432/etnara_ci
+          ETNARA_DISPOSABLE_DB: "true"
+        run: npx tsx scripts/verifyMigrationRollback.ts 229
 
       - name: PostgreSQL runtime role check at startup (app_runtime vs postgres, readiness, refusal, unreachable DB)
         env:

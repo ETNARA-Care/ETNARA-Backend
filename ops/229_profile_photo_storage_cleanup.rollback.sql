@@ -2,7 +2,7 @@
 -- NO PIERDE OBLIGACIONES: antes de quitar la cola, copia cada borrado pendiente y cada subida pendiente a
 -- ops_profile_photo_cleanup_preserved (y la identidad vinculada en ops_profile_photo_identity_preserved), que esta reversión
 -- NO borra. Si la migración se vuelve a aplicar, las restaura (cola e identidad).
--- No borra ningún archivo del almacenamiento.
+-- No borra ningún archivo del almacenamiento. Desregistra la 229 en schema_migrations dentro de la misma transacción.
 --
 -- Vincular la identidad de un despliegue que ya tiene fotos: ops/229_profile_photo_storage_identity.md.
 -- ANTES de ejecutarla (ver ops/229_profile_photo_storage_identity.md, sección «Reversión»):
@@ -94,4 +94,8 @@ DROP TABLE IF EXISTS public.profile_photo_storage_identity;
 DROP TABLE IF EXISTS public.profile_photo_upload_intents;
 DROP TABLE IF EXISTS public.profile_photo_storage_deletions;
 -- public.ops_profile_photo_cleanup_preserved y public.ops_profile_photo_identity_preserved se conservan a propósito.
+-- Corrección R5 (24-dic): se desregistra la 229 en la MISMA transacción, para que el mecanismo oficial de migraciones
+-- (scripts/lib/runMigrations.ts) la vuelva a aplicar y restaure las obligaciones conservadas. Si cambia el número
+-- provisional, cambia también este nombre de archivo.
+DELETE FROM public.schema_migrations WHERE filename = '229_profile_photo_storage_cleanup.sql';
 COMMIT;

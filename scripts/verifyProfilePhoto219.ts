@@ -60,6 +60,9 @@ async function main() {
   const bucket = `etnara-foto219-${randomBytes(4).toString("hex")}`;
   const s3 = new S3Client({ endpoint, region: "us-east-1", forcePathStyle: true, credentials: { accessKeyId: "test", secretAccessKey: "test" } });
   await s3.send(new CreateBucketCommand({ Bucket: bucket }));
+  // Corrección R5 (CAMBIO A UNA PRUEBA EXISTENTE): con la 229, subir una foto exige conocer el entorno (ETNARA_ENVIRONMENT o
+  // RAILWAY_ENVIRONMENT_ID; sin ninguno, 503 y no se borra nada). Railway fija la segunda; la CI no tiene ninguna.
+  process.env.ETNARA_ENVIRONMENT ??= "lab-verify-219";
   Object.assign(process.env, { STORAGE_ENDPOINT: endpoint, STORAGE_REGION: "us-east-1", STORAGE_BUCKET: bucket,
     STORAGE_ACCESS_KEY_ID: "test", STORAGE_SECRET_ACCESS_KEY: "test", STORAGE_FORCE_PATH_STYLE: "true" });
   const objects = async (prefix = "profile-photos/") => ((await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }))).Contents ?? []).map((o) => o.Key!);
