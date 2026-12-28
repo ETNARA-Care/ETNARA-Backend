@@ -5,12 +5,13 @@
 **Ejecución:** Claude.
 **Revisión:** GPT.
 **Dictamen independiente:** DUET (auditores A y B).
+**Estado:** CERRADA el 27-dic-2026, con las cuatro conformidades (§7 y §10).
 
 **Antecedente:** el acta de cierre técnico `cdeb609` (20-dic) y el expediente único `EXPEDIENTE-UNICO-CIERRE-FINAL.md` (24-dic).
 
 **Alcance.** Este acta cierra los bloqueos comerciales L1–L5 de la auditoría integral existente. No abre una auditoría nueva ni amplía el alcance. La activación de MFA (M1–M6) y la validación de capacidad para 1.000 usuarios simultáneos (C1) son fases independientes.
 
-**Cómo se reunió la evidencia:** solo lectura de GitHub y de Railway (despliegues, registros de arranque, métricas y registros de la aplicación). No se repitió ninguna prueba ya aprobada. No se cambió ninguna contraseña. No hubo despliegues, gastos ni cambios en producción, Network o Connect.
+**Cómo se reunió la evidencia:** solo lectura de GitHub y de Railway (despliegues, registros de arranque, métricas y registros de la aplicación). No se repitió ninguna prueba ya aprobada. Solo se cambió la contraseña de la cuenta demo desechable de auditoría, del propietario, en la prueba R5 (§2). Ninguna cuenta de clientes cambió. No hubo despliegues, gastos ni cambios en producción, Network o Connect.
 
 ## 1. Las seis integraciones comerciales, desplegadas
 
@@ -58,7 +59,7 @@
 - **L4:** R07-RESTO desplegado.
 - **L5:** según el §2, con las limitaciones del §5.
 
-**Pendiente de firma:** el dictamen definitivo de DUET (A y B) sobre este acta.
+**Firmas:** las cuatro conformidades constan en el §7. El cierre formal está en el §10.
 
 ## 4. Riesgos residuales (aceptados por DUET el 20-dic)
 
@@ -99,7 +100,52 @@ El cierre es efectivo con las firmas siguientes.
 
 | Rol | Nombre | Conformidad | Fecha |
 |---|---|---|---|
-| Propietario | Rafa | | |
-| Auditor A (DUET) | | | |
-| Auditor B (DUET) | | | |
-| Revisión (GPT) | | | |
+| Propietario | Rafa | Conforme. Autoriza el cierre el 27-dic-2026 a las 10:49 p. m. AST | 27-dic-2026 |
+| Auditor A (DUET) | DUET A | Conforme. Comunicada por el propietario el 27-dic-2026 a las 10:49 p. m. AST | 27-dic-2026 |
+| Auditor B (DUET) | DUET B | Conforme. Comunicada por el propietario el 27-dic-2026 a las 10:49 p. m. AST | 27-dic-2026 |
+| Revisión (GPT) | GPT | Conforme. Comunicada por el propietario el 27-dic-2026 a las 10:49 p. m. AST. Verificó por su cuenta en GitHub la CI de `main` b128635 (§8) | 27-dic-2026 |
+
+El ejecutor no tiene canal directo con DUET ni con GPT. Las tres conformidades constan por comunicación del propietario.
+
+## 8. Historial de la CI en `main` (diciembre de 2026)
+
+**CI final.** `main` b128635, ejecución 52157005086 (push, primer intento): `validate-backend` 165/165 y `passkeys-pg18` 17/17, en verde. GPT lo verificó en GitHub y el ejecutor lo comprobó también, en solo lectura.
+
+**Fallos registrados.** De las 29 ejecuciones de «ETNARA CI» en `main` durante diciembre, 3 fallaron:
+
+| Ejecución | Commit | Fecha (UTC) | Fallo | Causa |
+|---|---|---|---|---|
+| 48204930162 | 2c9cda5 | 09-dic 01:27 | Verificador de la migración 191 (cartera de credenciales) | `57P01 terminating connection due to administrator command`. Es el fallo de infraestructura ya conocido de la CI, el mismo de #372 y #378, que pasa al relanzarlo. No es una regresión |
+| 51956374140 | f706c23 (fusión de #373) | 26-dic 13:45 | `edgeSecurityHttp.test.ts`, H18 «apagada por defecto» | La prueba superó el límite de 5 s (`Test timed out in 5000ms`). Las otras 1.281 pruebas pasaron |
+| 52040662024 | 16c936b (fusión de #379) | 27-dic 01:52 | La misma prueba H18 | El mismo límite de 5 s. Las otras 1.281 pruebas pasaron |
+
+**Valoración:**
+- Los tres fallos son de tiempo o de infraestructura, no de aserción.
+- La prueba H18 pasó en la CI de cada PR antes de su fusión y en todas las ejecuciones posteriores de `main`, también en la final b128635.
+- **Los despliegues 15366b64 (#373) y 6da43ed9 (#379) se hicieron mientras la CI de ese push estaba en rojo**, porque Railway despliega `main` sin esperar a la CI. Producción no registró errores después de esos despliegues (§1).
+- Queda como mejora fuera de la auditoría: subir el límite de tiempo de H18, o arrancar el servidor antes de la prueba, y hacer que el despliegue espere a la CI. Esto último es un cambio de configuración que requiere autorización.
+
+## 9. Observaciones de DUET
+
+1. **Riesgos residuales aceptados el 20-dic:** los del §4.
+2. **FE-SESION-401** (`HALLAZGO-FRONTEND-SESION-INVALIDADA.md`):
+   - Con la sesión revocada, la interfaz muestra «Error del servidor» y no lleva al inicio de sesión.
+   - El servidor responde correctamente con 401 y no expone datos.
+   - Severidad baja. No bloquea el cierre y queda como mejora posterior en ETNARAMVP.
+3. **Limitaciones de la evidencia:** las del §5.
+4. **Texto literal de los dictámenes:** el ejecutor no lo ha recibido. Si el propietario lo aporta, se adjunta en esta sección sin cambiar lo demás.
+
+## 10. Cierre formal
+
+**La auditoría comercial de ETNARA Care queda cerrada formalmente el 27-dic-2026**, con las cuatro conformidades del §7.
+
+- No se abre otra auditoría general.
+- No se modificó código ni se activó ningún interruptor (`AUTH_PERSISTENT_LIMITS` sigue apagado), y no hubo despliegues ni gastos.
+- Continúan como fases independientes, fuera de este cierre (§6):
+  - MFA;
+  - escalabilidad (C1);
+  - ETNARA Network.
+- Quedan abiertos fuera de este cierre, y no se toca ninguno sin autorización:
+  - #385 (DUET-N-001), pendiente de revisión;
+  - la reserva de la 229 para DUET-FOTO-219;
+  - las mejoras del §8 y FE-SESION-401.

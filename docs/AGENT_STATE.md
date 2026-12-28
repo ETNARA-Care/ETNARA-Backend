@@ -1650,3 +1650,20 @@ Pendiente:
 - **Solicitud a DUET A y B:** `SOLICITUD-FIRMA-ACTA-CIERRE-COMERCIAL.md`, para el dictamen y la firma definitivos.
 - Sin código, sin despliegues, sin MFA y sin gastos.
 - **Siguiente paso:** recibir los dictámenes y las firmas, y después cerrar formalmente la auditoría comercial.
+
+## 27-dic-2026 (22:49 AST) · Auditoría comercial CERRADA
+
+- **Conformidades:** el propietario confirmó que la cuenta demo de R5 es solo suya. Autorizó el cierre con cuatro conformidades: la suya, DUET A, DUET B y GPT. Las de DUET y GPT constan por comunicación del propietario.
+- **Acta** `ACTA-DEFINITIVA-CIERRE-COMERCIAL.md`, apartados nuevos:
+  - §7: firmas;
+  - §8: historial de la CI en `main`;
+  - §9: observaciones de DUET;
+  - §10: cierre formal.
+- **CI final:** `main` b128635, ejecución 52157005086, con 165/165 + 17/17 (comprobado en solo lectura).
+- **Fallos históricos en `main` (diciembre):**
+  - 48204930162: `57P01`, fallo de infraestructura;
+  - 51956374140 y 52040662024: H18 de `edgeSecurityHttp` superó el límite de 5 s.
+  - Los despliegues de #373 y #379 se hicieron con la CI de ese push en rojo.
+- **Siguen fuera del cierre:** MFA, C1, Network, #385, la reserva de la 229, FE-SESION-401 y las mejoras del §8.
+- **Pendiente:** adjuntar al §9 el texto literal de los dictámenes de DUET si el propietario lo aporta.
+- Sin código, interruptores, despliegues ni gastos.
