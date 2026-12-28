@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { sql, type Transaction } from "kysely";
 import type { Database } from "../../config/db.js";
 import { withTenantContext, withUserContext } from "../../context/tenantContext.js";
-import { deletePrivateObject, openPrivateObjectStream, StorageNotConfiguredError, uploadPrivateObject } from "../storage/objectStorage.js";
+import { openPrivateObjectStream, StorageNotConfiguredError, uploadPrivateObject } from "../storage/objectStorage.js";
 import { processProfilePhoto, ProfilePhotoImageError } from "./profilePhotoImage.js";
+import { deleteAndVerifyForRequest, ensureIdentityForUpload, verifyIdentityBeforePut } from "./storageIdentity.js";
 
 /**
  * 219 · Foto de perfil profesional. Toda regla de acceso vive en la base (funciones SECURITY DEFINER de la 219): quién
@@ -21,6 +22,8 @@ const STATUS: Record<string, number> = {
   PROFILE_PHOTO_EMPTY: 400, PROFILE_PHOTO_TOO_LARGE: 413, PROFILE_PHOTO_UNSUPPORTED_TYPE: 415, PROFILE_PHOTO_UNREADABLE: 422,
   PROFILE_PHOTO_TOO_SMALL: 422, PROFILE_PHOTO_METADATA_NOT_REMOVED: 422, PROFILE_PHOTO_BUSY: 503,
   PROFILE_PHOTO_CARE_RELATIONSHIP_REQUIRED: 404,
+  // 229 (laboratorio): reserva consumida, vencida o clave retirada (no debería verse salvo en carreras).
+  PROFILE_PHOTO_UPLOAD_INTENT_REQUIRED: 409, PROFILE_PHOTO_KEY_RETIRED: 409, PROFILE_PHOTO_MAINTENANCE: 503, PROFILE_PHOTO_STORAGE_UNBOUND: 503, PROFILE_PHOTO_STORAGE_IDENTITY: 503,
   // Network (las mismas reglas que el resto de rutas de la cuidadora y de la organización)
   NETWORK_NOT_AVAILABLE: 404, NETWORK_PROFILE_REQUIRED: 403, NETWORK_APPLICATION_NOT_FOUND: 404, NETWORK_APPLICATION_STATE: 409,
   NETWORK_FORBIDDEN: 403, PRODUCT_NOT_AVAILABLE: 403, NETWORK_ADMIN_REQUIRED: 403,
@@ -84,11 +87,36 @@ export async function readVerified(ref: PhotoRef): Promise<Buffer> {
 type Row = { object_key: string; sha256: string; version: number };
 const toRef = (r: Row | undefined): PhotoRef | null => (r ? { objectKey: r.object_key, sha256: r.sha256, version: Number(r.version) } : null);
 
-async function bestEffortDelete(key: string | null) {
+/**
+ * 229 (laboratorio DUET-FOTO-219): la base decide qué claves se pueden borrar; el pedido solo borra una clave que la base
+ * ya puso en la cola (cambiar, eliminar o abandonar una subida) y solo la da por borrada si lo VERIFICA (HeadObject 404 en
+ * el bucket con la identidad correcta). Si no puede, la fila sigue pendiente y la tarea de limpieza la reintenta.
+ * El registro no lleva la clave.
+ */
+async function deleteQueuedAndVerify(userId: string, key: string | null) {
   if (!key) return;
-  // El archivo ya no está referenciado (la base confirmó). Un fallo aquí deja un objeto huérfano en el almacenamiento
-  // privado, sin ninguna ruta que lo sirva; se registra sin la clave.
-  try { await deletePrivateObject(key); } catch { console.warn("[profile-photo] no se pudo borrar un archivo ya desreferenciado"); }
+  // Identidad del bucket y del entorno ANTES del DeleteObject (si no cuadra, no se envía) y verificación después.
+  let check: string;
+  try { check = await deleteAndVerifyForRequest(userId, key); } catch { check = "STORAGE_UNREACHABLE"; }
+  if (check !== "ABSENT") { console.warn("[profile-photo] borrado pendiente: la tarea de limpieza lo reintentará", { check }); return; }
+  try {
+    await withUserContext(userId, (trx) => sql`SELECT public.app_profile_photo_deletion_done_me(${key})`.execute(trx));
+  } catch { /* la fila queda pendiente; la tarea la verificará y la cerrará */ }
+}
+
+/**
+ * El registro de una subida falló o no se sabe si se confirmó (p. ej. se perdió la respuesta del COMMIT). No se borra
+ * nada por cuenta propia: la base decide con sus candados. 'IN_USE' = la foto sí quedó registrada; 'QUEUED' = ya no se
+ * podrá registrar y está en la cola. Si la base no responde, la reserva vence y la recoge la tarea.
+ */
+async function abandonUpload(userId: string, key: string): Promise<"IN_USE" | "QUEUED" | "UNKNOWN"> {
+  let outcome: string;
+  try {
+    outcome = await withUserContext(userId, async (trx) =>
+      (await sql<{ r: string }>`SELECT public.app_profile_photo_upload_abandon(${key}) AS r`.execute(trx)).rows[0].r);
+  } catch { return "UNKNOWN"; }
+  if (outcome === "QUEUED") { await deleteQueuedAndVerify(userId, key); return "QUEUED"; }
+  return outcome === "IN_USE" ? "IN_USE" : "UNKNOWN";
 }
 
 // ------------------------------------------------------------------------------------------------ la propia persona
@@ -110,27 +138,61 @@ export function myPhotoRef(userId: string) {
  */
 export async function upload(userId: string, input: Buffer) {
   // Interruptor, ficha y límite diario ANTES de procesar nada (revisión independiente, hallazgo 3).
-  const workerId = await run(() => withUserContext(userId, async (trx) =>
+  await run(() => withUserContext(userId, async (trx) =>
     (await sql<{ id: string }>`SELECT public.app_profile_photo_upload_check() AS id`.execute(trx)).rows[0].id));
   const photo = await run(() => limited(() => processProfilePhoto(input)));
-  const key = `profile-photos/${workerId}/${randomUUID()}.jpg`;
-  await run(() => uploadPrivateObject(key, "image/jpeg", photo.body));
+  // Cuarta entrega: sin identidad vinculada no se sube nada (ningún borrado podría enviarse después).
+  const identity = await ensureIdentityForUpload(userId);
+  if (identity !== "OK") throw new ProfilePhotoError("PROFILE_PHOTO_STORAGE_UNBOUND", 503);
+  // 229: la clave la genera la base y queda como subida pendiente (reserva) antes de tocar el almacenamiento.
+  const key = await run(() => withUserContext(userId, async (trx) =>
+    (await sql<{ key: string }>`SELECT public.app_profile_photo_upload_reserve() AS key`.execute(trx)).rows[0].key));
+  // Quinta entrega: identidad efectiva del bucket justo antes del PUT, aunque la base ya esté vinculada. Si no cuadra no se
+  // envía el PUT, la reserva se anula (no hay objeto que borrar) y la persona recibe 503 PROFILE_PHOTO_STORAGE_IDENTITY.
+  let before: string;
+  try { before = await verifyIdentityBeforePut(userId); } catch { before = "IDENTITY_UNKNOWN"; }
+  if (before !== "OK") {
+    await run(() => withUserContext(userId, (trx) => sql`SELECT public.app_profile_photo_upload_cancel_unsent(${key})`.execute(trx))).catch(() => undefined);
+    throw new ProfilePhotoError(before === "IDENTITY_UNBOUND" ? "PROFILE_PHOTO_STORAGE_UNBOUND" : "PROFILE_PHOTO_STORAGE_IDENTITY", 503);
+  }
+  // Plazo de 2 min en el PUT: una subida colgada no retiene la petición; si el almacenamiento la completa más tarde,
+  // la vigilancia de claves retiradas la encuentra.
+  try { await run(() => uploadPrivateObject(key, "image/jpeg", photo.body, 120_000)); } catch (err) {
+    await abandonUpload(userId, key); // puede que el objeto exista a medias: la base lo encola
+    throw err;
+  }
   let result: { previous_key: string | null; version: number };
   try {
     result = await run(() => withUserContext(userId, async (trx) => (await sql<{ previous_key: string | null; version: number }>`
       SELECT * FROM public.app_profile_photo_set(${key}, ${photo.sha256}, ${photo.width}, ${photo.height}, ${photo.body.byteLength})`.execute(trx)).rows[0]));
   } catch (err) {
-    await bestEffortDelete(key);
+    // Resultado ambiguo: la base dice si quedó registrada. Si sí, la subida fue un éxito (la clave anterior ya está en la
+    // cola por el disparador y la tarea la borrará); si no, la clave nueva se encola y se borra.
+    if (await abandonUpload(userId, key) === "IN_USE") {
+      const ref = await myPhotoRef(userId).catch(() => null);
+      if (ref && ref.objectKey === key) return { version: ref.version, width: photo.width, height: photo.height, bytes: photo.body.byteLength };
+    }
     throw err;
   }
-  await bestEffortDelete(result.previous_key);
+  await deleteQueuedAndVerify(userId, result.previous_key);
   return { version: Number(result.version), width: photo.width, height: photo.height, bytes: photo.body.byteLength };
 }
 
 export async function remove(userId: string) {
-  const key = await run(() => withUserContext(userId, async (trx) =>
-    (await sql<{ key: string }>`SELECT public.app_profile_photo_delete() AS key`.execute(trx)).rows[0].key));
-  await bestEffortDelete(key);
+  let key: string;
+  try {
+    key = await run(() => withUserContext(userId, async (trx) =>
+      (await sql<{ key: string }>`SELECT public.app_profile_photo_delete() AS key`.execute(trx)).rows[0].key));
+  } catch (err) {
+    // Resultado ambiguo (p. ej. se perdió la respuesta del COMMIT): si ya no hay foto, la eliminación se confirmó y la
+    // clave ya está en la cola (disparador): éxito para la persona, la tarea borra el archivo.
+    if (!(err instanceof ProfilePhotoError)) {
+      const ref = await myPhotoRef(userId).catch(() => undefined);
+      if (ref === null) return;
+    }
+    throw err;
+  }
+  await deleteQueuedAndVerify(userId, key);
 }
 
 // ------------------------------------------------------------------------------------------------ Network · cuidadora

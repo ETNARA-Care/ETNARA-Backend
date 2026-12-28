@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { startupDatabaseCheck } from "./config/dbRuntimeRole.js";
 import { photoStorageSelfCheck, photoStorageSelfCheckPassed } from "./modules/activityPhotos/photoStorage.js";
 import { startPhotoRetentionWorker } from "./modules/activityPhotos/retentionJob.js";
+import { startProfilePhotoCleanupWorker } from "./modules/profilePhoto/storageCleanupJob.js";
 import { startSignupPurgeWorker } from "./modules/caregiverProfile/signupPurgeJob.js";
 import { startDemoRequestNotifyWorker } from "./modules/publicDemoRequests/demoRequests.worker.js";
 import { startCaregiverWalletWorker } from "./modules/caregiverWallet/walletJob.js";
@@ -35,6 +36,8 @@ app.listen(env.PORT, () => {
   // Activity photos v2 (142): expiry/purge job. Off unless PHOTO_RETENTION_JOB=simulate|on;
   // deleting expired photos also needs the retention policy APPROVED (database).
   startPhotoRetentionWorker();
+  // 220 (laboratorio): limpieza de archivos de fotos de perfil. Apagada salvo PROFILE_PHOTO_CLEANUP_JOB=simulate|on.
+  startProfilePhotoCleanupWorker();
   // Activity photos v2 (144): daily notice of overdue legal-hold reviews to each agency's
   // administration (count only). Runs even with the expiry job off.
   startLegalReviewNoticeWorker();

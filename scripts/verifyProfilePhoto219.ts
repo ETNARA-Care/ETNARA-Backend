@@ -372,7 +372,12 @@ async function main() {
   const users219 = (await q<{ p: string }>(`SELECT DISTINCT proname p FROM pg_proc WHERE pronamespace = 'public'::regnamespace
       AND prosrc ~ 'caregiver_profile_photos|network_application_photo_shares|care_profile_photo_grants' ORDER BY 1`)).rows.map((r) => r.p);
   const expected = ["app_care_photo_grant_set", "app_care_photo_grants_me", "app_care_photo_revoke_on_work_end", "app_care_worker_profile_photo",
-    "app_network_cg_photo_share", "app_network_cg_photo_shares", "app_network_org_application_photo", "app_profile_photo_delete", "app_profile_photo_me", "app_profile_photo_set"];
+    "app_network_cg_photo_share", "app_network_cg_photo_shares", "app_network_org_application_photo",
+    // 229 (laboratorio, CAMBIO A UNA PRUEBA EXISTENTE): la limpieza solo comprueba si una clave sigue referenciada (para no
+    // borrarla nunca) o cuenta fotos vivas; ninguna entrega una imagen, lista personas ni participa en otra decisión.
+    "app_profile_photo_bind_storage_identity", "app_profile_photo_bind_storage_identity_first_upload", "app_profile_photo_cleanup_counts", "app_profile_photo_delete", "app_profile_photo_deletions_claim",
+    "app_profile_photo_expire_intents", "app_profile_photo_identity_completion_allowed", "app_profile_photo_me", "app_profile_photo_queue_guard", "app_profile_photo_set",
+    "app_profile_photo_storage_identity_state", "app_profile_photo_sweep_finish", "app_profile_photo_sweep_page", "app_profile_photo_upload_abandon", "app_profile_photo_upload_cancel_unsent"];
   const listing = [await call("GET", `/organizations/${A}/workers/profile-photos`, tA), await call("GET", `/organizations/${A}/network/photos`, tA), await call("GET", "/platform/profile-photos", tCentral)];
   const offersNoPhoto = (await call("GET", "/me/network/offers", tZoe)).body.items as Json[];
   check("F18. Sin directorio: solo las 10 funciones de la 219 leen las fotos y sus autorizaciones (ninguna de SmartMatch, elegibilidad, ofertas ni listados) y no hay rutas de listado; sin foto se ven las mismas ofertas",

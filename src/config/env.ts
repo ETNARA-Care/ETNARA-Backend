@@ -105,6 +105,15 @@ const envSchema = z.object({
   // lapsed holds, retries decided removals and reconciles; deleting EXPIRED photos
   // additionally needs the retention policy APPROVED with purge enabled (database).
   PHOTO_RETENTION_JOB: z.enum(["off", "simulate", "on"]).default("off"),
+  // 229 (laboratorio DUET-FOTO-219): limpieza de archivos de fotos de perfil. off (por defecto): nunca corre. simulate: solo
+  // cuenta (puede vincular la identidad en un despliegue nuevo). on: reintenta borrados pendientes, recoge subidas
+  // abandonadas y, una vez por semana, busca archivos sin referencia. Nunca borra sin identidad de bucket y entorno.
+  PROFILE_PHOTO_CLEANUP_JOB: z.enum(["off", "simulate", "on"]).default("off"),
+  PROFILE_PHOTO_CLEANUP_INTERVAL_MINUTES: z.string().default("15").transform((value) => Number.parseInt(value, 10)).pipe(z.number().int().min(5).max(24 * 60)),
+  // Entorno al que pertenece esta base. Railway define RAILWAY_ENVIRONMENT_ID; ETNARA_ENVIRONMENT lo sustituye si se fija.
+  // Sin ninguno de los dos (o con un valor de formato no válido), la limpieza no borra nada (ENVIRONMENT_UNKNOWN).
+  ETNARA_ENVIRONMENT: z.string().optional(),
+  RAILWAY_ENVIRONMENT_ID: z.string().optional(),
   PHOTO_RETENTION_INTERVAL_MINUTES: z
     .string()
     .default("60")
