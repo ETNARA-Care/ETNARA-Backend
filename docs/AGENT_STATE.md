@@ -1636,3 +1636,17 @@ Pendiente:
   - Presentado a GPT.
 - **Migración 229:** libre en `main` y en todas las ramas remotas; ninguna reserva ni referencia la usa. Conforme para reservarla a DUET-FOTO-219.
 - Sin merges ni despliegues.
+
+## 27-dic-2026 (noche) · R5 verificado y solicitud de firma del acta
+
+- **R5:** verificado con la cuenta demo desechable de auditoría y los registros de Railway, en solo lectura:
+  - contraseña nueva aceptada;
+  - contraseña anterior rechazada con 401;
+  - enlace reutilizado rechazado con 400 `TOKEN_ALREADY_USED`;
+  - sesiones anteriores rechazadas con 401;
+  - `sessionsRevoked: 47` y ninguna 5xx.
+- El acta está actualizada en el §2 (R5 y R9) y en el §5 (limitación 3).
+- **Hallazgo aparte:** `HALLAZGO-FRONTEND-SESION-INVALIDADA.md` (FE-SESION-401). No bloquea el cierre y no se cambió código.
+- **Solicitud a DUET A y B:** `SOLICITUD-FIRMA-ACTA-CIERRE-COMERCIAL.md`, para el dictamen y la firma definitivos.
+- Sin código, sin despliegues, sin MFA y sin gastos.
+- **Siguiente paso:** recibir los dictámenes y las firmas, y después cerrar formalmente la auditoría comercial.
