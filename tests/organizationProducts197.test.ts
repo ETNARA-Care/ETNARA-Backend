@@ -46,7 +46,8 @@ describe("197: inventario de rutas para una organización sin Care", () => {
     // 198: TODAS las rutas registradas bajo /network quedan abiertas a Network sin Care (y ninguna más).
     const allNetwork = org.filter((r) => r.split(" ")[1].startsWith("/organizations/:organizationId/network/"));
     // 215 (N5C): + pausar, liberar e historial de decisiones (también sin Care).
-    expect(allNetwork.length).toBe(16);
+    // 219: + la foto de perfil que la cuidadora autorizó en una solicitud activa (solo GET).
+    expect(allNetwork.length).toBe(17);
     expect(network.sort()).toEqual(allNetwork.sort());
     for (const r of org) expect(organizationIdFromPath(concrete(r.split(" ")[1]))).toBe(ID);
   });
@@ -92,7 +93,7 @@ describe("197: capas de defensa", () => {
   it("solo las comprobaciones de pertenencia comunes piden ANY (guardas, elegir organización, equipo)", () => {
     const files = ["src/middleware/modalityGate.ts", "src/middleware/orgFeatureGate.ts", "src/middleware/residentialGate.ts", "src/middleware/contractEnforcementGate.ts",
       "src/middleware/productGate.ts", "src/modules/organizationContext/organizationContext.service.ts", "src/modules/team/team.service.ts",
-      "src/modules/network/network.service.ts"];
+      "src/modules/network/network.service.ts", "src/modules/profilePhoto/profilePhoto.service.ts"];
     const all = (dir: string): string[] => {
       return readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? all(`${dir}/${e.name}`) : e.name.endsWith(".ts") ? [`${dir}/${e.name}`] : []);

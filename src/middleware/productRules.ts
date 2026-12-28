@@ -15,7 +15,8 @@ export const NETWORK_ONLY_ALLOWED: ReadonlyArray<{ pattern: RegExp; methods: rea
   { pattern: new RegExp(`^/organizations/${UUID}/team/invitations/${UUID}/revoke$`, "i"), methods: ["POST"], why: "revocar una invitación" },
   // 198 · N1: ETNARA Network (ofertas, solicitudes, identidad). Cada ruta exige además Network en withTenantContext.
   // 215 · N5C: pausar, historial de decisiones y liberar una solicitud aceptada (también sin Care).
-  { pattern: new RegExp(`^/organizations/${UUID}/network/(identity|offers|offers/${UUID}|offers/${UUID}/(publish|resume|close|applications|pause|decisions)|applications/${UUID}/(credentials|decision|hire|contact|release))$`, "i"),
+  // 219: la foto de perfil que la cuidadora autorizó en una solicitud activa (solo GET; la regla vive en la base).
+  { pattern: new RegExp(`^/organizations/${UUID}/network/(identity|offers|offers/${UUID}|offers/${UUID}/(publish|resume|close|applications|pause|decisions)|applications/${UUID}/(credentials|decision|hire|contact|release|photo))$`, "i"),
     methods: ["GET", "HEAD", "POST", "PUT"], why: "ETNARA Network" },
 ];
 

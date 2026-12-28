@@ -92,11 +92,12 @@ router.get("/me/network/offers/:offerId/logo", requireAuth, enabled, route("netw
   }
 }));
 
-const applySchema = z.object({ credentialIds: z.array(uuid).max(10).optional(), consentVersion: z.string().min(1).max(40).optional() }).strict();
+// 219: sharePhoto (opcional, por defecto false) comparte la foto de perfil con esta solicitud.
+const applySchema = z.object({ credentialIds: z.array(uuid).max(10).optional(), consentVersion: z.string().min(1).max(40).optional(), sharePhoto: z.boolean().optional() }).strict();
 router.post("/me/network/offers/:offerId/applications", requireAuth, enabled, route("network-apply", async (req, res) => {
   const p = ids(req, "offerId"); if (!p) return bad(res, "INVALID_ID");
   const b = applySchema.safeParse(req.body ?? {}); if (!b.success) return bad(res);
-  res.status(201).json({ id: await svc.apply(req.auth!.userId, p[0], b.data.credentialIds ?? [], b.data.consentVersion ?? null) });
+  res.status(201).json({ id: await svc.apply(req.auth!.userId, p[0], b.data.credentialIds ?? [], b.data.consentVersion ?? null, b.data.sharePhoto === true) });
 }));
 
 const reportSchema = z.object({
