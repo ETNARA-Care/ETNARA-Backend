@@ -1,5 +1,11 @@
 # ETNARA Care — Respaldo, recuperación y roll-forward (producción)
 
+> **Aviso (N5E, 16-dic-2026): «staging» es producción.** El servicio `etnara-care-backend-staging` y la base
+> `etnara-care-staging-db` del proyecto `hopeful-education` despliegan desde `main` y atienden a los usuarios reales.
+> No existe un staging separado. Ninguna prueba se hace allí: las pruebas de integración usan bases locales
+> desechables o un entorno aislado autorizado aparte.
+
+
 Estado: preparado el 23-oct-2026; actualizado el 6-dic-2026. El 6-dic-2026 se ejecutaron en producción, con autorización expresa del propietario, un simulacro de recuperación PITR, un respaldo lógico cifrado con restauración verificada y el despliegue de la migración 190 (evidencia en §8). Cada paso que toca producción sigue requiriendo autorización expresa del propietario.
 
 ## 1. Inventario de producción (solo lectura, verificado el 23-oct-2026)

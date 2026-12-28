@@ -32,6 +32,16 @@ const ALL = join(process.cwd(), "migrations");
 const file = readdirSync(ALL).find((f) => f.startsWith(`${N}_`))!;
 const MIGRATION = readFileSync(join(ALL, file), "utf8");
 const ROLLBACK = readFileSync(join("ops", file.replace(/\.sql$/, ".rollback.sql")), "utf8");
+// Requisitos de una reversión que se niega a ejecutarse sin ellos (se cumplen ANTES de revertir, como en producción), y
+// objetos que una reversión conserva A PROPÓSITO (deben seguir existiendo; el resto del esquema, idéntico al anterior).
+const PRE_ROLLBACK: Record<number, string> = {
+  // 229: la reversión exige la pausa de mantenimiento (y el interruptor apagado, que ya lo está al sembrar).
+  229: `SELECT public.ops_profile_photo_cleanup_pause('verifyMigrationRollback 229')`,
+};
+const KEPT_BY_ROLLBACK: Record<number, RegExp> = {
+  // 229: obligaciones e identidad conservadas para restaurarlas al volver a aplicar la migración.
+  229: /\bops_profile_photo_(cleanup|identity)_preserved\b/,
+};
 const results: { name: string; pass: boolean; detail: string }[] = [];
 const check = (name: string, pass: boolean, detail = "") => results.push({ name, pass, detail });
 const quiet = async <T>(fn: () => Promise<T>) => { const log = console.log; console.log = () => undefined; try { return await fn(); } finally { console.log = log; } };
@@ -115,13 +125,18 @@ async function main() {
     const refTwice = await refRows(a.c, cols);
     check(`R4 ${N} is idempotent and changes no existing data on apply`, twice === sN && fpAfter.hash === fpBefore.hash && kept(refBefore, refAfter) && same(refAfter, refTwice),
       `schema=${twice === sN} data=${fpAfter.hash === fpBefore.hash} reference=${kept(refBefore, refAfter)}/${same(refAfter, refTwice)}`);
+    if (PRE_ROLLBACK[N]) await a.c.query(PRE_ROLLBACK[N]);
     await a.c.query(ROLLBACK);
     const fpRolled = await fingerprint(a.c, cols);
     const refRolled = await refRows(a.c, cols);
-    const sRolled = await snapshot(a.c);
+    const sRolledAll = await snapshot(a.c);
+    const keptRe = KEPT_BY_ROLLBACK[N];
+    const keptKeys = keptRe ? (JSON.parse(sRolledAll) as string[]).filter((k) => keptRe.test(k)) : [];
+    const sRolled = keptRe ? JSON.stringify((JSON.parse(sRolledAll) as string[]).filter((k) => !keptRe.test(k))) : sRolledAll;
+    const keptOk = !keptRe || (keptKeys.some((k) => k.startsWith("table:")) && keptKeys.every((k) => (JSON.parse(sN) as string[]).includes(k)));
     const registered = (await a.c.query(`SELECT 1 FROM schema_migrations WHERE filename=$1`, [file])).rowCount;
-    check(`R1 the rollback leaves the schema identical to ${N - 1} and unregisters ${N}`, sRolled === sPrev && registered === 0,
-      `identical=${sRolled === sPrev} registered=${registered} ${sRolled === sPrev ? "" : JSON.stringify({ onlyPrev: (JSON.parse(sPrev) as string[]).filter((k) => !sRolled.includes(JSON.stringify(k))).slice(0, 4), onlyRolled: (JSON.parse(sRolled) as string[]).filter((k) => !sPrev.includes(JSON.stringify(k))).slice(0, 4) })}`);
+    check(`R1 the rollback leaves the schema identical to ${N - 1} and unregisters ${N}${keptRe ? " (except the objects it keeps on purpose, which stay exactly as in " + N + ")" : ""}`, sRolled === sPrev && registered === 0 && keptOk,
+      `identical=${sRolled === sPrev} registered=${registered}${keptRe ? ` kept=${keptKeys.length}/${keptOk}` : ""} ${sRolled === sPrev ? "" : JSON.stringify({ onlyPrev: (JSON.parse(sPrev) as string[]).filter((k) => !sRolled.includes(JSON.stringify(k))).slice(0, 4), onlyRolled: (JSON.parse(sRolled) as string[]).filter((k) => !sPrev.includes(JSON.stringify(k))).slice(0, 4) })}`);
     check(`R2 every row of every table (demo + fictitious documents, Central decision, direct conversation) is identical before ${N}, after it and after the rollback`,
       fpBefore.hash === fpRolled.hash && fpBefore.hash === fpAfter.hash && same(refBefore, refRolled), `tables=${fpBefore.tables} rows=${fpBefore.rows} reference=${same(refBefore, refRolled)}`);
     await migrate(a.c, upToN);

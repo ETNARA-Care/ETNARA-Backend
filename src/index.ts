@@ -3,6 +3,7 @@ import { env } from "./config/env.js";
 import { startupDatabaseCheck } from "./config/dbRuntimeRole.js";
 import { photoStorageSelfCheck, photoStorageSelfCheckPassed } from "./modules/activityPhotos/photoStorage.js";
 import { startPhotoRetentionWorker } from "./modules/activityPhotos/retentionJob.js";
+import { startProfilePhotoCleanupWorker } from "./modules/profilePhoto/storageCleanupJob.js";
 import { startSignupPurgeWorker } from "./modules/caregiverProfile/signupPurgeJob.js";
 import { startDemoRequestNotifyWorker } from "./modules/publicDemoRequests/demoRequests.worker.js";
 import { startCaregiverWalletWorker } from "./modules/caregiverWallet/walletJob.js";
@@ -13,6 +14,7 @@ import { startLateArrivalWorker } from "./modules/verification/verification.arri
 import { startShiftReportWorker } from "./modules/shiftReports/shiftReportsCaregiver.service.js";
 import { startPushWorker } from "./modules/push/push.worker.js";
 import { startAttendanceWorker } from "./modules/residential/attendance.worker.js";
+import { startNetworkWorker } from "./modules/network/network.worker.js";
 
 const app = createApp();
 
@@ -34,6 +36,8 @@ app.listen(env.PORT, () => {
   // Activity photos v2 (142): expiry/purge job. Off unless PHOTO_RETENTION_JOB=simulate|on;
   // deleting expired photos also needs the retention policy APPROVED (database).
   startPhotoRetentionWorker();
+  // 220 (laboratorio): limpieza de archivos de fotos de perfil. Apagada salvo PROFILE_PHOTO_CLEANUP_JOB=simulate|on.
+  startProfilePhotoCleanupWorker();
   // Activity photos v2 (144): daily notice of overdue legal-hold reviews to each agency's
   // administration (count only). Runs even with the expiry job off.
   startLegalReviewNoticeWorker();
@@ -45,6 +49,8 @@ app.listen(env.PORT, () => {
   startCaregiverWalletWorker();
   // Perfil profesional (194): purga de solicitudes de alta vencidas. Apagada salvo CAREGIVER_SIGNUP_PURGE_JOB=on.
   startSignupPurgeWorker();
+  // ETNARA Network (198): vencimientos. Apagada salvo NETWORK_JOB=on y SHIFT_BOARD encendido. Solo conteos en logs.
+  startNetworkWorker();
   // Formulario público (228): reintento por hora del aviso de solicitudes sin avisar. Apagado salvo PUBLIC_DEMO_REQUESTS=true.
   startDemoRequestNotifyWorker({ enabled: env.PUBLIC_DEMO_REQUESTS, notifyTo: env.DEMO_REQUESTS_NOTIFY_TO });
   // Activity photos: once per start, only if the private photo bucket is configured.

@@ -97,6 +97,11 @@ describe("154 operations center pending resolution", () => {
   it("rollback refuses when 154 already holds data; CI runs the verification and the rollback", () => {
     expect(rollback).toMatch(/ROLLBACK_154_REFUSED_DATA_PRESENT/);
     expect(ci).toContain("npx tsx scripts/verifyMigrationRollback.ts 154");
-    expect(ci.match(/verifyOperationalPendingResolution\.ts/g)?.length).toBe(2);
+    // N5E: la CI tiene dos trabajos con la misma validación (PostgreSQL 16 y 18); en cada uno, la verificación y su
+    // reversión aparecen exactamente una vez cada una (2 menciones por trabajo).
+    const [pg16Job, pg18Job] = ci.split(/^  validate-backend-pg18:$/m);
+    expect(pg18Job).toBeDefined();
+    expect(pg16Job.match(/verifyOperationalPendingResolution\.ts/g)?.length).toBe(2);
+    expect(pg18Job.match(/verifyOperationalPendingResolution\.ts/g)?.length).toBe(2);
   });
 });
