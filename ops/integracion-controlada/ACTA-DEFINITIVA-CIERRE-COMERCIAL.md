@@ -1,0 +1,105 @@
+# Acta definitiva de cierre comercial · Auditoría integral de ETNARA Care
+
+**Fecha:** 27 de diciembre de 2026 (AST).
+**Propietario:** Rafa.
+**Ejecución:** Claude.
+**Revisión:** GPT.
+**Dictamen independiente:** DUET (auditores A y B).
+
+**Antecedente:** el acta de cierre técnico `cdeb609` (20-dic) y el expediente único `EXPEDIENTE-UNICO-CIERRE-FINAL.md` (24-dic).
+
+**Alcance.** Este acta cierra los bloqueos comerciales L1–L5 de la auditoría integral existente. No abre una auditoría nueva ni amplía el alcance. La activación de MFA (M1–M6) y la validación de capacidad para 1.000 usuarios simultáneos (C1) son fases independientes.
+
+**Cómo se reunió la evidencia:** solo lectura de GitHub y de Railway (despliegues, registros de arranque, métricas y registros de la aplicación). No se repitió ninguna prueba ya aprobada. No se cambió ninguna contraseña. No hubo despliegues, gastos ni cambios en producción, Network o Connect.
+
+## 1. Las seis integraciones comerciales, desplegadas
+
+| PR | Hallazgo | Fusión en `main` | Despliegue en producción | Migración (registro de arranque) | CI oficial antes de fusionar |
+|---|---|---|---|---|---|
+| #372 | L1 · B-011 | `cb1a42a`, 25-dic 22:11 UTC | `3cf5b652` | `OK: 221` (25-dic 22:11) | 161/161 · 17/17 · SmartMatch |
+| #373 + MVP #360 | L1 · B-013 | `f706c23` / `58f65f3`, 26-dic 13:45 UTC | `15366b64` | — (sin migración) | 160/160 · 17/17 · SmartMatch; MVP verde |
+| #376 | L4 · R07-RESTO | `66eeb98`, 26-dic 20:25 UTC | `0410f137` | `OK: 227` (26-dic 20:26) | 163/163 · 17/17 · SmartMatch |
+| #379 | L1 · B-001 + B-002 | `16c936b`, 27-dic 01:52 UTC | `6da43ed9` | `OK: 223` (27-dic 01:53) | 161/161 · 17/17 · SmartMatch |
+| #377 + MVP #361 | L1 · B-025 + B-012 | `a75bd14` / `37b0918`, 27-dic 13:34 UTC | `61bd36df` | `OK: 224` (27-dic 13:35) | 160/160 · 17/17 · SmartMatch; MVP verde |
+| #375 | L1 · B-010, A-010, A-008 | `b128635`, 27-dic 19:05 UTC | **`89477a06` (activo)** | `OK: 225` (27-dic 19:06) | 165/165 · 17/17 · SmartMatch |
+
+**Los seis juntos.** El PR #387 [NO INTEGRAR], con los seis combinados sobre `main`, dio 165/165 · 17/17 · SmartMatch y 1267/1267 en vitest.
+
+**Diff funcional frente a lo auditado.** Idéntico, salvo las resoluciones de conflicto documentadas:
+- #373: la lista CORS queda con `X-ETNARA-Device` y `X-Document-Metadata`.
+- #377: una sola importación de `createHash`.
+
+**La 225 en producción.** Se aplicó sin error. Eso confirma que no había llegadas incompatibles con la nueva regla, el riesgo señalado en `PR375-225-INTEGRACION.md`.
+
+**Estado de producción** (lectura del 27-dic, de 19:05 UTC a 00:12 UTC del 28-dic):
+- **Arranque de `89477a06`:** `DB_RUNTIME_READINESS` listo, con 356 privilegios y 250 funciones comprobados y ninguno faltante. El rol de ejecución no tiene superusuario ni bypassrls.
+- **Errores:** 0 errores de la aplicación desde el 25-dic 22:11 UTC. Los únicos registros de nivel error son avisos de npm y la parada con SIGTERM del contenedor anterior durante cada relevo.
+- **Estado del entorno:** 0 servicios con incidencias y 0 fallos en 72 h.
+- **HTTP registrado por Railway desde el 25-dic:** 29 peticiones, 28 con 200 y 1 con 405, ninguna 5xx. El volumen es bajo (§5, limitación 1).
+- **Vigilancia de cada integración:** concluida conforme según el propietario.
+
+## 2. Recuperación de contraseña (L5)
+
+| Control | Resultado | Tipo de evidencia |
+|---|---|---|
+| R1, R2, R3, R6 | Aprobados | Aprobación previa (`FASE-AUTENTICACION-PENDIENTES.md`) |
+| R4 | La interfaz rechaza contraseñas de menos de 12 caracteres. Verificado el 27-dic a las 5:17 p. m. AST. El servidor también rechaza (`PASSWORD_FORMAT`, prueba P12 en la CI) | Verificación funcional del propietario + CI |
+| R5 | Cambio de contraseña, invalidación de la anterior, enlace de un solo uso y cierre de las sesiones anteriores | **Confirmación del titular.** Sin verificación independiente |
+| R7 | Correo de recuperación recibido en Gmail a las 5:16 p. m. AST. En los registros de Railway, a las 21:16:47 UTC (5:16:47 p. m. AST): «Password reset token created» y «Password reset email accepted by provider» | Recepción comprobada por el propietario + registro del servidor. **No hay evidencia del panel de Resend**: no hay conexión con Resend desde aquí y no se aportó captura (§5, limitación 2) |
+| R8 | No hay una cuenta corporativa desechable de otro dominio | **Limitación registrada.** No se crearon cuentas |
+| R9 | Revisión de registros en Railway, solo lectura, del 27-dic 19:05 UTC al 28-dic 00:12 UTC (243 líneas) | **Conforme:** ninguna dirección de correo, UUID, token, enlace ni contraseña en los mensajes ni en sus atributos. Ninguna 5xx. Las dos líneas de la recuperación no llevan atributos. No hubo rechazos del servidor en la ventana, porque el rechazo de R4 ocurrió en la interfaz y no llegó al servidor |
+
+## 3. Bloqueos reales pendientes
+
+**Ninguno para el cierre comercial.** L1, L2, L3, L4 y L5 están cerrados:
+- **L1:** la ola 1 completa está integrada y desplegada: B-001, B-002, B-010, B-011, B-012, B-013, B-025, A-008 y A-010 (§1), y B-003 con #374.
+- **L2:** 200 y 210 desplegadas.
+- **L3:** B-003 desplegado con #374. Inactivo mientras `AUTH_PERSISTENT_LIMITS` siga apagado (riesgo 2 del §4).
+- **L4:** R07-RESTO desplegado.
+- **L5:** según el §2, con las limitaciones del §5.
+
+**Pendiente de firma:** el dictamen definitivo de DUET (A y B) sobre este acta.
+
+## 4. Riesgos residuales (aceptados por DUET el 20-dic)
+
+1. **AUTH-RLS-006 (baja).** Un miembro sin rol puede leer identificadores de asignaciones de su propia agencia, pero ni residentes ni turnos. Se corrige más adelante, fuera de esta auditoría.
+2. **B-003 sin efecto en producción** mientras `AUTH_PERSISTENT_LIMITS` siga apagado. Se activa en la fase MFA, después de validar `X-ETNARA-Device` en un piloto.
+3. **O-5:** DUET no lo reprodujo por su cuenta en navegador. La evidencia tiene SHA-256.
+4. **Membresías sin rol:** queda para una decisión posterior del propietario si pueden ver los correos de sus compañeros.
+5. **Prueba intermitente A3** de `verifyCaregiverIdentity190`: es una carrera dentro de la propia prueba, no una regresión. Corregirla queda fuera de esta auditoría.
+6. **Reversión de la 225:**
+   - Se detiene, sin cambiar nada, si ya existen llegadas NEAR en revisión por su precisión.
+   - No es idempotente: una segunda ejecución falla, también sin cambiar nada.
+   - Sigue la regla general: no se recomienda revertir.
+
+## 5. Limitaciones de la evidencia
+
+1. **Poco tráfico en producción.** La estabilidad se observó con muy poco uso real: 29 peticiones HTTP registradas por Railway desde el 25-dic. No demuestra comportamiento bajo carga. Eso es la fase C1.
+2. **R7 sin captura del panel de Resend.** Si el propietario aporta una captura del dominio *Verified* y de los envíos del 27-dic en *Delivered*, se adjunta sin cambiar este acta.
+3. **R5 descansa en la confirmación del titular.**
+4. **R8 no se pudo probar** con un buzón de dominio corporativo.
+5. **Respaldo:** nunca se ha ensayado su restauración en una base aparte, porque requiere gasto. Está pendiente para la fase de capacidad u operaciones.
+
+## 6. Fases independientes (no forman parte de este cierre)
+
+| Fase | Contenido |
+|---|---|
+| **MFA** | #378 (M1 HKDF + M2 3B1-CONC; CI 161/161 · 17/17); M3: las 8 condiciones de #357; M4: P1–P5; M5: dispositivos reales; M6: validación de la experiencia desplegada; activar `AUTH_PERSISTENT_LIMITS` |
+| **Capacidad** | C1: validación para 1.000 usuarios simultáneos en un entorno equivalente a producción; requiere autorización de gasto |
+| **Mejoras fuera de la auditoría** | AUTH-RLS-006 y la prueba A3 |
+
+## 7. Declaración y firmas
+
+La auditoría comercial de ETNARA Care queda cerrada:
+- Los bloqueos comerciales están corregidos, integrados, desplegados y vigilados.
+- La evidencia de recuperación de contraseña es la del §2, con las limitaciones del §5.
+- Los riesgos residuales son los aceptados por DUET.
+
+El cierre es efectivo con las firmas siguientes.
+
+| Rol | Nombre | Conformidad | Fecha |
+|---|---|---|---|
+| Propietario | Rafa | | |
+| Auditor A (DUET) | | | |
+| Auditor B (DUET) | | | |
+| Revisión (GPT) | | | |
