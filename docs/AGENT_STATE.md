@@ -1626,3 +1626,13 @@ Pendiente:
 - #387 [NO INTEGRAR]: CI conjunta 165/165 + 17/17.
 - Detalle en el §9 del expediente único.
 - Siguiente paso: P-07, el dictamen de DUET.
+
+## 27-dic-2026 · Acta comercial, DUET-N-001 y reserva de la 229
+
+- **Acta definitiva de cierre comercial:** `ops/integracion-controlada/ACTA-DEFINITIVA-CIERRE-COMERCIAL.md`, para revisión y firma.
+- **#385 (DUET-N-001):**
+  - Cabeza `7748153`, sobre `main` b128635, con el diff funcional igual al auditado.
+  - CI 52193362185: 166/166 en PG16 y 18/18 en PG18; `verifyDbConnectionLoss` 8/8 en ambas.
+  - Presentado a GPT.
+- **Migración 229:** libre en `main` y en todas las ramas remotas; ninguna reserva ni referencia la usa. Conforme para reservarla a DUET-FOTO-219.
+- Sin merges ni despliegues.
