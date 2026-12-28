@@ -73,3 +73,25 @@ La verificación se hizo en solo lectura de GitHub y Railway.
 2. Pasar #385 a listo y fusionarlo con un merge commit normal, sin bypass de administrador. Lo hace el propietario o el ejecutor con su autorización expresa.
 3. Railway despliega `main`. Vigilar el arranque, la CI del push y los registros (sin 5xx ni errores) durante 30–60 minutos.
 4. Si algo falla, volver a desplegar `89477a06`.
+
+## 10. Ejecución y vigilancia (28-dic-2026, de 03:07 a 04:10 UTC)
+
+Autorización final de Rafa: 27-dic, 11:07 p. m. AST.
+
+| Paso | Resultado |
+|---|---|
+| Respaldo | `994ba7eb` «Pre-PR385 N001», de 1.261 MB, con **17 MB propios**. Unos $0.0026 al mes |
+| Aprobación | `rafaelvegafigueroa-eng`, APPROVED sobre `7748153` (03:06:18 UTC) |
+| Fusión | Merge normal con candado de SHA, sin bypass. Resultado: `main` `0d83bfe`, a las 03:09:05 UTC |
+| Despliegue | `9d42bcb8`, SUCCESS. Sin migraciones nuevas. `app_runtime` sin BYPASSRLS. `DB_RUNTIME_READINESS ready:true`. `PHOTO_STORAGE_SELF_CHECK PASS` |
+| CI de `main` | Ejecución 52214673156, en verde: `validate-backend` 166/166 y `passkeys-pg18` 18/18 |
+| HTTP | 0 peticiones en la ventana. No hubo tráfico, así que no hay 5xx |
+| Registros | 0 errores o avisos de la app, aparte del SIGTERM esperado del contenedor anterior `89477a06`. 0 `PostgreSQL client error`. 0 ERROR, FATAL o PANIC en PostgreSQL. Las líneas «error» de pgBackRest son INFO del archivado de WAL |
+| Memoria | Backend estable entre 191 y 198 MB (antes, unos 324 MB). Base de datos estable en unos 224 MB |
+| CPU | Backend por debajo de 0,007 núcleos. Base de datos por debajo de 0,009 |
+| Reversión | `89477a06` sigue disponible para volver a desplegarse |
+| PR congelados | #365, #386 y #388 sin cambios. Network, Connect y MFA sin tocar |
+
+**Resultado:** integración conforme.
+
+**Limitación:** no hubo tráfico real en la ventana. La protección contra un corte de PostgreSQL con un cliente en uso está probada en la CI (`verifyDbConnectionLoss` 8/8), no en producción.

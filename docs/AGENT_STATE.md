@@ -1667,3 +1667,16 @@ Pendiente:
 - **Siguen fuera del cierre:** MFA, C1, Network, #385, la reserva de la 229, FE-SESION-401 y las mejoras del §8.
 - **Pendiente:** adjuntar al §9 el texto literal de los dictámenes de DUET si el propietario lo aporta.
 - Sin código, interruptores, despliegues ni gastos.
+
+## 28-dic-2026 · #385 (DUET-N-001) integrado y desplegado
+
+- **Pasos:**
+  - Respaldo `994ba7eb` (17 MB propios).
+  - Aprobación del propietario sobre `7748153`.
+  - Fusión normal con candado de SHA, que dejó `main` en `0d83bfe`.
+  - Despliegue `9d42bcb8`, SUCCESS.
+- **Resultados:**
+  - CI de `main` 52214673156 en verde: 166/166 + 18/18.
+  - 60 minutos de vigilancia: sin errores, sin 5xx y con memoria y CPU estables. No hubo tráfico.
+- #365, #386 y #388 sin cambios. Sin otras integraciones.
+- **Siguiente paso:** ninguno sin autorización. #365 y #386 necesitarán actualizarse sobre `main` cuando les toque.
