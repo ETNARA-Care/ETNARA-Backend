@@ -287,3 +287,41 @@ Matriz de autorización: 114/114.
 - No se cambió: exige una migración nueva (218 o superior, tras Passkeys) o retirar PostgreSQL 16 de la CI. Las dos cosas necesitan autorización.
 
 **Observaciones anteriores a Network.** Una cuenta con membresía sin rol, una familia sin relación activa o una cuidadora sin ficha de trabajadora vuelve a `/login` sin ningún mensaje.
+
+## 11. Integración de laboratorio con la foto de perfil (219) y R5 corregido (229), 28-dic-2026
+
+Autorizado por Rafa el 28-dic-2026 a las 07:16 AST, **solo en laboratorio**. Nada de esto se fusiona ni se despliega. Los commits congelados no se tocan: #386 `6ef166c`, #365 `10df2aa`, #359 `89d073b`, R5 original `bf96e19` (`fb39e945…`) y su corrección `ab6737a`.
+
+**Rama.** `lab/integracion-network-foto219-r5-2026-12-28`, sobre `main` `0d83bfe` (con #385 ya fusionado):
+
+1. Fusión de #386. Un conflicto en la CI, resuelto por unión. El trabajo `validate-backend-pg18` recibe los pasos que `main` añadió después de `82fc79b`: DUET-N-001, R07-RESTO, las reversiones 221, 227 y 223, y las líneas de siembra 223, 224 y 225. La siembra de PG18 sigue sin ejecutar la 210 y la 200: esa diferencia ya existía en `6ef166c`, tal como la revisó GPT.
+2. Fusión de #365. Seis conflictos previstos:
+   - `src/app.ts`: la línea de `main` más `profilePhotoRoutes` después de `networkRoutes`.
+   - Verificadores 212–216: al revertir, primero las 217+ y después la 219; al reaplicar, primero la 219 y después las 217+.
+3. R5 original (`cherry-pick` de `bf96e19`), sin conflictos.
+4. R5 corregido (`cherry-pick` de `ab6737a`). Conflictos solo en los verificadores 212–216:
+   - La pausa de la 229 va antes de revertir las 217+.
+   - En las cadenas de cierre, las 217+ vuelven en seguida tras revertir la 216, como en #386, porque la sesión de Central depende de la 217 (P12a). La excepción es la 229: depende de la 219 y vuelve con `applyPendingMigrations`.
+   - El ayudante `scripts/lib/laterThan216Migrations.ts` sigue idéntico a `6ef166c`.
+
+**Bloque del despliegue.** Son nueve migraciones, en el orden del ejecutor: 198, 212, 213, 214, 215, 216, 218, 219 y 229. La 219 da de alta el interruptor `CAREGIVER_PROFILE_PHOTO` **apagado**. Ninguna otra fila de `platform_feature_switches` cambia.
+
+**Recuperación.** No cambia lo que dice el apartado 3: en producción, la única recuperación permitida es la del código. Lo nuevo es esto:
+
+- La reversión de la 216 también se niega por la 219 y la 229, ambas posteriores a la 216.
+- La reversión de la 229 exige que la pausa de mantenimiento de las fotos esté activa.
+- Con la 219 aplicada, la 198 con confirmación también se niega: `network_application_photo_shares` depende de `network_applications`.
+
+**Simulacros N5E adaptados.** Los cambios respecto a la versión de #386:
+
+- P0 es `main` sin ninguna de las nueve migraciones del bloque.
+- S6-LAB pausa la 229, revierte la 219 y todas las 217+ ajenas a Network (de la 229 a la 217), y la lista esperada se lee de `schema_migrations`.
+- S6c se comprueba en dos momentos: sin la 219 y con ella.
+- S6e compara con un clon de control. La reversión de Network no cambia nada de Care, salvo el aviso que entrega la 216. Lo único que cambia en el control es `trusted_devices`, que vacía la reversión de la 217, solo en laboratorio.
+
+| Servidor | N5E | CI local completa (pasos del workflow) |
+| --- | --- | --- |
+| PostgreSQL 16.15 | 54/54 | `validate-backend`: 172/172 |
+| PostgreSQL 18.7 | 54/54 | `validate-backend-pg18` y `passkeys-pg18`: en el informe de entrega |
+
+El detalle está en `docs/network/evidencias/N5E_SIMULACROS_2026-12-28.json`.
