@@ -1,5 +1,15 @@
 # ETNARA Agent State
 
+## 2026-12-24 — DUET-N-001: el backend sigue en pie si PostgreSQL corta una conexión en uso (rama claude/duet-n001-cliente-pg-cortado, PR en borrador)
+
+- Autorizado por Rafa (24-dic): PR independiente con la corrección mínima y pruebas. **Sin merge ni despliegue** hasta su
+  autorización expresa. Sin migración, sin variables, sin cambios de API.
+- `src/config/db.ts`: un oyente `error` por cliente del pool, para toda su vida. Antes solo se cubrían los inactivos, y
+  el corte de uno en uso terminaba todo el proceso. En los registros, solo nombre y código.
+- Pruebas: `tests/dbClientErrorListener.test.ts` (sin base) y `scripts/verifyDbConnectionLoss.ts` (aplicación real,
+  PostgreSQL 16 y 18 en la CI, con controles negativos sin la corrección).
+- **Orden con DUET-B-016:** esta corrección entra antes, o a la vez, que cualquier límite de tiempo de sesión en la base.
+- Siguiente: revisión y autorización de Rafa.
 ## 2026-12-19 — 223 · DUET-B-001 y DUET-B-002: hace falta el rol, no basta con ser miembro (rama claude/duet-b001-b002-rls, apilada sobre #346, PR borrador)
 
 - **Qué.** La migración 223 solo AÑADE políticas RESTRICTIVE (TO app_runtime), una guarda y un disparador. No altera ni borra ninguna política existente. Cada política se comprueba por md5, y también las 6 permisivas en las que se apoya.

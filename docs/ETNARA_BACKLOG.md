@@ -2,6 +2,9 @@
 
 ## In Progress
 
+### DUET-N-001 — Una conexión de PostgreSQL cortada en uso ya no tumba el backend
+- Rama claude/duet-n001-cliente-pg-cortado, sin migración, PR en borrador. NO autorizado: merge, despliegue.
+- Debe entrar antes, o a la vez, que cualquier límite de tiempo de sesión en la base (DUET-B-016). B-016 no se corrige aquí.
 ### DUET-B001-B002-223 — Rol vigente exigido en la base de datos (auditoría Duet: B-001, B-002)
 
 - Estado: PR borrador apilado sobre #346. Migración 223 con verificador y reversión. Falta la revisión de GPT y DUET. Sin merge ni despliegue.
