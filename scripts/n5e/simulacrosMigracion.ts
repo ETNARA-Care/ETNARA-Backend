@@ -42,6 +42,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rm
 import { join } from "node:path";
 import pg from "pg";
 import { reapplyMigrations, revertLaterThan216 } from "../lib/laterThan216Migrations.js";
+import { pauseProfilePhoto229 } from "../lib/profilePhotoPause229.js";
 import { applyPendingMigrations } from "../lib/runMigrations.js";
 
 const SERVER = process.env.SIM_SERVER_URL;
@@ -51,6 +52,11 @@ const ROOT = join(import.meta.dirname, "..", "..");
 const MIG = join(ROOT, "migrations");
 const NETWORK = ["198_network_job_offers.sql", "212_network_admin_audit.sql", "213_network_admin_audit_required.sql", "214_network_avisos_paginacion.sql",
   "215_network_liberacion_pausa.sql", "216_network_privacidad_horas.sql", "218_network_disparador_auditoria_pg16.sql"];
+// Integración de laboratorio (28-dic): el despliegue aplica Network + la foto de perfil (219, #365) + la limpieza de fotos
+// (229, R5 corregido). BLOCK es ese bloque en el orden del runner; P0 (= main) no tiene ninguna de las nueve.
+const FOTO = ["219_caregiver_profile_photo.sql", "229_profile_photo_storage_cleanup.sql"];
+const BLOCK = [...NETWORK, ...FOTO].sort();
+const ROLLBACK_219 = join(ROOT, "ops", "219_caregiver_profile_photo.rollback.sql");
 const ROLLBACKS = ["218_network_disparador_auditoria_pg16", "216_network_privacidad_horas", "215_network_liberacion_pausa", "214_network_avisos_paginacion", "213_network_admin_audit_required",
   "212_network_admin_audit", "198_network_job_offers"].map((f) => join(ROOT, "ops", `${f}.rollback.sql`));
 const WORK = "/tmp/n5e-simulacros";
@@ -71,13 +77,13 @@ const migrateDir = (name: string, files: string[], edit?: (file: string, sql: st
   return d;
 };
 const ALL = readdirSync(MIG).filter((f) => /^\d{3}_.*\.sql$/.test(f)).sort();
-const BASE = ALL.filter((f) => !NETWORK.includes(f));
+const BASE = ALL.filter((f) => !BLOCK.includes(f));
 // Tablas que crean la 217 (Passkeys) y la 228 (demostración): su reversión en LABORATORIO las vacía (S6-LAB).
 const LATER_TABLES = new Set(["217_mfa_passkeys.sql", "228_demo_requests.sql"].filter((f) => ALL.includes(f))
   .flatMap((f) => [...readFileSync(join(MIG, f), "utf8").matchAll(/CREATE TABLE IF NOT EXISTS public\.([a-z_]+)/g)].map((m) => m[1])));
 const asQuery = (c: pg.Client) => (sql: string, params?: unknown[]) => c.query(sql, params as unknown[]);
 const dirBase = migrateDir("base", BASE), dirFull = migrateDir("completa", ALL);
-const upTo = (k: number) => migrateDir(`hasta_${NETWORK[k].slice(0, 3)}`, [...BASE, ...NETWORK.slice(0, k + 1)]);
+const upTo = (k: number) => migrateDir(`hasta_${BLOCK[k].slice(0, 3)}`, [...BASE, ...BLOCK.slice(0, k + 1)]);
 
 const SNAP = `
   SELECT 'table:'||c.relname||':rls='||c.relrowsecurity AS k FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r'
@@ -106,11 +112,21 @@ const fingerprint = async (c: pg.Client, cols: Map<string, string[]>) => {
   return out;
 };
 const changed = (a: Map<string, string>, b: Map<string, string>) => [...a.keys()].filter((t) => a.get(t) !== b.get(t));
+// La 219 da de alta su interruptor CAREGIVER_PROFILE_PHOTO (apagado). No es un cambio de datos de Care: se acepta solo si las
+// filas previas de platform_feature_switches quedan idénticas y la única fila nueva es ese interruptor, apagado.
+const SWITCHES_P0 = "SELECT md5(string_agg(md5(row(x.*)::text), '' ORDER BY x.code)) h, count(*)::int n FROM platform_feature_switches x";
+const careChanged = async (c: pg.Client, f0: Map<string, string>, f: Map<string, string>, p0Switches: { h: string; n: number }) => {
+  const ch = changed(f0, f); if (!ch.includes("platform_feature_switches")) return ch;
+  const prev = (await c.query<{ h: string; n: number }>(`${SWITCHES_P0} WHERE code <> 'CAREGIVER_PROFILE_PHOTO'`)).rows[0];
+  const add = (await c.query<{ e: boolean }>(`SELECT enabled e FROM platform_feature_switches WHERE code = 'CAREGIVER_PROFILE_PHOTO'`)).rows;
+  const onlyNewSwitchOff = prev.h === p0Switches.h && prev.n === p0Switches.n && add.length === 1 && add[0].e === false;
+  return onlyNewSwitchOff ? ch.filter((t) => t !== "platform_feature_switches") : ch;
+};
 // Un objeto «de Network» por su NOMBRE (no por su definición): la tabla/índice network_* al que pertenece, o la función
 // app_network_* / app_platform_network_* (revisión N5E, N4).
 const isNet = (k: string) => { const [kind, name] = k.split(":");
   return kind === "fn" || kind === "fngrant" ? /^app_(platform_)?network_/.test(name.split("(")[0]) : /^network_/.test(name); };
-const applied = async (c: pg.Client) => (await c.query<{ filename: string }>(`SELECT filename FROM schema_migrations WHERE filename = ANY($1) ORDER BY 1`, [NETWORK])).rows.map((r) => r.filename);
+const applied = async (c: pg.Client) => (await c.query<{ filename: string }>(`SELECT filename FROM schema_migrations WHERE filename = ANY($1) ORDER BY 1`, [BLOCK])).rows.map((r) => r.filename);
 // Proceso propio (grupo aparte) para poder matarlo de verdad: matar solo «npx» dejaba vivo al hijo que migraba.
 const runChild = (db: string, dir: string) => spawn(process.execPath, ["--import", "tsx", join(ROOT, "scripts/n5e/aplicarMigraciones.ts"), urlOf(db), dir],
   { cwd: ROOT, env: { ...process.env, ETNARA_DISPOSABLE_DB: "true" }, detached: true });
@@ -129,6 +145,7 @@ execFileSync("npx", ["tsx", "scripts/seedDemo.ts"], { cwd: ROOT, env: { ...proce
   await c.query(`INSERT INTO trusted_devices (user_id, token_hash) SELECT id, repeat('d', 64) FROM users WHERE email <> 'admin@demo.etnara.care' AND email IS NOT NULL ORDER BY email LIMIT 1`);
   await c.end(); }
 const c0 = await connect(P0); const S0 = await snapshot(c0); const COLS = await columnsOf(c0); const F0 = await fingerprint(c0, COLS);
+const SW0 = (await c0.query<{ h: string; n: number }>(SWITCHES_P0)).rows[0];
 const nRows = [...F0.values()].reduce((s, v) => s + Number(v.split(":")[0]), 0); await c0.end();
 { const WTM = process.env.N5E_MAIN_WORKTREE; const mainMig = WTM && existsSync(join(WTM, "migrations")) ? readdirSync(join(WTM, "migrations")).filter((f) => /^\d{3}_.*\.sql$/.test(f)).sort() : [];
   const same = mainMig.length > 0 && JSON.stringify(mainMig) === JSON.stringify(BASE) && mainMig.every((f) => readFileSync(join(WTM!, "migrations", f), "utf8") === readFileSync(join(MIG, f), "utf8"));
@@ -140,33 +157,34 @@ check("P0. Base equivalente a producción: migraciones de main + datos ficticios
 // Esquemas de referencia tras cada paso
 const REF: string[][] = [];
 { await createDb("n5e_sim_ref", P0); const c = await connect("n5e_sim_ref");
-  for (let k = 0; k < NETWORK.length; k++) { await quiet(() => applyPendingMigrations(c, upTo(k))); REF.push(await snapshot(c)); }
+  for (let k = 0; k < BLOCK.length; k++) { await quiet(() => applyPendingMigrations(c, upTo(k))); REF.push(await snapshot(c)); }
   await c.end(); }
-const SFULL = REF[NETWORK.length - 1];
+const SFULL = REF[BLOCK.length - 1];
 
 // ---- S1 ----------------------------------------------------------------------------------------------------------
 { await createDb("n5e_sim_s1", P0); const c = await connect("n5e_sim_s1");
   const t0 = Date.now(); await quiet(() => applyPendingMigrations(c, dirFull)); const ms = Date.now() - t0;
   const a = await applied(c); const s = await snapshot(c); const f = await fingerprint(c, COLS);
   await quiet(() => applyPendingMigrations(c, dirFull)); const s2 = await snapshot(c);
-  check("S1. Bloque: las 7 migraciones de Network (198, 212–216, 218) en un solo despliegue, esquema esperado, idempotente", a.length === NETWORK.length && JSON.stringify(s) === JSON.stringify(SFULL) && JSON.stringify(s2) === JSON.stringify(s), { ms, aplicadas: a.length });
-  check("S1b. Los datos de Care (todas las tablas y columnas previas) quedan idénticos", changed(F0, f).length === 0, changed(F0, f));
+  check(`S1. Bloque: las ${BLOCK.length} migraciones (Network 198, 212–216, 218 + foto 219 y 229) en un solo despliegue, esquema esperado, idempotente`, a.length === BLOCK.length && JSON.stringify(s) === JSON.stringify(SFULL) && JSON.stringify(s2) === JSON.stringify(s), { ms, aplicadas: a.length });
+  { const cc = await careChanged(c, F0, f, SW0);
+    check("S1b. Los datos de Care (todas las tablas y columnas previas) quedan idénticos (la 219 solo da de alta su interruptor, apagado)", cc.length === 0, { cambiadas: changed(F0, f), noPermitidas: cc }); }
   writeFileSync(join(WORK, "s1_duracion_ms.txt"), String(ms));
   await c.end(); }
 
 // ---- S2 ----------------------------------------------------------------------------------------------------------
-for (let k = 0; k < NETWORK.length; k++) {
-  const X = NETWORK[k]; const db = `n5e_sim_s2_${X.slice(0, 3)}`; await createDb(db, P0); const c = await connect(db);
+for (let k = 0; k < BLOCK.length; k++) {
+  const X = BLOCK[k]; const db = `n5e_sim_s2_${X.slice(0, 3)}`; await createDb(db, P0); const c = await connect(db);
   const bad = migrateDir(`fallo_${X.slice(0, 3)}`, ALL, (f, s) => f === X ? `${s}\nDO $$ BEGIN RAISE EXCEPTION 'N5E_FALLO_INYECTADO_${X.slice(0, 3)}'; END $$;\n` : s);
   let err = ""; try { await quiet(() => applyPendingMigrations(c, bad)); } catch (e) { err = (e as Error).message; }
   const a = await applied(c); const s = await snapshot(c); const f = await fingerprint(c, COLS);
   const expectedSnap = k === 0 ? S0 : REF[k - 1];
   check(`S2.${X.slice(0, 3)} Fallo inyectado en la ${X.slice(0, 3)}: el despliegue se detiene, esa migración no deja nada, las anteriores quedan aplicadas y el esquema es el del paso previo`,
-    err.includes(`N5E_FALLO_INYECTADO_${X.slice(0, 3)}`) && JSON.stringify(a) === JSON.stringify(NETWORK.slice(0, k)) && JSON.stringify(s) === JSON.stringify(expectedSnap),
+    err.includes(`N5E_FALLO_INYECTADO_${X.slice(0, 3)}`) && JSON.stringify(a) === JSON.stringify(BLOCK.slice(0, k)) && JSON.stringify(s) === JSON.stringify(expectedSnap),
     { err: err.slice(0, 80), aplicadas: a, ...diff(expectedSnap, s) });
-  check(`S2.${X.slice(0, 3)}b Datos de Care intactos tras el fallo`, changed(F0, f).length === 0, changed(F0, f));
+  { const cc = await careChanged(c, F0, f, SW0); check(`S2.${X.slice(0, 3)}b Datos de Care intactos tras el fallo (salvo el alta del interruptor de la 219, apagado, si ya se aplicó)`, cc.length === 0, { cambiadas: changed(F0, f), noPermitidas: cc }); }
   await quiet(() => applyPendingMigrations(c, dirFull));
-  check(`S2.${X.slice(0, 3)}c Reintento con los archivos correctos: completo e idéntico a S1`, JSON.stringify(await snapshot(c)) === JSON.stringify(SFULL) && (await applied(c)).length === NETWORK.length);
+  check(`S2.${X.slice(0, 3)}c Reintento con los archivos correctos: completo e idéntico a S1`, JSON.stringify(await snapshot(c)) === JSON.stringify(SFULL) && (await applied(c)).length === BLOCK.length);
   await c.end();
 }
 
@@ -179,10 +197,10 @@ for (let k = 0; k < NETWORK.length; k++) {
   process.kill(-child.pid!, "SIGKILL"); await new Promise((r) => child.once("exit", r));
   for (let i = 0; i < 50 && (await srv.query(`SELECT 1 FROM pg_stat_activity WHERE datname=$1 AND query LIKE 'SELECT pg_sleep(8)%'`, [db])).rowCount; i++) await new Promise((r) => setTimeout(r, 300));
   const c = await connect(db); const a = await applied(c); const s = await snapshot(c); const locks = await advisoryLocks();
-  check("S3. Proceso muerto a mitad de la 214: la 214 no deja nada, 198–213 quedan, el candado de migraciones se libera", seen && JSON.stringify(a) === JSON.stringify(NETWORK.slice(0, 3)) && JSON.stringify(s) === JSON.stringify(REF[2]) && locks === 0,
+  check("S3. Proceso muerto a mitad de la 214: la 214 no deja nada, 198–213 quedan, el candado de migraciones se libera", seen && JSON.stringify(a) === JSON.stringify(BLOCK.slice(0, 3)) && JSON.stringify(s) === JSON.stringify(REF[2]) && locks === 0,
     { vista: seen, aplicadas: a, candados: locks });
   await quiet(() => applyPendingMigrations(c, dirFull));
-  check("S3b. Reintento tras el reinicio: completo e idéntico a S1; datos de Care intactos", JSON.stringify(await snapshot(c)) === JSON.stringify(SFULL) && changed(F0, await fingerprint(c, COLS)).length === 0);
+  check("S3b. Reintento tras el reinicio: completo e idéntico a S1; datos de Care intactos", JSON.stringify(await snapshot(c)) === JSON.stringify(SFULL) && (await careChanged(c, F0, await fingerprint(c, COLS), SW0)).length === 0);
   await c.end(); }
 
 // ---- S4 ----------------------------------------------------------------------------------------------------------
@@ -190,9 +208,9 @@ for (let k = 0; k < NETWORK.length; k++) {
   const out: string[] = []; const codes = await Promise.all([0, 1].map(() => new Promise<number>((res) => { const ch = runChild(db, dirFull); let o = "";
     ch.stdout.on("data", (d) => { o += d; }); ch.stderr.on("data", (d) => { o += d; }); ch.once("exit", (code) => { out.push(o); res(code ?? -1); }); })));
   const c = await connect(db); const s = await snapshot(c);
-  const skips = out.map((o) => (o.match(/SKIP \(ya registrada\): (198|21[2-6]|218)_/g) ?? []).length);
-  check("S4. Dos despliegues a la vez: ambos terminan bien, el candado los ordena (uno aplica, el otro omite las 7) y el resultado es idéntico a S1",
-    codes.every((x) => x === 0) && JSON.stringify(s) === JSON.stringify(SFULL) && (await applied(c)).length === NETWORK.length && skips.includes(NETWORK.length) && skips.includes(0), { codes, skips });
+  const skips = out.map((o) => (o.match(/SKIP \(ya registrada\): (198|21[2-6]|218|219|229)_/g) ?? []).length);
+  check("S4. Dos despliegues a la vez: ambos terminan bien, el candado los ordena (uno aplica, el otro omite las 9) y el resultado es idéntico a S1",
+    codes.every((x) => x === 0) && JSON.stringify(s) === JSON.stringify(SFULL) && (await applied(c)).length === BLOCK.length && skips.includes(BLOCK.length) && skips.includes(0), { codes, skips });
   await c.end(); }
 
 // ---- S5 ----------------------------------------------------------------------------------------------------------
@@ -226,7 +244,7 @@ await rt.end(); srv.close(); await pool.end(); await a.end(); process.exit(0);
     return JSON.parse(o.split("\n").find((l) => l.startsWith("HUMO "))!.slice(5)); } catch (e) { return { error: String((e as { stderr?: string }).stderr ?? e).slice(-300) }; } };
   humoRunRef = humoRun;
   const full = humoRun("n5e_sim_s1");
-  check("S5. Código de main con las 7 migraciones ya aplicadas (ventana del preDeploy): inicia sesión, /me y avisos 200; una notificación de Care se guarda y no se difiere",
+  check("S5. Código de main con las 9 migraciones del bloque ya aplicadas (ventana del preDeploy): inicia sesión, /me y avisos 200; una notificación de Care se guarda y no se difiere",
     full.login === 200 && full.me === 200 && full.avisos === 200 && full.insercion === "OK" && full.diferidos === 0, full);
   // Estado real tras un preDeploy que falla en la 214: 198, 212 y 213 aplicadas (cada archivo en su transacción), el resto no.
   await createDb("n5e_sim_s5_parcial", P0);
@@ -239,7 +257,7 @@ await rt.end(); srv.close(); await pool.end(); await a.end(); process.exit(0);
     const c5 = await connect("n5e_sim_s5_parcial"); const sp = await snapshot(c5); const ap = await applied(c5); await c5.end();
     const dp = [...REF[0].filter((k) => !sp.includes(k)), ...sp.filter((k) => !REF[0].includes(k))];
     check("S5c. Desde el estado parcial (198–213, sin datos) la reversión 213 → 212 funciona: queda la 198 y, de más, solo objetos de Network (la evidencia que la 212 conserva)",
-      r.every((x) => x === "OK") && dp.every(isNet) && JSON.stringify(ap) === JSON.stringify([NETWORK[0]]), { r, aplicadas: ap, noNetwork: dp.filter((k) => !isNet(k)).slice(0, 6) }); }
+      r.every((x) => x === "OK") && dp.every(isNet) && JSON.stringify(ap) === JSON.stringify([BLOCK[0]]), { r, aplicadas: ap, noNetwork: dp.filter((k) => !isNet(k)).slice(0, 6) }); }
   check("S5b. Código de main tras un despliegue parcial (falló la 214; 198–213 aplicadas): sigue funcionando", partial.login === 200 && partial.me === 200 && partial.avisos === 200 && partial.insercion === "OK", partial);
 } else check("S5. Código de main (N5E_MAIN_WORKTREE no indicado)", false);
 
@@ -277,6 +295,7 @@ if (DATOS) {
 
   // ===== S6-PROD: lo que se permite en producción (217, 220 y 228 aplicadas) =====
   const dbLab = "n5e_sim_s6_lab"; await createDb(dbLab, db); // el clon de laboratorio parte del MISMO estado
+  const dbCtl = "n5e_sim_s6_ctl"; await createDb(dbCtl, db); // control: solo revierte y reaplica las 217+ y la 219, sin tocar Network
   const cp = await connect(db);
   const sBefore = await snapshot(cp); const fBefore = await fingerprint(cp, careCols); const nBefore = await fingerprint(cp, new Map([...cols].filter(([t]) => netTables.includes(t))));
   await cp.end();
@@ -296,40 +315,63 @@ if (DATOS) {
   const cl = await connect(dbLab);
   const careBefore = await fingerprint(cl, careCols);
   const notesBefore = Number((await cl.query(`SELECT count(*)::int n FROM notifications WHERE organization_id = $1 AND notification_type = 'NETWORK_OFFERS_PAUSED'`, [pend.org])).rows[0].n);
-  const later = await revertLaterThan216(asQuery(cl)); // LABORATORIO: 228 → 220 → 217. Nunca en producción.
+  // LABORATORIO (nunca en producción): toda 217+ que no es de la línea Network, de mayor a menor (la 229 exige antes su
+  // pausa de mantenimiento), y la 219, que la guarda de la 216 también cuenta. Lista esperada: la de schema_migrations.
+  const expectedLater = (await cl.query<{ f: string }>(`SELECT filename f FROM schema_migrations WHERE filename ~ '^(21[7-9]|2[2-9][0-9])_'
+    AND filename NOT IN ('218_network_disparador_auditoria_pg16.sql', '219_caregiver_profile_photo.sql') ORDER BY 1 DESC`)).rows.map((r) => r.f);
+  const paused = await pauseProfilePhoto229(asQuery(cl));
+  const later = await revertLaterThan216(asQuery(cl));
+  const rb219 = runRbOn(dbLab, ROLLBACK_219);
   const steps = ROLLBACKS.slice(0, 6).map((f) => `${f.split("/").pop()!.slice(0, 3)}:${runRbOn(dbLab, f)}`);
-  check("S6b-LAB. Laboratorio histórico (NO producción): revertidas antes 228 → 220 → 217 en el clon, la reversión ordinaria 218 → 216 → 215 → 214 → 213 → 212 termina",
-    JSON.stringify(later) === JSON.stringify(["228_demo_requests.sql", "220_rls_selected_helpers_once_per_statement.sql", "217_mfa_passkeys.sql"]) && steps.every((x) => x.endsWith(":OK")), { later, steps });
+  check("S6b-LAB. Laboratorio histórico (NO producción): con la pausa de la 229, revertidas antes 229 → … → 217 (todas las 217+ ajenas a Network) y la 219, la reversión ordinaria 218 → 216 → 215 → 214 → 213 → 212 termina",
+    paused && JSON.stringify(later) === JSON.stringify(expectedLater) && later[0] === FOTO[1] && later.at(-1) === "217_mfa_passkeys.sql" && rb219 === "OK" && steps.every((x) => x.endsWith(":OK")),
+    { later, rb219, steps });
   const notesAfter = Number((await cl.query(`SELECT count(*)::int n FROM notifications WHERE organization_id = $1 AND notification_type = 'NETWORK_OFFERS_PAUSED'`, [pend.org])).rows[0].n);
   const pendRow = (await cl.query(`SELECT delivered_count FROM network_deferred_org_notices WHERE id = $1`, [pend.id])).rows[0];
   check("S6b2-LAB. La reversión de la 216 entrega el aviso pendiente una sola vez (y conserva la fila como evidencia)", notesAfter === notesBefore + 1 && pendRow?.delivered_count === 1, { notesBefore, notesAfter, pendRow });
-  await reapplyMigrations(asQuery(cl), later); // el laboratorio vuelve a tener 217, 220 y 228 para comparar con P0 + 198
+  // S6c-LAB (1): con la 219 y las 217+ aún revertidas, la 198 con confirmación la frena la evidencia (como en #386).
+  const pre198 = await snapshot(cl);
+  const rb198pre = runRbOn(dbLab, ROLLBACKS[6], "SET etnara.rollback_198_confirm = 'BORRAR_NETWORK_198';\n");
+  const post198 = await snapshot(cl);
+  check("S6c-LAB. La 198 con confirmación NO puede borrar Network mientras exista la evidencia conservada (FK de la cola de avisos de la 216) y se deshace entera: el esquema no cambia",
+    rb198pre.includes("cannot drop table network_offers") && JSON.stringify(post198) === JSON.stringify(pre198), rb198pre);
+  await reapplyMigrations(asQuery(cl), [FOTO[0], ...later]); // vuelven la 219 y las 217+ (en orden: la 229 después de la 219, de la que depende)
   const mid = await snapshot(cl);
   const rb198 = runRbOn(dbLab, ROLLBACKS[6], "SET etnara.rollback_198_confirm = 'BORRAR_NETWORK_198';\n");
   const after = await snapshot(cl);
-  check("S6c-LAB. La 198 con confirmación NO puede borrar Network mientras exista la evidencia conservada (FK de la cola de avisos de la 216) y se deshace entera: el esquema no cambia",
-    rb198.includes("cannot drop table network_offers") && JSON.stringify(after) === JSON.stringify(mid), rb198);
+  check("S6c2-LAB. Con la foto (219) reaplicada, la 198 con confirmación también se niega (las fotos compartidas en postulaciones dependen de network_applications) y se deshace entera: el esquema no cambia",
+    /cannot drop table network_(applications|offers)/.test(rb198) && JSON.stringify(after) === JSON.stringify(mid), rb198);
   // Delta esperado EXPLÍCITO (revisión N5E, N4): frente al esquema tras la 198 (REF[0]), solo pueden diferir objetos cuyo
   // NOMBRE es de Network; y frente a P0, el delta es exactamente el de la 198.
-  const d = diff(REF[0], after);
-  const delta = [...REF[0].filter((k) => !after.includes(k)), ...after.filter((k) => !REF[0].includes(k))];
-  const s198 = [...S0.filter((k) => !REF[0].includes(k)), ...REF[0].filter((k) => !S0.includes(k))].sort();
+  // Referencia = P0 + 198 + 219 + 229 (lo que debe quedar tras revertir 218 → 212 y reaplicar la foto).
+  await createDb("n5e_sim_ref198f", P0);
+  const R198F = await (async () => { const r = await connect("n5e_sim_ref198f"); await quiet(() => applyPendingMigrations(r, migrateDir("ref_198_foto", [...BASE, BLOCK[0], ...FOTO].sort())));
+    const sn = await snapshot(r); await r.end(); return sn; })();
+  const d = diff(R198F, after);
+  const delta = [...R198F.filter((k) => !after.includes(k)), ...after.filter((k) => !R198F.includes(k))];
+  const s198 = [...S0.filter((k) => !R198F.includes(k)), ...R198F.filter((k) => !S0.includes(k))].sort();
   const now198 = [...S0.filter((k) => !after.includes(k)), ...after.filter((k) => !S0.includes(k))].filter((k) => !delta.includes(k)).sort();
-  check("S6d-LAB. Frente al esquema tras la 198 solo difieren objetos con nombre de Network (la evidencia conservada); el resto del delta frente a P0 es exactamente el de la 198",
+  check("S6d-LAB. Frente al esquema P0 + 198 + foto (219, 229) solo difieren objetos con nombre de Network (la evidencia conservada); el resto del delta frente a P0 es exactamente el de 198 + 219 + 229",
     delta.every(isNet) && JSON.stringify(now198) === JSON.stringify(s198.filter((k) => !delta.includes(k))), { noNetwork: delta.filter((k) => !isNet(k)).slice(0, 6), ...d });
   const afterF = await fingerprint(cl, careCols);
   const ch = changed(careBefore, afterF);
-  const chCare = ch.filter((t) => !LATER_TABLES.has(t)); const chLater = ch.filter((t) => LATER_TABLES.has(t));
-  check("S6e-LAB. Datos de Care idénticos tras la reversión de laboratorio, salvo el aviso entregado por la 216 (una fila más en notifications); las tablas de 217/228 quedan vacías por su reversión (por eso no se hace en producción)",
-    (chCare.length === 0 || (chCare.length === 1 && chCare[0] === "notifications" && Number(afterF.get("notifications")!.split(":")[0]) === Number(careBefore.get("notifications")!.split(":")[0]) + 1))
-      && chLater.every((t) => afterF.get(t)?.startsWith("0:")), { care: chCare, vaciadasPor217o228: chLater });
+  // Control: el mismo estado, revertidas y reaplicadas SOLO las 217+ y la 219 (sin tocar Network). Lo que cambia ahí es el
+  // efecto de esas reversiones de laboratorio (tablas o columnas suyas que se vacían): por eso no se hacen en producción.
+  const ctlChanged = await (async () => { const k = await connect(dbCtl); const before = await fingerprint(k, careCols);
+    await pauseProfilePhoto229(asQuery(k)); const l = await revertLaterThan216(asQuery(k)); const r = runRbOn(dbCtl, ROLLBACK_219);
+    if (r !== "OK") throw new Error(`S6e control: 219 ${r}`); await reapplyMigrations(asQuery(k), [FOTO[0], ...l]);
+    const out = changed(before, await fingerprint(k, careCols)); await k.end(); return out; })();
+  const notifPlusOne = Number(afterF.get("notifications")!.split(":")[0]) === Number(careBefore.get("notifications")!.split(":")[0]) + 1;
+  const chCare = ch.filter((t) => !ctlChanged.includes(t) && !(t === "notifications" && notifPlusOne));
+  check("S6e-LAB. Datos de Care: la reversión de Network no cambia nada más que el aviso entregado por la 216 (una fila más en notifications); el resto de cambios es exactamente el del control (las reversiones 217+/219 de laboratorio, que vacían sus tablas o columnas: por eso no se hacen en producción)",
+    chCare.length === 0 && notifPlusOne && ch.filter((t) => t !== "notifications").every((t) => ctlChanged.includes(t)), { fueraDelControl: chCare, control: ctlChanged, cambiadas: ch });
   const ev = (await cl.query<{ n: number }>(`SELECT (SELECT count(*) FROM network_offer_reports) + (SELECT count(*) FROM network_admin_decisions) + (SELECT count(*) FROM network_events)::int AS n`)).rows[0].n;
   check("S6f-LAB. La evidencia sigue en la base, protegida (reportes, decisiones y eventos)", Number(ev) > 0 && Number(ev) === (counts.network_offer_reports ?? 0) + (counts.network_admin_decisions ?? 0) + (counts.network_events ?? 0), { filas: ev });
   const ok = Object.entries(manifest).every(([n, m]) => createHash("sha256").update(readFileSync(join(EV, `${n}.csv`))).digest("hex") === m.sha256);
   check("S6g. La evidencia exportada sigue íntegra después de revertir (sha256 sin cambios)", ok);
   await cl.end();
   if (humoRunRef) { const h = humoRunRef(dbLab);
-    check("S6h-LAB. Código de main tras la reversión de laboratorio (esquema de la 198 + evidencia, 217/220/228 reaplicadas): inicia sesión, /me y avisos 200; una notificación de Care se guarda",
+    check("S6h-LAB. Código de main tras la reversión de laboratorio (esquema de la 198 + evidencia, 217+ y foto reaplicadas): inicia sesión, /me y avisos 200; una notificación de Care se guarda",
       h.login === 200 && h.me === 200 && h.avisos === 200 && h.insercion === "OK", h); }
 } else check("S6. Reversión con datos (N5E_DATOS no indicado)", false);
 
@@ -342,8 +384,8 @@ if (DATOS) {
   const pkCols = new Map([...COLS].filter(([t]) => pkTables.includes(t)));
   const pkNow = await fingerprint(c, pkCols); const pkP0 = new Map([...F0].filter(([t]) => pkTables.includes(t)));
   const has217 = Number((await c.query(`SELECT count(*)::int n FROM schema_migrations WHERE filename = '217_mfa_passkeys.sql'`)).rows[0].n) === 1;
-  check("S7a. Passkeys (217 de main) ya aplicada en P0: las 7 de Network se aplican encima sin errores, la 218 queda en vigor (SECURITY DEFINER) y los datos de Passkeys siguen idénticos",
-    !e7 && has217 && (await applied(c)).length === NETWORK.length && await defOf(c) === true && pkTables.length >= 5 && changed(pkP0, pkNow).length === 0,
+  check("S7a. Passkeys (217 de main) ya aplicada en P0: las 9 del bloque se aplican encima sin errores, la 218 queda en vigor (SECURITY DEFINER) y los datos de Passkeys siguen idénticos",
+    !e7 && has217 && (await applied(c)).length === BLOCK.length && await defOf(c) === true && pkTables.length >= 5 && changed(pkP0, pkNow).length === 0,
     { e7: e7.slice(0, 120), has217, tablasPasskeys: pkTables.length, cambiadas: changed(pkP0, pkNow), llaves: pkNow.get("webauthn_credentials") });
   const deps = (await c.query<{ n: number }>(`
     SELECT count(*)::int n FROM pg_proc p JOIN pg_namespace s ON s.oid=p.pronamespace
@@ -358,11 +400,11 @@ if (DATOS) {
   // Orden histórico, solo LABORATORIO: P0 con 228 → 220 → 217 revertidas, Network después y por último 217, 220 y 228.
   const db2 = "n5e_sim_s7_hist"; await createDb(db2, P0); const c2 = await connect(db2);
   let e1 = "", e2 = "", later: string[] = [];
-  try { later = await revertLaterThan216(asQuery(c2)); await quiet(() => applyPendingMigrations(c2, migrateDir("sin_posteriores", ALL.filter((f) => !/^(217|220|228)_/.test(f))))); } catch (e) { e1 = (e as Error).message; }
+  try { later = await revertLaterThan216(asQuery(c2)); await quiet(() => applyPendingMigrations(c2, migrateDir("sin_posteriores", ALL.filter((f) => !later.includes(f))))); } catch (e) { e1 = (e as Error).message; }
   try { await reapplyMigrations(asQuery(c2), later); } catch (e) { e2 = (e as Error).message; }
   const a2 = await applied(c2);
-  check("S7c-LAB. Orden histórico (laboratorio): Network primero y 217, 220 y 228 después: sin errores, las 7 de Network aplicadas y la 218 en vigor",
-    !e1 && !e2 && later.length === 3 && a2.length === NETWORK.length && await defOf(c2) === true, { e1: e1.slice(0, 120), e2: e2.slice(0, 120), later, aplicadas: a2.length });
+  check("S7c-LAB. Orden histórico (laboratorio): el bloque primero y las 217+ de main después: sin errores, las 9 del bloque aplicadas y la 218 en vigor",
+    !e1 && !e2 && JSON.stringify([...later].sort()) === JSON.stringify(BASE.filter((f) => /^(21[7-9]|2[2-9][0-9])_/.test(f))) && a2.length === BLOCK.length && await defOf(c2) === true, { e1: e1.slice(0, 120), e2: e2.slice(0, 120), later, aplicadas: a2.length });
   await c2.end(); }
 
 if (WT) rmSync(join(WT, "scripts", "_n5e_humo_codigo_anterior.ts"), { force: true });
