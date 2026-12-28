@@ -10,6 +10,7 @@ import {
   FinancialRateRequiredError,
   TimesheetAlreadyApprovedError,
   TimesheetForbiddenError,
+  SelfFinanceActionForbiddenError,
   TimesheetNotFoundError,
   financialRateSchema,
   listFinancialRates,
@@ -24,6 +25,10 @@ const router = Router();
 const uuidParam = z.string().uuid();
 
 function handleError(error: unknown, res: Response): boolean {
+  if (error instanceof SelfFinanceActionForbiddenError) {
+    res.status(403).json({ error: error.message });
+    return true;
+  }
   if (
     error instanceof TimesheetForbiddenError
     || error instanceof MembershipNotActiveError

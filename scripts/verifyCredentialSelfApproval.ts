@@ -301,8 +301,11 @@ async function main() {
     const estOwn = await rt(estAdmin.userId, orgA, `UPDATE credentials SET expires_at='2030-01-01' WHERE worker_id=$1`, [estAdmin.workerId]);
     check("R2 other effective roles: a relative and an establishment administrator cannot review or edit credentials by API (403/404) nor at the database (42501 or 0 rows), including the establishment administrator's own",
       [famApi, famEdit, estApi, estEdit].every((r) => r.status === 403 || r.status === 404)
-        && (famDb.code === "42501") && (famCred.code === "42501" || famCred.rowCount === 0) && estDb.code === "42501" && estOwn.code === "42501",
-      `family=${famApi.status}/${famEdit.status}/${famDb.code}/${famCred.code ?? famCred.rowCount} estAdmin=${estApi.status}/${estEdit.status}/${estDb.code}/${estOwn.code}`);
+        && (famDb.code === "42501") && (famCred.code === "42501" || famCred.rowCount === 0)
+        // 223 (DUET-B-001): a colleague's credential is no longer even visible to an establishment administrator for writing
+        // (0 rows); before 223 the write guard refused it (42501). Her own still reaches the guard.
+        && (estDb.code === "42501" || (estDb.code === null && estDb.rowCount === 0)) && estOwn.code === "42501",
+      `family=${famApi.status}/${famEdit.status}/${famDb.code}/${famCred.code ?? famCred.rowCount} estAdmin=${estApi.status}/${estEdit.status}/${estDb.code ?? estDb.rowCount}/${estOwn.code}`);
 
     // ------------------------------------------------------------ 5: small agency, delegation (no ETNARA Central)
     const eligC = async (owner: P) => (await call("GET", `/organizations/${orgC}/workers/${owner.owmId}/compliance`, C.admCg.token)).body;
